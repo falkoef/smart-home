@@ -872,13 +872,15 @@ public class MainActivity extends Activity {
         TextView temp = Views.text(this, Math.round(w.temp) + "°", 46, pal.text, false);
         temp.setTypeface(android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL));
         temp.setIncludeFontPadding(false);
+        temp.setTextAlignment(View.TEXT_ALIGNMENT_VIEW_START);
         shadow(temp);
-        tcol.addView(temp);
+        tcol.addView(temp, new LinearLayout.LayoutParams(-1, -2));
         String label = Weather.label(w.code);
         if (!label.isEmpty()) {
             TextView cond = Views.text(this, label, 17, pal.text, true);
+            cond.setTextAlignment(View.TEXT_ALIGNMENT_VIEW_START);
             shadow(cond);
-            tcol.addView(cond);
+            tcol.addView(cond, new LinearLayout.LayoutParams(-1, -2));
         }
         now.addView(tcol, new LinearLayout.LayoutParams(0, -2, 1));
         c.addView(now);
