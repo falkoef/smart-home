@@ -967,7 +967,7 @@ public class MainActivity extends Activity {
         final boolean haveSecret = !SecretStore.load(prefs).isEmpty();
         EditText secret = input("", true);
         secret.setHint(haveSecret ? "שמור ומוצפן. השאירו ריק כדי לא לשנות" : "");
-        tuya.addView(secret);
+        tuya.addView(withRevealToggle(secret));
         tuya.addView(Views.text(this, "אזור הנתונים (Data Center)", 13, pal.text, true));
         Spinner region = new Spinner(this);
         String[] labels = new String[REGIONS.length];
@@ -1191,6 +1191,32 @@ public class MainActivity extends Activity {
         b.setBackground(Views.shape(pal.dark ? pal.on : pal.accent, 0, 0, dp(14)));
         b.setStateListAnimator(null);
         return b;
+    }
+
+    /** Wraps a password field with an eye icon that toggles showing the typed text. */
+    private View withRevealToggle(EditText field) {
+        android.widget.FrameLayout box = new android.widget.FrameLayout(this);
+        box.setLayoutParams(field.getLayoutParams());
+        field.setLayoutParams(new android.widget.FrameLayout.LayoutParams(-1, ViewGroup.LayoutParams.WRAP_CONTENT));
+        field.setPadding(field.getPaddingLeft(), field.getPaddingTop(), dp(44), field.getPaddingBottom());
+        box.addView(field);
+        final ImageView eye = Views.icon(this, "eye", 22, pal.sub);
+        eye.setPadding(dp(4), dp(4), dp(4), dp(4));
+        eye.setContentDescription("הצגת הסיסמה");
+        android.widget.FrameLayout.LayoutParams lp = new android.widget.FrameLayout.LayoutParams(dp(34), dp(34),
+                android.view.Gravity.END | android.view.Gravity.CENTER_VERTICAL);
+        box.addView(eye, lp);
+        eye.setOnClickListener(v -> {
+            boolean show = field.getTransformationMethod() instanceof android.text.method.PasswordTransformationMethod;
+            int sel = field.getSelectionEnd();
+            field.setTransformationMethod(show
+                    ? android.text.method.HideReturnsTransformationMethod.getInstance()
+                    : android.text.method.PasswordTransformationMethod.getInstance());
+            eye.setImageResource(Views.iconRes(this, show ? "eye_off" : "eye"));
+            eye.setContentDescription(show ? "הסתרת הסיסמה" : "הצגת הסיסמה");
+            if (sel >= 0) field.setSelection(Math.min(sel, field.length()));
+        });
+        return box;
     }
 
     private EditText input(String value, boolean password) {
