@@ -1198,12 +1198,12 @@ public class MainActivity extends Activity {
         android.widget.FrameLayout box = new android.widget.FrameLayout(this);
         box.setLayoutParams(field.getLayoutParams());
         field.setLayoutParams(new android.widget.FrameLayout.LayoutParams(-1, ViewGroup.LayoutParams.WRAP_CONTENT));
-        field.setPadding(field.getPaddingLeft(), field.getPaddingTop(), dp(44), field.getPaddingBottom());
+        field.setPaddingRelative(field.getPaddingStart(), field.getPaddingTop(), dp(44), field.getPaddingBottom());
         box.addView(field);
         final ImageView eye = Views.icon(this, "eye", 22, pal.sub);
-        eye.setPadding(dp(4), dp(4), dp(4), dp(4));
+        eye.setPadding(dp(7), dp(7), dp(7), dp(7));
         eye.setContentDescription("הצגת הסיסמה");
-        android.widget.FrameLayout.LayoutParams lp = new android.widget.FrameLayout.LayoutParams(dp(34), dp(34),
+        android.widget.FrameLayout.LayoutParams lp = new android.widget.FrameLayout.LayoutParams(dp(40), dp(40),
                 android.view.Gravity.END | android.view.Gravity.CENTER_VERTICAL);
         box.addView(eye, lp);
         eye.setOnClickListener(v -> {
