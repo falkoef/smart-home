@@ -112,6 +112,7 @@ public class MainActivity extends Activity {
     protected void onResume() {
         super.onResume();
         resumed = true;
+        applyImmersive();
         if (onMain) {
             refresh();
             ensureWeather(false);
@@ -194,9 +195,42 @@ public class MainActivity extends Activity {
         }
         getWindow().setStatusBarColor(pal.top);
         getWindow().setNavigationBarColor(pal.bottom);
-        getWindow().getDecorView().setSystemUiVisibility(
-                pal.dark ? 0 : View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR);
+        applyImmersive();
+        // Fullscreen: keep content clear of a camera cutout / the bars if they swipe in.
+        r.setOnApplyWindowInsetsListener((v, in) -> {
+            int top = Build.VERSION.SDK_INT >= 28 && in.getDisplayCutout() != null ? in.getDisplayCutout().getSafeInsetTop() : 0;
+            v.setPadding(0, Math.max(top, dp(8)), 0, 0);
+            return in;
+        });
         return r;
+    }
+
+    /** Full screen: no status bar, no navigation bar (a swipe from the edge shows them briefly). */
+    @SuppressWarnings("deprecation")
+    private void applyImmersive() {
+        android.view.Window win = getWindow();
+        if (Build.VERSION.SDK_INT >= 28) {
+            win.getAttributes().layoutInDisplayCutoutMode =
+                    android.view.WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
+        }
+        if (Build.VERSION.SDK_INT >= 30) {
+            android.view.WindowInsetsController ic = win.getInsetsController();
+            if (ic != null) {
+                ic.hide(android.view.WindowInsets.Type.statusBars() | android.view.WindowInsets.Type.navigationBars());
+                ic.setSystemBarsBehavior(android.view.WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
+            }
+        } else {
+            win.getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
+                    | View.SYSTEM_UI_FLAG_FULLSCREEN | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
+                    | View.SYSTEM_UI_FLAG_LAYOUT_STABLE | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
+                    | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN);
+        }
+    }
+
+    @Override
+    public void onWindowFocusChanged(boolean hasFocus) {
+        super.onWindowFocusChanged(hasFocus);
+        if (hasFocus) applyImmersive();
     }
 
     // ---------------- main screen ----------------
@@ -862,9 +896,13 @@ public class MainActivity extends Activity {
                 Weather.Day d = w.days[i];
                 LinearLayout col = column();
                 col.setGravity(Gravity.CENTER_HORIZONTAL);
-                col.setPadding(0, dp(6), 0, dp(6));
-                col.setBackground(Glass.chip(pal, dp(14), density()));
-                TextView dl = Views.text(this, i == 0 ? "היום" : dayLetter(d.date), 13, pal.text, true);
+                col.setPadding(dp(4), dp(6), dp(4), dp(6));
+                FrameLayout chipFrame = new FrameLayout(this);
+                chipFrame.setBackground(Glass.chip(pal, dp(14), density()));
+                chipFrame.setClipToOutline(true);
+                if (Weather.isRain(d.code)) chipFrame.addView(new RainView(this, 7, 0.55f), new FrameLayout.LayoutParams(-1, -1));
+                chipFrame.addView(col, new FrameLayout.LayoutParams(-1, -2));
+                TextView dl = centered(Views.text(this, i == 0 ? "היום" : dayLetter(d.date), 13, pal.text, true));
                 shadow(dl);
                 col.addView(dl);
                 ImageView ic = Views.icon3d(this, Weather.icon3d(d.code), 30);
@@ -872,15 +910,24 @@ public class MainActivity extends Activity {
                 ilp.topMargin = dp(3);
                 ilp.bottomMargin = dp(3);
                 col.addView(ic, ilp);
-                col.addView(Views.text(this, Math.round(d.max) + "°", 15, pal.text, true));
-                col.addView(Views.text(this, Math.round(d.min) + "°", 12, pal.sub, false));
+                col.addView(centered(Views.text(this, Math.round(d.max) + "°", 15, pal.text, true)));
+                col.addView(centered(Views.text(this, Math.round(d.min) + "°", 12, pal.sub, false)));
                 LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(0, -2, 1);
                 if (i > 0) clp.setMarginStart(dp(5));
-                strip.addView(col, clp);
+                strip.addView(chipFrame, clp);
             }
             c.addView(strip);
         }
         return frame;
+    }
+
+    /** Full-width, centred text: stops digit-only strings drifting to one edge of a chip in an RTL layout. */
+    private static TextView centered(TextView t) {
+        t.setGravity(Gravity.CENTER_HORIZONTAL);
+        t.setTextAlignment(View.TEXT_ALIGNMENT_CENTER);
+        t.setSingleLine(true);
+        t.setLayoutParams(new LinearLayout.LayoutParams(-1, -2));
+        return t;
     }
 
     private View fact(String label, String value, int valueColor) {
