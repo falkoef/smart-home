@@ -85,6 +85,7 @@ public class MainActivity extends Activity {
     private TextView toast;
     private LinearLayout headerBar;         // "done" + settings, shown only in edit mode
     private boolean updating;               // an update download/install is in progress
+    private boolean editResize;             // edit mode just showed the header: re-fit the tiles once
     private List<Model.Tile> shownTiles = new ArrayList<>();
     private TextView onChip;                // "n on" in the leaving-home card
     private int tilesAvailH;                // last known height of the tile area (px), so re-renders keep the size
@@ -327,7 +328,12 @@ public class MainActivity extends Activity {
                 int h = b - t;
                 if (h > 0 && h != tilesAvailH) {
                     tilesAvailH = h;
-                    v.post(() -> { if (!editMode || grid.availHeight == 0) render(); });
+                    v.post(() -> {
+                        if (!editMode || grid.availHeight == 0 || editResize) {
+                            editResize = false;
+                            render();
+                        }
+                    });
                 }
             });
             LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(0, -1, 1);
@@ -615,12 +621,14 @@ public class MainActivity extends Activity {
 
     private void enterEdit() {
         editMode = true;
+        editResize = true;   // the header takes height from the tiles; no drag can be running yet
         if (headerBar != null) headerBar.setVisibility(View.VISIBLE);
         render();
     }
 
     private void exitEdit() {
         editMode = false;
+        editResize = false;
         if (headerBar != null) headerBar.setVisibility(View.GONE);
         render();
         refresh();
