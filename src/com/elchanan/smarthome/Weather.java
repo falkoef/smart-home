@@ -141,6 +141,35 @@ final class Weather {
         return "w_rain"; // drizzle, rain, showers, freezing rain
     }
 
+    /** Full-colour drawable name for a WMO weather code. */
+    static String icon3d(int code) {
+        if (code <= 1) return "ic3_sun";
+        if (code == 2) return "ic3_w_partly";
+        if (code == 3) return "ic3_w_cloud";
+        if (code == 45 || code == 48) return "ic3_w_fog";
+        if ((code >= 71 && code <= 77) || code == 85 || code == 86) return "ic3_w_snow";
+        if (code >= 95) return "ic3_w_bolt";
+        return "ic3_w_rain";
+    }
+
+    /** Drizzle, rain, freezing rain, showers and thunderstorms: the codes that get the rain animation. */
+    static boolean isRain(int code) {
+        return (code >= 51 && code <= 67) || (code >= 80 && code <= 82) || code >= 95;
+    }
+
+    static String label(int code) {
+        if (code == 0) return "בהיר";
+        if (code == 1) return "בהיר ברובו";
+        if (code == 2) return "מעונן חלקית";
+        if (code == 3) return "מעונן";
+        if (code == 45 || code == 48) return "ערפל";
+        if (code >= 51 && code <= 57) return "טפטוף";
+        if ((code >= 61 && code <= 67) || (code >= 80 && code <= 82)) return "גשם";
+        if ((code >= 71 && code <= 77) || code == 85 || code == 86) return "שלג";
+        if (code >= 95) return "סופת רעמים";
+        return "";
+    }
+
     /** European AQI bands. */
     static String aqiLabel(int aqi) {
         if (aqi < 0) return "—";
