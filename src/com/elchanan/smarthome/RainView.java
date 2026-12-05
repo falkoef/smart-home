@@ -14,14 +14,23 @@ import android.view.View;
  */
 final class RainView extends View {
 
-    private static final int DROPS = 18;
+    private final int DROPS;
+    private final float scale;
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
-    private final float[] x = new float[DROPS], len = new float[DROPS], speed = new float[DROPS], phase = new float[DROPS];
+    private final float[] x, len, speed, phase;
     private boolean running;
     private long start;
 
     RainView(Context c) {
+        this(c, 18, 1f);
+    }
+
+    /** @param drops number of streaks; @param scale streak length/travel scale (small chips use less than 1). */
+    RainView(Context c, int drops, float scale) {
         super(c);
+        DROPS = drops;
+        this.scale = scale;
+        x = new float[DROPS]; len = new float[DROPS]; speed = new float[DROPS]; phase = new float[DROPS];
         setWillNotDraw(false);
         setClickable(false);
         setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
@@ -62,14 +71,14 @@ final class RainView extends View {
         if (w == 0 || h == 0) return;
         float d = getResources().getDisplayMetrics().density;
         float t = running ? (System.nanoTime() - start) / 1e9f : 0f;
-        paint.setStrokeWidth(2 * d);
+        paint.setStrokeWidth(2 * d * Math.max(scale, 0.6f));
         paint.setStrokeCap(Paint.Cap.ROUND);
         paint.setColor(0x73AADCFF);
         float slant = 0.21f; // ~12 degrees
         for (int i = 0; i < DROPS; i++) {
-            float travel = h + 60 * d;
-            float y = ((t * speed[i] + phase[i]) % 1f) * travel - 40 * d;
-            float l = len[i] * d;
+            float travel = h + 60 * d * scale;
+            float y = ((t * speed[i] + phase[i]) % 1f) * travel - 40 * d * scale;
+            float l = len[i] * d * scale;
             float x0 = x[i] * w + y * slant * 0.3f;
             canvas.drawLine(x0, y, x0 - l * slant, y + l, paint);
         }
