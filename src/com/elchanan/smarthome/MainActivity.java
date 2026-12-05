@@ -195,7 +195,6 @@ public class MainActivity extends Activity {
         }
         getWindow().setStatusBarColor(pal.top);
         getWindow().setNavigationBarColor(pal.bottom);
-        applyImmersive();
         // Fullscreen: keep content clear of a camera cutout / the bars if they swipe in.
         r.setOnApplyWindowInsetsListener((v, in) -> {
             int top = Build.VERSION.SDK_INT >= 28 && in.getDisplayCutout() != null ? in.getDisplayCutout().getSafeInsetTop() : 0;
@@ -208,23 +207,26 @@ public class MainActivity extends Activity {
     /** Full screen: no status bar, no navigation bar (a swipe from the edge shows them briefly). */
     @SuppressWarnings("deprecation")
     private void applyImmersive() {
-        android.view.Window win = getWindow();
-        if (Build.VERSION.SDK_INT >= 28) {
-            android.view.WindowManager.LayoutParams lp = win.getAttributes();
-            lp.layoutInDisplayCutoutMode = android.view.WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
-            win.setAttributes(lp);
-        }
-        if (Build.VERSION.SDK_INT >= 30) {
-            android.view.WindowInsetsController ic = win.getInsetsController();
+        try {
+            android.view.Window win = getWindow();
+            View decor = win.getDecorView(); // make sure the decor exists first
+            if (Build.VERSION.SDK_INT >= 28) {
+                android.view.WindowManager.LayoutParams lp = win.getAttributes();
+                lp.layoutInDisplayCutoutMode = android.view.WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
+                win.setAttributes(lp);
+            }
+            android.view.WindowInsetsController ic = Build.VERSION.SDK_INT >= 30 ? win.getInsetsController() : null;
             if (ic != null) {
                 ic.hide(android.view.WindowInsets.Type.statusBars() | android.view.WindowInsets.Type.navigationBars());
                 ic.setSystemBarsBehavior(android.view.WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
+            } else {
+                decor.setSystemUiVisibility(View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
+                        | View.SYSTEM_UI_FLAG_FULLSCREEN | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
+                        | View.SYSTEM_UI_FLAG_LAYOUT_STABLE | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
+                        | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN);
             }
-        } else {
-            win.getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
-                    | View.SYSTEM_UI_FLAG_FULLSCREEN | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
-                    | View.SYSTEM_UI_FLAG_LAYOUT_STABLE | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
-                    | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN);
+        } catch (RuntimeException ignored) {
+            // Fullscreen is cosmetic: never let it stop the app from starting.
         }
     }
 
@@ -309,6 +311,7 @@ public class MainActivity extends Activity {
         root.addView(toast, tlp);
 
         setContentView(root);
+        applyImmersive();
         render();
         scheduleTick();
         if (fadeIn) {
@@ -1360,6 +1363,7 @@ public class MainActivity extends Activity {
         c.addView(upd, cardLp());
 
         setContentView(root);
+        applyImmersive();
     }
 
     private void setTheme(String theme) {
