@@ -1,0 +1,5 @@
+# Build output. debug.keystore is tracked on purpose (see README).
+out/
+dist/
+*.apk
+*.jks
