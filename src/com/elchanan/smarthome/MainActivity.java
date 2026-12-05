@@ -210,8 +210,9 @@ public class MainActivity extends Activity {
     private void applyImmersive() {
         android.view.Window win = getWindow();
         if (Build.VERSION.SDK_INT >= 28) {
-            win.getAttributes().layoutInDisplayCutoutMode =
-                    android.view.WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
+            android.view.WindowManager.LayoutParams lp = win.getAttributes();
+            lp.layoutInDisplayCutoutMode = android.view.WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
+            win.setAttributes(lp);
         }
         if (Build.VERSION.SDK_INT >= 30) {
             android.view.WindowInsetsController ic = win.getInsetsController();
