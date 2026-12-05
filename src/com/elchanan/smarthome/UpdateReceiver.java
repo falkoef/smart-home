@@ -6,7 +6,7 @@ import android.content.Intent;
 import android.content.pm.PackageInstaller;
 import android.widget.Toast;
 
-/** Receives the install session's result. On success the system restarts nothing: the app just closes. */
+/** Receives the install session's result. On success the app closes; {@link RelaunchReceiver} reopens it. */
 public class UpdateReceiver extends BroadcastReceiver {
     @Override
     public void onReceive(Context ctx, Intent intent) {

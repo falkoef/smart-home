@@ -60,6 +60,8 @@ public class MainActivity extends Activity {
     };
     static final String NO_ROOM = "ללא חדר";
     static final long REFRESH_MS = 60_000, WEATHER_MS = 30 * 60_000;
+    /** How often an open app checks for a new build, and how long a failed/cancelled build is left alone. */
+    static final long UPDATE_CHECK_MS = 15 * 60_000, UPDATE_RETRY_MS = 6 * 60 * 60_000;
     static final String[] DAY_LETTERS = {"א׳", "ב׳", "ג׳", "ד׳", "ה׳", "ו׳", "ש׳"};
 
     private final ExecutorService bg = Executors.newSingleThreadExecutor();
@@ -81,8 +83,8 @@ public class MainActivity extends Activity {
     private TextView status;
     private Button doneBtn;
     private TextView toast;
-    private FrameLayout tabsHost;           // room tabs in the header
-    private String selectedRoom;            // null = whole home
+    private LinearLayout headerBar;         // "done" + settings, shown only in edit mode
+    private boolean updating;               // an update download/install is in progress
     private List<Model.Tile> shownTiles = new ArrayList<>();
     private TextView onChip;                // "n on" in the leaving-home card
     private int tilesAvailH;                // last known height of the tile area (px), so re-renders keep the size
@@ -94,6 +96,8 @@ public class MainActivity extends Activity {
     @Override
     protected void onCreate(Bundle saved) {
         super.onCreate(saved);
+        // A wall tablet: the screen stays on while the app is in front (only then; the flag goes with the window).
+        getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         prefs = getSharedPreferences("smarthome", MODE_PRIVATE);
         store = new UiStore(this);
         pal = Palette.of(store.theme);
@@ -111,6 +115,7 @@ public class MainActivity extends Activity {
             refresh();
             ensureWeather(false);
             scheduleTick();
+            autoUpdate();
         }
     }
 
@@ -133,6 +138,7 @@ public class MainActivity extends Activity {
             refresh();
             ensureWeather(false);
             scheduleTick();
+            autoUpdate();
         }
     };
 
@@ -208,11 +214,11 @@ public class MainActivity extends Activity {
         page.setPadding(dp(14), dp(12), dp(14), dp(10));
         root.addView(page, new FrameLayout.LayoutParams(-1, -1));
 
-        // Header: room tabs, "done" (edit mode only) and one settings button.
+        // Header, shown only in edit mode: "done" and the settings button. RTL: they sit on the right.
         LinearLayout bar = new LinearLayout(this);
         bar.setGravity(Gravity.CENTER_VERTICAL);
-        tabsHost = new FrameLayout(this);
-        bar.addView(tabsHost, new LinearLayout.LayoutParams(0, dp(52), 1));
+        bar.setVisibility(View.GONE);
+        headerBar = bar;
 
         doneBtn = new Button(this);
         doneBtn.setAllCaps(false);
@@ -222,11 +228,8 @@ public class MainActivity extends Activity {
         doneBtn.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
         doneBtn.setBackground(Glass.accentPill(pal, dp(26), density()));
         doneBtn.setStateListAnimator(null);
-        doneBtn.setVisibility(View.GONE);
         doneBtn.setOnClickListener(v -> exitEdit());
-        LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(dp(100), dp(52));
-        dlp.setMarginStart(dp(10));
-        bar.addView(doneBtn, dlp);
+        bar.addView(doneBtn, new LinearLayout.LayoutParams(dp(100), dp(52)));
 
         FrameLayout gear = new FrameLayout(this);
         gear.setBackground(Glass.card(pal, dp(26), density()));
@@ -237,11 +240,21 @@ public class MainActivity extends Activity {
         LinearLayout.LayoutParams glp = new LinearLayout.LayoutParams(dp(52), dp(52));
         glp.setMarginStart(dp(10));
         bar.addView(gear, glp);
-        page.addView(bar);
+        LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(-1, -2);
+        blp.bottomMargin = dp(4);
+        page.addView(bar, blp);
+        // Long-press on the background or the status line also opens edit mode, so settings stay
+        // reachable even when no tile or widget is on screen (e.g. the connection is broken).
+        View.OnLongClickListener editLc = v -> {
+            if (!editMode) enterEdit();
+            return true;
+        };
+        page.setOnLongClickListener(editLc);
 
         status = Views.text(this, "", 12, pal.sub, false);
         status.setPadding(dp(6), dp(4), dp(6), dp(2));
         status.setMaxLines(3);
+        status.setOnLongClickListener(editLc);
         page.addView(status);
 
         content = new LinearLayout(this);
@@ -282,12 +295,7 @@ public class MainActivity extends Activity {
         content.removeAllViews();
         onChip = null;
 
-        List<Model.Tile> all = visibleTiles();
-        List<String> roomList = roomsOf(all);
-        if (selectedRoom != null && !roomList.contains(selectedRoom)) selectedRoom = null;
-        buildTabs(roomList);
-        List<Model.Tile> tiles = new ArrayList<>();
-        for (Model.Tile t : all) if (selectedRoom == null || selectedRoom.equals(t.device.room)) tiles.add(t);
+        List<Model.Tile> tiles = visibleTiles();
         shownTiles = tiles;
 
         if (wide()) {
@@ -347,70 +355,6 @@ public class MainActivity extends Activity {
             content.addView(s, new LinearLayout.LayoutParams(-1, -1));
         }
         if (editMode) startWiggle(content);
-    }
-
-    // ---------------- room tabs ----------------
-
-    /** Rooms of the visible tiles, in tile order, "no room" last. */
-    private List<String> roomsOf(List<Model.Tile> tiles) {
-        List<String> out = new ArrayList<>();
-        boolean none = false;
-        for (Model.Tile t : tiles) {
-            String r = t.device.room;
-            if (r == null || NO_ROOM.equals(r)) { none = true; continue; }
-            if (!out.contains(r)) out.add(r);
-        }
-        if (none && !out.isEmpty()) out.add(NO_ROOM);
-        return out;
-    }
-
-    private void buildTabs(List<String> roomList) {
-        if (tabsHost == null) return;
-        tabsHost.removeAllViews();
-        if (roomList.size() < 2) return;   // one room (or none): nothing to filter
-        android.widget.HorizontalScrollView hs = new android.widget.HorizontalScrollView(this);
-        hs.setHorizontalScrollBarEnabled(false);
-        hs.setFillViewport(true);
-        LinearLayout strip = new LinearLayout(this);
-        strip.setPadding(dp(4), dp(4), dp(4), dp(4));
-        strip.setBackground(Glass.card(pal, dp(26), density()));
-        List<String> names = new ArrayList<>();
-        names.add(null);
-        names.addAll(roomList);
-        for (int i = 0; i < names.size(); i++) {
-            String room = names.get(i);
-            boolean active = room == null ? selectedRoom == null : room.equals(selectedRoom);
-            if (i > 0) {
-                boolean prevActive = names.get(i - 1) == null ? selectedRoom == null : names.get(i - 1).equals(selectedRoom);
-                View div = new View(this);
-                div.setBackgroundColor(active || prevActive ? 0 : (pal.dark ? 0x33FFFFFF : 0x22000000));
-                LinearLayout.LayoutParams dl = new LinearLayout.LayoutParams(dp(1), -1);
-                dl.topMargin = dp(10);
-                dl.bottomMargin = dp(10);
-                strip.addView(div, dl);
-            }
-            LinearLayout tab = new LinearLayout(this);
-            tab.setGravity(Gravity.CENTER);
-            tab.setPadding(dp(18), 0, dp(18), 0);
-            if (room == null) {
-                ImageView home = Views.icon(this, "home", 20, active ? Color.WHITE : pal.text);
-                LinearLayout.LayoutParams hl = new LinearLayout.LayoutParams(dp(20), dp(20));
-                hl.setMarginEnd(dp(8));
-                tab.addView(home, hl);
-            }
-            TextView t = Views.text(this, room == null ? "בית" : room, 16, active ? Color.WHITE : pal.text, true);
-            shadow(t);
-            tab.addView(t);
-            if (active) tab.setBackground(Glass.accentPill(pal, dp(22), density()));
-            tab.setContentDescription((room == null ? "כל הבית" : room) + (active ? ", נבחר" : ""));
-            tab.setOnClickListener(v -> {
-                selectedRoom = room;
-                render();
-            });
-            strip.addView(tab, new LinearLayout.LayoutParams(-2, -1, 1));
-        }
-        hs.addView(strip, new FrameLayout.LayoutParams(-2, -1));
-        tabsHost.addView(hs, new FrameLayout.LayoutParams(-1, -1));
     }
 
     // ---------------- tiles ----------------
@@ -671,13 +615,13 @@ public class MainActivity extends Activity {
 
     private void enterEdit() {
         editMode = true;
-        doneBtn.setVisibility(View.VISIBLE);
+        if (headerBar != null) headerBar.setVisibility(View.VISIBLE);
         render();
     }
 
     private void exitEdit() {
         editMode = false;
-        doneBtn.setVisibility(View.GONE);
+        if (headerBar != null) headerBar.setVisibility(View.GONE);
         render();
         refresh();
     }
@@ -1319,8 +1263,9 @@ public class MainActivity extends Activity {
         // --- app update ---
         LinearLayout upd = section("עדכון גרסה");
         upd.addView(Views.text(this, "הגרסה המותקנת: " + installedVersion(), 14, pal.text, false));
-        TextView uhelp = Views.text(this, "הכפתור בודק אם יש בנייה חדשה, מוריד ומתקין אותה בתוך האפליקציה. "
-                + "בזמן ההתקנה האפליקציה נסגרת, ואחר כך פותחים אותה מחדש. כל ההגדרות, האייקונים והשמות נשמרים.",
+        TextView uhelp = Views.text(this, "כשהאפליקציה פתוחה היא בודקת בעצמה כל רבע שעה אם יש בנייה חדשה, "
+                + "ומתקינה אותה. הכפתור בודק ומעדכן מיד. בזמן ההתקנה האפליקציה נסגרת ונפתחת מחדש. "
+                + "כל ההגדרות, האייקונים והשמות נשמרים.",
                 13, pal.sub, false);
         uhelp.setPadding(0, dp(6), 0, 0);
         upd.addView(uhelp);
@@ -1332,6 +1277,25 @@ public class MainActivity extends Activity {
         ures.setPadding(0, dp(10), 0, 0);
         upd.addView(ures);
         download.setOnClickListener(v -> startUpdate(download, ures));
+        if (!canRelaunch()) {
+            // One-time permission, so the app can reopen itself once an update is installed.
+            TextView rhelp = Views.text(this, "כדי שהאפליקציה תיפתח מחדש לבד אחרי עדכון, צריך לאשר פעם אחת "
+                    + "\"הצגה מעל אפליקציות אחרות\": לוחצים על הכפתור, מפעילים, וחוזרים.", 13, pal.sub, false);
+            rhelp.setPadding(0, dp(12), 0, 0);
+            upd.addView(rhelp);
+            Button relaunch = primary("אישור פתיחה מחדש אחרי עדכון");
+            LinearLayout.LayoutParams relp = new LinearLayout.LayoutParams(-1, dp(50));
+            relp.topMargin = dp(10);
+            upd.addView(relaunch, relp);
+            relaunch.setOnClickListener(v -> {
+                try {
+                    startActivity(new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                            Uri.parse("package:" + getPackageName())));
+                } catch (ActivityNotFoundException e) {
+                    android.widget.Toast.makeText(this, "לא ניתן לפתוח את מסך ההרשאה", android.widget.Toast.LENGTH_LONG).show();
+                }
+            });
+        }
         c.addView(upd, cardLp());
 
         setContentView(root);
@@ -1459,8 +1423,46 @@ public class MainActivity extends Activity {
 
     // ---------------- helpers ----------------
 
+    /**
+     * "Push" update without a server: while the dashboard is open it checks version.json every
+     * {@link #UPDATE_CHECK_MS} and installs a newer build by itself. Skipped in edit mode and in settings,
+     * and a build whose install failed or was cancelled is left alone for {@link #UPDATE_RETRY_MS}.
+     */
+    private void autoUpdate() {
+        if (!onMain || editMode || updating) return;
+        if (Build.VERSION.SDK_INT >= 26 && !getPackageManager().canRequestPackageInstalls()) return;
+        long now = System.currentTimeMillis();
+        if (now - prefs.getLong("update_checked_at", 0) < UPDATE_CHECK_MS) return;
+        prefs.edit().putLong("update_checked_at", now).apply();
+        updating = true;
+        // Own thread: a download must not hold up the device refreshes on bg.
+        new Thread(() -> {
+            try {
+                JSONObject latest = Updater.latest();
+                long code = latest.getLong("versionCode");
+                if (code <= Updater.installedCode(this)) return;
+                if (code == prefs.getLong("update_tried_code", 0)
+                        && System.currentTimeMillis() - prefs.getLong("update_tried_at", 0) < UPDATE_RETRY_MS) return;
+                prefs.edit().putLong("update_tried_code", code)
+                        .putLong("update_tried_at", System.currentTimeMillis()).apply();
+                String name = latest.optString("versionName", String.valueOf(code));
+                ui.post(() -> { if (onMain && status != null) setStatus("מעדכן לגרסה " + name + "...", false); });
+                Updater.downloadAndInstall(this, pct -> { });
+            } catch (Exception ignored) {
+                // Offline or no release yet: the next check tries again.
+            } finally {
+                ui.post(() -> updating = false);
+            }
+        }, "auto-update").start();
+    }
+
     /** Checks version.json and, if a newer build exists, installs it (see {@link Updater}). */
     private void startUpdate(Button button, TextView status) {
+        if (updating) {
+            status.setTextColor(pal.sub);
+            status.setText("עדכון כבר מתבצע ברקע...");
+            return;
+        }
         if (Build.VERSION.SDK_INT >= 26 && !getPackageManager().canRequestPackageInstalls()) {
             status.setTextColor(pal.error);
             status.setText("פעם אחת צריך לאשר: במסך שנפתח מפעילים \"התרה מהמקור הזה\", חוזרים ולוחצים שוב.");
@@ -1472,6 +1474,7 @@ public class MainActivity extends Activity {
             return;
         }
         button.setEnabled(false);
+        updating = true;
         status.setTextColor(pal.sub);
         status.setText("בודק אם יש גרסה חדשה...");
         bg.execute(() -> {
@@ -1487,7 +1490,8 @@ public class MainActivity extends Activity {
                     ui.post(() -> status.setText("מוריד את גרסה " + name + "..."));
                     Updater.downloadAndInstall(this, pct ->
                             ui.post(() -> status.setText("מוריד את גרסה " + name + "... " + pct + "%")));
-                    msg = "מתקין. האפליקציה תיסגר בעוד רגע, ואז פותחים אותה מחדש.";
+                    msg = canRelaunch() ? "מתקין. האפליקציה תיסגר ותיפתח מחדש בעוד רגע."
+                            : "מתקין. האפליקציה תיסגר בעוד רגע, ואז פותחים אותה מחדש.";
                 }
             } catch (Exception e) {
                 error = true;
@@ -1496,11 +1500,17 @@ public class MainActivity extends Activity {
             final String m = msg;
             final boolean err = error;
             ui.post(() -> {
+                updating = false;
                 button.setEnabled(true);
                 status.setTextColor(err ? pal.error : pal.sub);
                 status.setText(m);
             });
         });
+    }
+
+    /** Android lets the app reopen itself after an update only with "display over other apps". */
+    private boolean canRelaunch() {
+        return Build.VERSION.SDK_INT < 29 || Settings.canDrawOverlays(this);
     }
 
     /** "0.1.8 (בנייה 8)": the build number is CI's run number, as in the release title. */
