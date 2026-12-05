@@ -100,7 +100,7 @@ public class MainActivity extends Activity {
     }
 
     private boolean makeClient() {
-        String id = prefs.getString("access_id", ""), secret = prefs.getString("access_secret", "");
+        String id = prefs.getString("access_id", ""), secret = SecretStore.load(prefs);
         if (id.isEmpty() || secret.isEmpty()) return false;
         client = new TuyaClient(REGIONS[regionIndex()][1], id, secret);
         return true;
@@ -336,7 +336,10 @@ public class MainActivity extends Activity {
         c.addView(id);
 
         c.addView(text("Access Secret / Client Secret", 14, TEXT, true));
-        EditText secret = input(prefs.getString("access_secret", ""), true);
+        // The saved secret is never shown again; leave the field empty to keep it.
+        final boolean haveSecret = !SecretStore.load(prefs).isEmpty();
+        EditText secret = input("", true);
+        secret.setHint(haveSecret ? "שמור ומוצפן. השאירו ריק כדי לא לשנות" : "");
         c.addView(secret);
 
         c.addView(text("אזור הנתונים (Data Center)", 14, TEXT, true));
@@ -349,6 +352,9 @@ public class MainActivity extends Activity {
 
         TextView result = text("", 14, ERROR, false);
         result.setPadding(0, dp(12), 0, dp(12));
+        if (!haveSecret && !prefs.getString("access_id", "").isEmpty()) {
+            result.setText("הסוד השמור לא זמין יותר (למשל אחרי שחזור או איפוס). יש להזין אותו שוב.");
+        }
 
         Button save = new Button(this);
         save.setAllCaps(false);
@@ -364,20 +370,31 @@ public class MainActivity extends Activity {
         save.setOnClickListener(v -> {
             String idV = id.getText().toString().trim(), secretV = secret.getText().toString().trim();
             int r = region.getSelectedItemPosition();
+            final boolean keepSecret = secretV.isEmpty() && haveSecret;
+            if (keepSecret) secretV = SecretStore.load(prefs);
             if (idV.isEmpty() || secretV.isEmpty()) {
-                result.setText("צריך למלא את שני השדות.");
+                result.setText(haveSecret ? "צריך למלא Access ID." : "צריך למלא את שני השדות.");
                 return;
             }
+            final String secretFinal = secretV;
             save.setEnabled(false);
             result.setTextColor(SUB);
             result.setText("בודק…");
-            TuyaClient test = new TuyaClient(REGIONS[r][1], idV, secretV);
+            TuyaClient test = new TuyaClient(REGIONS[r][1], idV, secretFinal);
             bg.execute(() -> {
                 try {
                     test.token();
                     ui.post(() -> {
-                        prefs.edit().putString("access_id", idV).putString("access_secret", secretV)
-                                .putInt("region", r).apply();
+                        try {
+                            SecretStore.save(prefs, secretFinal);
+                        } catch (Exception e) {
+                            // Never fall back to storing the secret in plaintext.
+                            save.setEnabled(true);
+                            result.setTextColor(ERROR);
+                            result.setText("לא הצלחתי להצפין את הסוד במכשיר הזה, ולכן לא שמרתי אותו: " + e);
+                            return;
+                        }
+                        prefs.edit().putString("access_id", idV).putInt("region", r).apply();
                         client = test;
                         roomsFresh = false;
                         showMain();
