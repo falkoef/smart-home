@@ -34,7 +34,7 @@
 
 בכל דחיפה ל-`main` נבנה APK חדש ומתפרסם כ-release בשם `build-N`. הקישור הקבוע לגרסה האחרונה (ציבורי, בלי התחברות):
 
-**https://github.com/FalkowitzE/smart-home/releases/latest/download/SmartHome.apk**
+**https://github.com/falkoef/smart-home/releases/latest/download/SmartHome.apk**
 
 בהתקנה הראשונה פותחים את הקישור בדפדפן, פותחים את הקובץ שירד ומאשרים "התקנה ממקורות לא ידועים".
 גרסאות חדשות מותקנות מעל הישנה, כי כל הבניות חתומות באותו מפתח (`debug.keystore`).

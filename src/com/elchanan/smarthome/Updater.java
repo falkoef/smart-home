@@ -24,7 +24,7 @@ import org.json.JSONObject;
  */
 final class Updater {
     /** Fixed links: "latest" moves to a new build only once that release is complete. */
-    static final String BASE = "https://github.com/FalkowitzE/smart-home/releases/latest/download/";
+    static final String BASE = "https://github.com/falkoef/smart-home/releases/latest/download/";
     static final String APK_URL = BASE + "SmartHome.apk";
     static final String VERSION_URL = BASE + "version.json";
 
