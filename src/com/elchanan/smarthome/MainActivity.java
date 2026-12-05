@@ -531,7 +531,7 @@ public class MainActivity extends Activity {
         toast.setText(msg);
         toast.setVisibility(View.VISIBLE);
         toast.setTranslationY(dp(16));
-        toast.animate().alpha(1f).translationY(0).setDuration(220).withEndAction(() ->
+        toast.animate().alpha(1f).translationY(0).setStartDelay(0).setDuration(220).withEndAction(() ->
                 toast.animate().alpha(0f).setStartDelay(1800).setDuration(300)
                         .withEndAction(() -> toast.setVisibility(View.GONE)).start()).start();
     }
@@ -851,25 +851,28 @@ public class MainActivity extends Activity {
                     d.room = room == null ? NO_ROOM : room;
                 }
                 // Per-gang names the user gave in Smart Life; best effort, only for multi-gang devices.
-                boolean namesChanged = false;
+                // Collected locally and applied on the UI thread: the store is not thread-safe.
+                final Map<String, String> newNames = new java.util.HashMap<>();
+                final Set<String> newTried = new HashSet<>();
                 for (Device d : fresh) {
                     if (d.switches.size() < 2 || store.gangNamesTried.containsKey(d.id)) continue;
                     try {
-                        Map<String, String> n = client.gangNames(d.id);
-                        for (Map.Entry<String, String> e : n.entrySet()) store.gangNames.put(d.id + "/" + e.getKey(), e.getValue());
-                        store.gangNamesTried.put(d.id, true);
-                        namesChanged = true;
+                        for (Map.Entry<String, String> e : client.gangNames(d.id).entrySet()) {
+                            newNames.put(d.id + "/" + e.getKey(), e.getValue());
+                        }
+                        newTried.add(d.id);
                     } catch (TuyaClient.ApiException e) {
-                        store.gangNamesTried.put(d.id, true); // endpoint not available for this device
-                        namesChanged = true;
+                        newTried.add(d.id); // endpoint not available for this device
                     } catch (Exception ignored) {
                         // network hiccup: try again next time
                     }
                 }
-                final boolean saveNames = namesChanged;
+                final boolean saveNames = !newTried.isEmpty();
                 ui.post(() -> {
                     loading = false;
                     devices = fresh;
+                    store.gangNames.putAll(newNames);
+                    for (String id : newTried) store.gangNamesTried.put(id, true);
                     if (!fresh.isEmpty()) {
                         // Never wipe the saved order because of an empty answer.
                         List<String> merged = Model.mergeOrder(store.tileOrder, Model.knownIds(fresh, store.tileOrder));
@@ -880,6 +883,7 @@ public class MainActivity extends Activity {
                         }
                         setStatus("עודכן ב-" + new SimpleDateFormat("HH:mm", Locale.ROOT).format(new Date()), false);
                     } else {
+                        if (saveNames) store.save();
                         setStatus("לא נמצאו מכשירים. ודאו שחשבון Smart Life מקושר לפרויקט ב-Tuya "
                                 + "(Devices ← Link App Account) ושאזור הנתונים בהגדרות נכון.", true);
                     }
