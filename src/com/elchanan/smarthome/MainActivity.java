@@ -935,10 +935,13 @@ public class MainActivity extends Activity {
         LinearLayout f = column();
         f.setPadding(dp(12), dp(6), dp(12), dp(6));
         f.setBackground(Glass.chip(pal, dp(14), density()));
-        f.addView(Views.text(this, label, 12, pal.sub, false));
+        TextView lb = Views.text(this, label, 12, pal.sub, false);
+        lb.setTextAlignment(View.TEXT_ALIGNMENT_VIEW_START);
+        f.addView(lb, new LinearLayout.LayoutParams(-1, -2));
         TextView v = Views.text(this, value, 17, valueColor, true);
+        v.setTextAlignment(View.TEXT_ALIGNMENT_VIEW_START);
         shadow(v);
-        f.addView(v);
+        f.addView(v, new LinearLayout.LayoutParams(-1, -2));
         return f;
     }
 
