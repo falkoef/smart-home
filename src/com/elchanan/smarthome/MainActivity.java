@@ -11,9 +11,11 @@ import android.content.SharedPreferences;
 import android.graphics.Color;
 import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
+import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.provider.Settings;
 import android.text.InputType;
 import android.util.TypedValue;
 import android.view.Gravity;
@@ -1317,26 +1319,19 @@ public class MainActivity extends Activity {
         // --- app update ---
         LinearLayout upd = section("עדכון גרסה");
         upd.addView(Views.text(this, "הגרסה המותקנת: " + installedVersion(), 14, pal.text, false));
-        TextView uhelp = Views.text(this, "הכפתור מוריד את הבנייה האחרונה דרך הדפדפן. כשההורדה מסתיימת "
-                + "פותחים את הקובץ ומאשרים התקנה. הגרסה החדשה מותקנת מעל הנוכחית, וכל ההגדרות, האייקונים "
-                + "והשמות נשמרים. ה-repo פרטי, ולכן הדפדפן צריך להיות מחובר ל-GitHub.", 13, pal.sub, false);
+        TextView uhelp = Views.text(this, "הכפתור בודק אם יש בנייה חדשה, מוריד ומתקין אותה בתוך האפליקציה. "
+                + "בזמן ההתקנה האפליקציה נסגרת, ואחר כך פותחים אותה מחדש. כל ההגדרות, האייקונים והשמות נשמרים.",
+                13, pal.sub, false);
         uhelp.setPadding(0, dp(6), 0, 0);
         upd.addView(uhelp);
-        Button download = primary("הורדת הגרסה האחרונה");
+        Button download = primary("בדיקה ועדכון");
         LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(-1, dp(50));
         dlp.topMargin = dp(12);
         upd.addView(download, dlp);
-        TextView ures = Views.text(this, "", 13, pal.error, false);
+        TextView ures = Views.text(this, "", 13, pal.sub, false);
         ures.setPadding(0, dp(10), 0, 0);
         upd.addView(ures);
-        download.setOnClickListener(v -> {
-            try {
-                startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(UPDATE_URL)));
-                ures.setText("");
-            } catch (ActivityNotFoundException e) {
-                ures.setText("לא נמצא דפדפן במכשיר. אפשר לפתוח ידנית: " + UPDATE_URL);
-            }
-        });
+        download.setOnClickListener(v -> startUpdate(download, ures));
         c.addView(upd, cardLp());
 
         setContentView(root);
@@ -1464,9 +1459,49 @@ public class MainActivity extends Activity {
 
     // ---------------- helpers ----------------
 
-    /** Rolling release that CI republishes on every push (see .github/workflows/smart-home.yml). */
-    static final String UPDATE_URL =
-            "https://github.com/FalkowitzE/tools/releases/download/smart-home-latest/SmartHome.apk";
+    /** Checks version.json and, if a newer build exists, installs it (see {@link Updater}). */
+    private void startUpdate(Button button, TextView status) {
+        if (Build.VERSION.SDK_INT >= 26 && !getPackageManager().canRequestPackageInstalls()) {
+            status.setTextColor(pal.error);
+            status.setText("פעם אחת צריך לאשר: במסך שנפתח מפעילים \"התרה מהמקור הזה\", חוזרים ולוחצים שוב.");
+            try {
+                startActivity(new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                        Uri.parse("package:" + getPackageName())));
+            } catch (ActivityNotFoundException ignored) {
+            }
+            return;
+        }
+        button.setEnabled(false);
+        status.setTextColor(pal.sub);
+        status.setText("בודק אם יש גרסה חדשה...");
+        bg.execute(() -> {
+            String msg;
+            boolean error = false;
+            try {
+                JSONObject latest = Updater.latest();
+                long code = latest.getLong("versionCode");
+                if (code <= Updater.installedCode(this)) {
+                    msg = "מותקנת הגרסה האחרונה.";
+                } else {
+                    String name = latest.optString("versionName", String.valueOf(code));
+                    ui.post(() -> status.setText("מוריד את גרסה " + name + "..."));
+                    Updater.downloadAndInstall(this, pct ->
+                            ui.post(() -> status.setText("מוריד את גרסה " + name + "... " + pct + "%")));
+                    msg = "מתקין. האפליקציה תיסגר בעוד רגע, ואז פותחים אותה מחדש.";
+                }
+            } catch (Exception e) {
+                error = true;
+                msg = "לא הצלחתי לעדכן כרגע. נסו שוב בעוד כמה דקות. (" + e.getMessage() + ")";
+            }
+            final String m = msg;
+            final boolean err = error;
+            ui.post(() -> {
+                button.setEnabled(true);
+                status.setTextColor(err ? pal.error : pal.sub);
+                status.setText(m);
+            });
+        });
+    }
 
     /** "0.1.8 (בנייה 8)": the build number is CI's run number, as in the release title. */
     private String installedVersion() {
