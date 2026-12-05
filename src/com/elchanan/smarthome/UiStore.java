@@ -1,0 +1,138 @@
+package com.elchanan.smarthome;
+
+import android.content.Context;
+import android.content.SharedPreferences;
+
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.HashMap;
+import java.util.Iterator;
+import java.util.List;
+import java.util.Map;
+
+import org.json.JSONArray;
+import org.json.JSONObject;
+
+/**
+ * Everything the user customises: tile order, icons, names, widget order, theme, city.
+ * Lives in its own prefs file with a schema version, separate from the credentials in "smarthome",
+ * so an app update (same package, same signing key) keeps it all. Unknown/newer or damaged data is
+ * never overwritten silently: a damaged blob is copied to "ui_backup" first.
+ */
+final class UiStore {
+
+    static final int SCHEMA = 1;
+    static final String W_CLOCK = "clock", W_WEATHER = "weather";
+
+    static final class Override {
+        String icon;   // null = default
+        String name;   // null = default
+    }
+
+    private final SharedPreferences p;
+
+    String theme = "dark";
+    String city = "";
+    double lat, lon;
+    String place = "";
+    final List<String> tileOrder = new ArrayList<>();
+    final List<String> widgetOrder = new ArrayList<>(Arrays.asList(W_CLOCK, W_WEATHER));
+    final Map<String, Override> overrides = new HashMap<>();
+    final Map<String, String> gangNames = new HashMap<>();   // "deviceId/code" -> name from Tuya
+    final Map<String, Boolean> gangNamesTried = new HashMap<>();
+    String weatherJson = "";
+    long weatherAt;
+
+    UiStore(Context c) {
+        p = c.getSharedPreferences("smarthome_ui", Context.MODE_PRIVATE);
+        load();
+    }
+
+    private void load() {
+        String raw = p.getString("ui", null);
+        if (raw == null) return;
+        try {
+            JSONObject o = new JSONObject(raw);
+            theme = "light".equals(o.optString("theme")) ? "light" : "dark";
+            city = o.optString("city", "");
+            lat = o.optDouble("lat", 0);
+            lon = o.optDouble("lon", 0);
+            place = o.optString("place", "");
+            strings(o.optJSONArray("tileOrder"), tileOrder);
+            List<String> w = new ArrayList<>();
+            strings(o.optJSONArray("widgetOrder"), w);
+            if (!w.isEmpty()) {
+                widgetOrder.clear();
+                widgetOrder.addAll(w);
+                for (String id : new String[]{W_CLOCK, W_WEATHER}) if (!widgetOrder.contains(id)) widgetOrder.add(id);
+            }
+            JSONObject t = o.optJSONObject("tiles");
+            if (t != null) for (Iterator<String> it = t.keys(); it.hasNext(); ) {
+                String id = it.next();
+                JSONObject v = t.optJSONObject(id);
+                if (v == null) continue;
+                Override ov = new Override();
+                ov.icon = v.isNull("icon") ? null : v.optString("icon", null);
+                ov.name = v.isNull("name") ? null : v.optString("name", null);
+                overrides.put(id, ov);
+            }
+            JSONObject g = o.optJSONObject("gangNames");
+            if (g != null) for (Iterator<String> it = g.keys(); it.hasNext(); ) {
+                String id = it.next();
+                gangNames.put(id, g.optString(id));
+            }
+            JSONArray tried = o.optJSONArray("gangTried");
+            if (tried != null) for (int i = 0; i < tried.length(); i++) gangNamesTried.put(tried.optString(i), true);
+            weatherJson = o.optString("weather", "");
+            weatherAt = o.optLong("weatherAt", 0);
+        } catch (Exception e) {
+            // Damaged: keep the raw text so nothing is lost, start from defaults.
+            p.edit().putString("ui_backup", raw).apply();
+            tileOrder.clear();
+            overrides.clear();
+        }
+    }
+
+    private static void strings(JSONArray a, List<String> out) {
+        if (a == null) return;
+        for (int i = 0; i < a.length(); i++) out.add(a.optString(i));
+    }
+
+    void save() {
+        try {
+            JSONObject o = new JSONObject();
+            o.put("v", SCHEMA);
+            o.put("theme", theme);
+            o.put("city", city);
+            o.put("lat", lat);
+            o.put("lon", lon);
+            o.put("place", place);
+            o.put("tileOrder", new JSONArray(tileOrder));
+            o.put("widgetOrder", new JSONArray(widgetOrder));
+            JSONObject t = new JSONObject();
+            for (Map.Entry<String, Override> e : overrides.entrySet()) {
+                Override ov = e.getValue();
+                if (ov.icon == null && ov.name == null) continue;
+                t.put(e.getKey(), new JSONObject()
+                        .put("icon", ov.icon == null ? JSONObject.NULL : ov.icon)
+                        .put("name", ov.name == null ? JSONObject.NULL : ov.name));
+            }
+            o.put("tiles", t);
+            o.put("gangNames", new JSONObject(gangNames));
+            o.put("gangTried", new JSONArray(new ArrayList<>(gangNamesTried.keySet())));
+            o.put("weather", weatherJson);
+            o.put("weatherAt", weatherAt);
+            p.edit().putString("ui", o.toString()).apply();
+        } catch (Exception ignored) {
+        }
+    }
+
+    Override override(String id) {
+        Override o = overrides.get(id);
+        if (o == null) {
+            o = new Override();
+            overrides.put(id, o);
+        }
+        return o;
+    }
+}

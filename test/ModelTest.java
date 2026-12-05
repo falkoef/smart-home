@@ -1,0 +1,103 @@
+import com.elchanan.smarthome.*;
+
+import java.lang.reflect.*;
+import java.util.*;
+
+import org.json.*;
+
+/** Plain-JVM checks of the pure logic. Run via test/run.sh. */
+public class ModelTest {
+    static int failed;
+
+    static void check(boolean ok, String what) {
+        System.out.println((ok ? "ok   " : "FAIL ") + what);
+        if (!ok) failed++;
+    }
+
+    static Object call(String cls, String name, Class<?>[] types, Object... args) throws Exception {
+        Class<?> c = Class.forName("com.elchanan.smarthome." + cls);
+        Method m = c.getDeclaredMethod(name, types);
+        m.setAccessible(true);
+        return m.invoke(null, args);
+    }
+
+    static Device dev(String id, String name, String cat, boolean online, String... codes) throws Exception {
+        JSONObject o = new JSONObject().put("id", id).put("name", name).put("category", cat).put("online", online);
+        JSONArray st = new JSONArray();
+        for (String c : codes) st.put(new JSONObject().put("code", c).put("value", false));
+        o.put("status", st);
+        Method m = Device.class.getDeclaredMethod("parse", JSONObject.class);
+        m.setAccessible(true);
+        return (Device) m.invoke(null, o);
+    }
+
+    @SuppressWarnings("unchecked")
+    public static void main(String[] a) throws Exception {
+        Device kitchen = dev("k1", "מתגים מטבח", "kg", true, "switch_1", "switch_2", "countdown_1");
+        Device plug = dev("p1", "שעון שבת", "cz", true, "switch_1");
+        Device bath = dev("b1", "מתגים אמבטיה", "kg", false, "switch_1", "switch_2", "switch_3");
+        List<Device> ds = Arrays.asList(kitchen, plug, bath);
+
+        List<?> tiles = (List<?>) call("Model", "split", new Class[]{List.class}, ds);
+        check(tiles.size() == 6, "split: 2+1+3 gangs = 6 tiles (countdown ignored), got " + tiles.size());
+        Object t0 = tiles.get(0);
+        Method id = t0.getClass().getDeclaredMethod("id");
+        id.setAccessible(true);
+        check("k1/switch_1".equals(id.invoke(t0)), "tile id = deviceId/code");
+
+        Method dn = Class.forName("com.elchanan.smarthome.Model").getDeclaredMethod("defaultName",
+                t0.getClass(), Map.class);
+        dn.setAccessible(true);
+        check("מתגים מטבח · מתג 1".equals(dn.invoke(null, t0, new HashMap<String, String>())), "multi-gang default name");
+        check("שולחן מטבח".equals(dn.invoke(null, t0, Collections.singletonMap("k1/switch_1", "שולחן מטבח"))), "Tuya gang name wins");
+        check("שעון שבת".equals(dn.invoke(null, tiles.get(2), new HashMap<String, String>())), "single-gang uses device name");
+
+        // order merge
+        List<String> merged = (List<String>) call("Model", "mergeOrder", new Class[]{List.class, List.class},
+                new ArrayList<>(Arrays.asList("c", "a", "gone")), new ArrayList<>(Arrays.asList("a", "b", "c")));
+        check(merged.equals(Arrays.asList("c", "a", "b")), "mergeOrder keeps saved, drops deleted, appends new: " + merged);
+
+        Device offline = dev("o1", "כבוי", "kg", false);
+        List<String> kn = (List<String>) call("Model", "knownIds", new Class[]{List.class, List.class},
+                Arrays.asList(kitchen, offline), Arrays.asList("o1/switch_1", "deleted/switch_1", "k1/switch_2"));
+        check(kn.contains("o1/switch_1") && !kn.contains("deleted/switch_1") && kn.contains("k1/switch_1"),
+                "knownIds keeps switch-less devices still in account, drops deleted: " + kn);
+        // move among visible, hidden (offline) stays put in the full order
+        List<String> order = new ArrayList<>(Arrays.asList("a", "off", "b", "c"));
+        List<String> vis = new ArrayList<>(Arrays.asList("a", "b", "c"));
+        boolean moved = (Boolean) call("Model", "move", new Class[]{List.class, List.class, String.class, int.class}, order, vis, "b", -1);
+        check(moved && order.equals(Arrays.asList("b", "off", "a", "c")), "move swaps with visible neighbour: " + order);
+        check(!(Boolean) call("Model", "move", new Class[]{List.class, List.class, String.class, int.class}, order, vis, "a", -1), "move at edge is a no-op");
+
+        // icons
+        check("heater".equals(call("Model", "defaultIcon", new Class[]{String.class, String.class}, "kg", "תנור אמבטיה")), "heater by name");
+        check("clock".equals(call("Model", "defaultIcon", new Class[]{String.class, String.class}, "cz", "שעון שבת")), "plug named שבת -> clock");
+        check("bed".equals(call("Model", "defaultIcon", new Class[]{String.class, String.class}, "kg", "יחידת הורים")), "parents -> bed");
+        check("plant".equals(call("Model", "defaultIcon", new Class[]{String.class, String.class}, "kg", "תאורה מרפסת")), "balcony -> plant");
+        check("plug".equals(call("Model", "defaultIcon", new Class[]{String.class, String.class}, "cz", "משהו")), "socket category -> plug");
+        check("bulb".equals(call("Model", "defaultIcon", new Class[]{String.class, String.class}, "dj", "x")), "dj -> bulb");
+        check("generic".equals(call("Model", "defaultIcon", new Class[]{String.class, String.class}, "zzz", "x")), "unknown -> generic");
+        check("sofa".equals(call("Model", "defaultIcon", new Class[]{String.class, String.class}, "kg", "תאורה סלון")), "living -> sofa");
+
+        // weather parsing (documented Open-Meteo shape)
+        String f = "{\"current\":{\"temperature_2m\":14.2,\"relative_humidity_2m\":63,\"weather_code\":3},"
+                + "\"daily\":{\"time\":[\"2026-12-05\",\"2026-12-06\",\"2026-12-07\",\"2026-12-08\",\"2026-12-09\",\"2026-12-10\"],"
+                + "\"weather_code\":[3,61,0,95,71,45],\"temperature_2m_max\":[18,17,19,16,12,13],\"temperature_2m_min\":[9,10,8,7,3,4]}}";
+        Object rep = call("Weather", "parseForecast", new Class[]{String.class}, f);
+        check(rep != null, "forecast parses");
+        Object rt = call("Weather", "fromJson", new Class[]{String.class}, call("Weather", "toJson",
+                new Class[]{Class.forName("com.elchanan.smarthome.Weather$Report")}, rep));
+        check(rt != null, "weather report survives toJson/fromJson");
+
+        check(((Integer) call("Weather", "parseAqi", new Class[]{String.class}, "{\"current\":{\"european_aqi\":42.4,\"pm2_5\":9}}")) == 42, "aqi parses");
+        check(((Integer) call("Weather", "parseAqi", new Class[]{String.class}, "{\"current\":{\"european_aqi\":null}}")) == -1, "null aqi -> -1");
+        boolean threw = false;
+        try { call("Weather", "parseForecast", new Class[]{String.class}, "{\"error\":true,\"reason\":\"limit\"}"); }
+        catch (InvocationTargetException e) { threw = e.getCause().getMessage().equals("limit"); }
+        check(threw, "API error surfaces its reason");
+        check("w_bolt".equals(call("Weather", "icon", new Class[]{int.class}, 96)) && "w_rain".equals(call("Weather", "icon", new Class[]{int.class}, 63)), "weather code icons");
+
+        System.out.println(failed == 0 ? "ALL PASSED" : failed + " FAILED");
+        System.exit(failed == 0 ? 0 : 1);
+    }
+}

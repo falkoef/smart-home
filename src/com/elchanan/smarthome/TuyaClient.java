@@ -96,6 +96,22 @@ public class TuyaClient {
         call("POST", "/v1.0/devices/" + deviceId + "/commands", body.toString());
     }
 
+    /**
+     * Per-gang names the user set in Smart Life (code -> name), best effort. The endpoint/field is
+     * not confirmed for every device type, so callers must treat any failure or empty result as "unknown".
+     */
+    public Map<String, String> gangNames(String deviceId) throws Exception {
+        Map<String, String> out = new LinkedHashMap<>();
+        JSONArray props = asArray(call("GET", "/v2.0/cloud/thing/" + deviceId + "/shadow/properties", null), "properties");
+        for (int i = 0; i < props.length(); i++) {
+            JSONObject o = props.optJSONObject(i);
+            if (o == null) continue;
+            String code = o.optString("code"), name = o.optString("custom_name");
+            if (code.startsWith("switch") && !name.trim().isEmpty()) out.put(code, name.trim());
+        }
+        return out;
+    }
+
     /** Homes -> rooms -> devices, for the given app-account uids. */
     public Rooms loadRooms(Set<String> uids) throws Exception {
         Rooms rooms = new Rooms();

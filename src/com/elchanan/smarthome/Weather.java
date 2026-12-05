@@ -1,0 +1,186 @@
+package com.elchanan.smarthome;
+
+import java.io.ByteArrayOutputStream;
+import java.io.InputStream;
+import java.net.HttpURLConnection;
+import java.net.URL;
+import java.net.URLEncoder;
+import java.util.Locale;
+
+import org.json.JSONArray;
+import org.json.JSONObject;
+
+/** Open-Meteo (no API key): geocoding, forecast and air quality. Blocking: call off the main thread. */
+final class Weather {
+
+    static final class Day {
+        String date;
+        int code;
+        double max, min;
+    }
+
+    static final class Place {
+        String name;
+        double lat, lon;
+    }
+
+    static final class Report {
+        double temp;
+        int humidity;
+        int code;
+        int aqi = -1;          // European AQI, -1 = unknown
+        Day[] days = new Day[0];
+        long fetchedAt;
+    }
+
+    private Weather() {}
+
+    static Place geocode(String city) throws Exception {
+        String url = "https://geocoding-api.open-meteo.com/v1/search?count=1&language=he&name="
+                + URLEncoder.encode(city, "UTF-8");
+        JSONArray r = new JSONObject(get(url)).optJSONArray("results");
+        if (r == null || r.length() == 0) return null;
+        JSONObject o = r.getJSONObject(0);
+        Place p = new Place();
+        p.name = o.optString("name", city);
+        p.lat = o.getDouble("latitude");
+        p.lon = o.getDouble("longitude");
+        return p;
+    }
+
+    static Report fetch(double lat, double lon) throws Exception {
+        String loc = String.format(Locale.ROOT, "latitude=%.4f&longitude=%.4f", lat, lon);
+        Report r = parseForecast(get("https://api.open-meteo.com/v1/forecast?" + loc
+                + "&current=temperature_2m,relative_humidity_2m,weather_code"
+                + "&daily=weather_code,temperature_2m_max,temperature_2m_min&timezone=auto&forecast_days=5"));
+        try {
+            r.aqi = parseAqi(get("https://air-quality-api.open-meteo.com/v1/air-quality?" + loc
+                    + "&current=european_aqi,pm2_5&timezone=auto"));
+        } catch (Exception ignored) {
+            // Air quality is optional.
+        }
+        r.fetchedAt = System.currentTimeMillis();
+        return r;
+    }
+
+    static Report parseForecast(String json) throws Exception {
+        JSONObject o = new JSONObject(json);
+        if (o.optBoolean("error")) throw new Exception(o.optString("reason", "weather error"));
+        JSONObject cur = o.getJSONObject("current");
+        Report r = new Report();
+        r.temp = cur.getDouble("temperature_2m");
+        r.humidity = (int) Math.round(cur.optDouble("relative_humidity_2m", -1));
+        r.code = cur.optInt("weather_code", 0);
+        JSONObject d = o.optJSONObject("daily");
+        if (d != null) {
+            JSONArray t = d.getJSONArray("time"), c = d.getJSONArray("weather_code"),
+                    hi = d.getJSONArray("temperature_2m_max"), lo = d.getJSONArray("temperature_2m_min");
+            int n = Math.min(5, t.length());
+            r.days = new Day[n];
+            for (int i = 0; i < n; i++) {
+                Day day = new Day();
+                day.date = t.getString(i);
+                day.code = c.optInt(i, 0);
+                day.max = hi.optDouble(i);
+                day.min = lo.optDouble(i);
+                r.days[i] = day;
+            }
+        }
+        return r;
+    }
+
+    static String toJson(Report r) throws Exception {
+        JSONArray days = new JSONArray();
+        for (Day d : r.days) {
+            days.put(new JSONObject().put("date", d.date).put("code", d.code).put("max", d.max).put("min", d.min));
+        }
+        return new JSONObject().put("temp", r.temp).put("humidity", r.humidity).put("code", r.code)
+                .put("aqi", r.aqi).put("at", r.fetchedAt).put("days", days).toString();
+    }
+
+    static Report fromJson(String json) {
+        try {
+            JSONObject o = new JSONObject(json);
+            Report r = new Report();
+            r.temp = o.getDouble("temp");
+            r.humidity = o.optInt("humidity", -1);
+            r.code = o.optInt("code", 0);
+            r.aqi = o.optInt("aqi", -1);
+            r.fetchedAt = o.optLong("at", 0);
+            JSONArray a = o.optJSONArray("days");
+            int n = a == null ? 0 : a.length();
+            r.days = new Day[n];
+            for (int i = 0; i < n; i++) {
+                JSONObject d = a.getJSONObject(i);
+                Day day = new Day();
+                day.date = d.getString("date");
+                day.code = d.optInt("code", 0);
+                day.max = d.optDouble("max");
+                day.min = d.optDouble("min");
+                r.days[i] = day;
+            }
+            return r;
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    static int parseAqi(String json) throws Exception {
+        JSONObject cur = new JSONObject(json).optJSONObject("current");
+        if (cur == null || cur.isNull("european_aqi")) return -1;
+        return (int) Math.round(cur.getDouble("european_aqi"));
+    }
+
+    /** Drawable name (without ic_) for a WMO weather code. */
+    static String icon(int code) {
+        if (code <= 1) return "sun";
+        if (code <= 3) return "w_cloud";
+        if (code == 45 || code == 48) return "w_fog";
+        if ((code >= 71 && code <= 77) || code == 85 || code == 86) return "w_snow";
+        if (code >= 95) return "w_bolt";
+        return "w_rain"; // drizzle, rain, showers, freezing rain
+    }
+
+    /** European AQI bands. */
+    static String aqiLabel(int aqi) {
+        if (aqi < 0) return "—";
+        if (aqi <= 20) return "טוב מאוד";
+        if (aqi <= 40) return "טוב";
+        if (aqi <= 60) return "בינוני";
+        if (aqi <= 80) return "גרוע";
+        if (aqi <= 100) return "גרוע מאוד";
+        return "מסוכן";
+    }
+
+    static int aqiColor(int aqi) {
+        if (aqi < 0) return 0xFF9AA5B8;
+        if (aqi <= 20) return 0xFF3DDC97;
+        if (aqi <= 40) return 0xFF8BDC5A;
+        if (aqi <= 60) return 0xFFFFC857;
+        if (aqi <= 80) return 0xFFFF9A4D;
+        return 0xFFFF5D5D;
+    }
+
+    private static String get(String url) throws Exception {
+        HttpURLConnection c = (HttpURLConnection) new URL(url).openConnection();
+        try {
+            c.setConnectTimeout(12000);
+            c.setReadTimeout(12000);
+            int status = c.getResponseCode();
+            InputStream in = status >= 400 ? c.getErrorStream() : c.getInputStream();
+            ByteArrayOutputStream bos = new ByteArrayOutputStream();
+            byte[] buf = new byte[8192];
+            int n;
+            while (in != null && (n = in.read(buf)) > 0) bos.write(buf, 0, n);
+            String text = bos.toString("UTF-8");
+            if (status >= 400) {
+                String reason = text;
+                try { reason = new JSONObject(text).optString("reason", text); } catch (Exception ignored) { }
+                throw new Exception(reason);
+            }
+            return text;
+        } finally {
+            c.disconnect();
+        }
+    }
+}
