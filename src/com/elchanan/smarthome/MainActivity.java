@@ -5,9 +5,12 @@ import android.animation.ObjectAnimator;
 import android.animation.ValueAnimator;
 import android.app.Activity;
 import android.app.AlertDialog;
+import android.content.ActivityNotFoundException;
+import android.content.Intent;
 import android.content.SharedPreferences;
 import android.graphics.Color;
 import android.graphics.drawable.GradientDrawable;
+import android.net.Uri;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
@@ -1114,6 +1117,31 @@ public class MainActivity extends Activity {
                 .show());
         c.addView(cust, cardLp());
 
+        // --- app update ---
+        LinearLayout upd = section("עדכון גרסה");
+        upd.addView(Views.text(this, "הגרסה המותקנת: " + installedVersion(), 14, pal.text, false));
+        TextView uhelp = Views.text(this, "הכפתור מוריד את הבנייה האחרונה דרך הדפדפן. כשההורדה מסתיימת "
+                + "פותחים את הקובץ ומאשרים התקנה. הגרסה החדשה מותקנת מעל הנוכחית, וכל ההגדרות, האייקונים "
+                + "והשמות נשמרים. ה-repo פרטי, ולכן הדפדפן צריך להיות מחובר ל-GitHub.", 13, pal.sub, false);
+        uhelp.setPadding(0, dp(6), 0, 0);
+        upd.addView(uhelp);
+        Button download = primary("הורדת הגרסה האחרונה");
+        LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(-1, dp(50));
+        dlp.topMargin = dp(12);
+        upd.addView(download, dlp);
+        TextView ures = Views.text(this, "", 13, pal.error, false);
+        ures.setPadding(0, dp(10), 0, 0);
+        upd.addView(ures);
+        download.setOnClickListener(v -> {
+            try {
+                startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(UPDATE_URL)));
+                ures.setText("");
+            } catch (ActivityNotFoundException e) {
+                ures.setText("לא נמצא דפדפן במכשיר. אפשר לפתוח ידנית: " + UPDATE_URL);
+            }
+        });
+        c.addView(upd, cardLp());
+
         setContentView(root);
     }
 
@@ -1212,6 +1240,20 @@ public class MainActivity extends Activity {
     }
 
     // ---------------- helpers ----------------
+
+    /** Rolling release that CI republishes on every push (see .github/workflows/smart-home.yml). */
+    static final String UPDATE_URL =
+            "https://github.com/FalkowitzE/tools/releases/download/smart-home-latest/SmartHome.apk";
+
+    /** "0.1.8 (בנייה 8)": the build number is CI's run number, as in the release title. */
+    private String installedVersion() {
+        try {
+            android.content.pm.PackageInfo pi = getPackageManager().getPackageInfo(getPackageName(), 0);
+            return pi.versionName + " (בנייה " + pi.versionCode + ")";
+        } catch (Exception e) {
+            return "לא ידועה";
+        }
+    }
 
     static String describe(Exception e) {
         if (e instanceof TuyaClient.ApiException) {
