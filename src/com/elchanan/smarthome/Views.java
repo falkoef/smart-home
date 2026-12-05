@@ -39,6 +39,18 @@ final class Views {
         return id != 0 ? id : c.getResources().getIdentifier("ic_generic", "drawable", c.getPackageName());
     }
 
+    /** Full-colour "3D" icon (res/drawable/ic3_*), never tinted. Falls back to ic3_generic. */
+    static ImageView icon3d(Context c, String name, int sizeDp) {
+        String n = name.startsWith("ic3_") ? name : "ic3_" + name;
+        int id = c.getResources().getIdentifier(n, "drawable", c.getPackageName());
+        if (id == 0) id = c.getResources().getIdentifier("ic3_generic", "drawable", c.getPackageName());
+        ImageView v = new ImageView(c);
+        v.setImageResource(id);
+        v.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        v.setLayoutParams(new android.widget.LinearLayout.LayoutParams(dp(c, sizeDp), dp(c, sizeDp)));
+        return v;
+    }
+
     static ImageView icon(Context c, String name, int sizeDp, int tint) {
         ImageView v = new ImageView(c);
         v.setImageResource(iconRes(c, name));

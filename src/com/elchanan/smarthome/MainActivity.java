@@ -76,6 +76,10 @@ public class MainActivity extends Activity {
     private TextView status;
     private Button doneBtn;
     private TextView toast;
+    private FrameLayout tabsHost;           // room tabs in the header
+    private String selectedRoom;            // null = whole home
+    private List<Model.Tile> shownTiles = new ArrayList<>();
+    private TextView onChip;                // "n on" in the leaving-home card
     private final List<ObjectAnimator> wiggles = new ArrayList<>();
 
     // ---------------- lifecycle ----------------
@@ -161,17 +165,16 @@ public class MainActivity extends Activity {
     private FrameLayout newRoot(Palette bgFrom) {
         FrameLayout r = new FrameLayout(this);
         r.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
-        GradientDrawable g = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
-                new int[]{bgFrom.top, bgFrom.bottom});
+        Glass.Background g = new Glass.Background(pal);
         r.setBackground(g);
         if (bgFrom != pal) {
+            g.setColors(bgFrom.top, bgFrom.bottom);
             ValueAnimator a = ValueAnimator.ofFloat(0f, 1f);
             a.setDuration(450);
             ArgbEvaluator ev = new ArgbEvaluator();
             a.addUpdateListener(v -> {
                 float f = (Float) v.getAnimatedValue();
-                g.setColors(new int[]{(Integer) ev.evaluate(f, bgFrom.top, pal.top),
-                        (Integer) ev.evaluate(f, bgFrom.bottom, pal.bottom)});
+                g.setColors((Integer) ev.evaluate(f, bgFrom.top, pal.top), (Integer) ev.evaluate(f, bgFrom.bottom, pal.bottom));
             });
             a.start();
         }
@@ -195,38 +198,54 @@ public class MainActivity extends Activity {
 
         LinearLayout page = new LinearLayout(this);
         page.setOrientation(LinearLayout.VERTICAL);
+        page.setPadding(dp(14), dp(12), dp(14), dp(10));
         root.addView(page, new FrameLayout.LayoutParams(-1, -1));
 
+        // Header: room tabs, "done" (edit mode only) and one settings button.
         LinearLayout bar = new LinearLayout(this);
         bar.setGravity(Gravity.CENTER_VERTICAL);
-        bar.setPadding(dp(16), dp(6), dp(8), dp(0));
-        status = Views.text(this, "", 12, pal.sub, false);
-        bar.addView(status, new LinearLayout.LayoutParams(0, -2, 1));
+        tabsHost = new FrameLayout(this);
+        bar.addView(tabsHost, new LinearLayout.LayoutParams(0, dp(52), 1));
 
         doneBtn = new Button(this);
         doneBtn.setAllCaps(false);
         doneBtn.setText("סיום");
-        doneBtn.setTextColor(0xFF0B1B3A);
-        doneBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
-        doneBtn.setBackground(Views.shape(pal.on, 0, 0, dp(24)));
+        doneBtn.setTextColor(Color.WHITE);
+        doneBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
+        doneBtn.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+        doneBtn.setBackground(Glass.accentPill(pal, dp(26), density()));
+        doneBtn.setStateListAnimator(null);
         doneBtn.setVisibility(View.GONE);
         doneBtn.setOnClickListener(v -> exitEdit());
-        bar.addView(doneBtn, new LinearLayout.LayoutParams(dp(88), dp(40)));
+        LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(dp(100), dp(52));
+        dlp.setMarginStart(dp(10));
+        bar.addView(doneBtn, dlp);
 
-        ImageView gear = Views.icon(this, "gear", 26, pal.text);
-        gear.setPadding(dp(11), dp(11), dp(11), dp(11));
+        FrameLayout gear = new FrameLayout(this);
+        gear.setBackground(Glass.card(pal, dp(26), density()));
+        ImageView gi = Views.icon(this, "gear", 24, pal.text);
+        gear.addView(gi, new FrameLayout.LayoutParams(dp(24), dp(24), Gravity.CENTER));
         gear.setContentDescription("הגדרות");
         gear.setOnClickListener(v -> showSettings(null));
-        bar.addView(gear, new LinearLayout.LayoutParams(dp(48), dp(48)));
+        LinearLayout.LayoutParams glp = new LinearLayout.LayoutParams(dp(52), dp(52));
+        glp.setMarginStart(dp(10));
+        bar.addView(gear, glp);
         page.addView(bar);
+
+        status = Views.text(this, "", 12, pal.sub, false);
+        status.setPadding(dp(6), dp(4), dp(6), dp(2));
+        status.setMaxLines(3);
+        page.addView(status);
 
         content = new LinearLayout(this);
         content.setOrientation(LinearLayout.VERTICAL);
-        page.addView(content, new LinearLayout.LayoutParams(-1, 0, 1));
+        LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(-1, 0, 1);
+        clp.topMargin = dp(6);
+        page.addView(content, clp);
 
-        toast = Views.text(this, "", 16, pal.dark ? 0xFF0B1B3A : Color.WHITE, true);
-        toast.setPadding(dp(22), dp(12), dp(22), dp(12));
-        toast.setBackground(Views.shape(pal.dark ? 0xFFF2F6FF : 0xFF0F1E3D, 0, 0, dp(28)));
+        toast = Views.text(this, "", 16, pal.text, true);
+        toast.setPadding(dp(24), dp(13), dp(24), dp(13));
+        toast.setBackground(Views.shape(pal.dark ? 0xE6322C26 : 0xF2FFFFFF, pal.stroke, dp(1), dp(28)));
         toast.setAlpha(0f);
         toast.setVisibility(View.GONE);
         FrameLayout.LayoutParams tlp = new FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
@@ -246,45 +265,139 @@ public class MainActivity extends Activity {
         return getResources().getConfiguration().screenWidthDp >= 700;
     }
 
+    private float density() {
+        return getResources().getDisplayMetrics().density;
+    }
+
     private void render() {
         if (content == null || !onMain) return;
         stopWiggle();
         content.removeAllViews();
+        onChip = null;
 
-        List<Model.Tile> tiles = visibleTiles();
-        int widthDp = getResources().getConfiguration().screenWidthDp;
+        List<Model.Tile> all = visibleTiles();
+        List<String> roomList = roomsOf(all);
+        if (selectedRoom != null && !roomList.contains(selectedRoom)) selectedRoom = null;
+        buildTabs(roomList);
+        List<Model.Tile> tiles = new ArrayList<>();
+        for (Model.Tile t : all) if (selectedRoom == null || selectedRoom.equals(t.device.room)) tiles.add(t);
+        shownTiles = tiles;
 
         if (wide()) {
             LinearLayout row = new LinearLayout(this);
             row.setBaselineAligned(false);
             content.addView(row, new LinearLayout.LayoutParams(-1, -1));
 
-            LinearLayout left = new LinearLayout(this);
-            left.setOrientation(LinearLayout.VERTICAL);
-            ScrollView ts = new ScrollView(this);
-            LinearLayout tcol = column();
-            tcol.setPadding(dp(12), dp(4), dp(6), dp(16));
-            buildTiles(tcol, tiles, Math.max(2, Math.min(4, (int) (widthDp * 0.6f / 190))));
-            ts.addView(tcol);
-            left.addView(ts, new LinearLayout.LayoutParams(-1, 0, 1));
-            row.addView(left, new LinearLayout.LayoutParams(0, -1, 3));
-
+            // RTL: the first child is on the right, like the mockup.
             ScrollView ws = new ScrollView(this);
+            ws.setFillViewport(true);
+            ws.setVerticalScrollBarEnabled(false);
             LinearLayout wcol = column();
-            wcol.setPadding(dp(6), dp(4), dp(12), dp(16));
-            buildWidgets(wcol);
+            buildWidgets(wcol, true);
             ws.addView(wcol);
-            row.addView(ws, new LinearLayout.LayoutParams(0, -1, 2));
+            row.addView(ws, new LinearLayout.LayoutParams(dp(340), -1));
+
+            ScrollView ts = new ScrollView(this);
+            ts.setVerticalScrollBarEnabled(false);
+            TileGrid grid = new TileGrid(this);
+            grid.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+            buildTiles(grid, tiles);
+            ts.addView(grid);
+            ts.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
+                int h = b - t;
+                if (h > 0 && grid.availHeight != h) {
+                    grid.availHeight = h;
+                    grid.post(grid::requestLayout);
+                }
+            });
+            LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(0, -1, 1);
+            tlp.setMarginStart(dp(14));
+            row.addView(ts, tlp);
         } else {
             ScrollView s = new ScrollView(this);
             LinearLayout col = column();
-            col.setPadding(dp(10), dp(4), dp(10), dp(24));
-            buildWidgets(col);
-            buildTiles(col, tiles, widthDp >= 480 ? 3 : 2);
+            col.setPadding(0, 0, 0, dp(24));
+            buildWidgets(col, false);
+            TileGrid grid = new TileGrid(this);
+            grid.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+            grid.maxCols = getResources().getConfiguration().screenWidthDp >= 480 ? 3 : 2;
+            buildTiles(grid, tiles);
+            LinearLayout.LayoutParams glp = new LinearLayout.LayoutParams(-1, -2);
+            glp.topMargin = dp(12);
+            col.addView(grid, glp);
+            if (!tiles.isEmpty()) {
+                LinearLayout.LayoutParams elp = new LinearLayout.LayoutParams(-1, -2);
+                elp.topMargin = dp(12);
+                col.addView(exitCard(), elp);
+            }
             s.addView(col);
             content.addView(s, new LinearLayout.LayoutParams(-1, -1));
         }
         if (editMode) startWiggle(content);
+    }
+
+    // ---------------- room tabs ----------------
+
+    /** Rooms of the visible tiles, in tile order, "no room" last. */
+    private List<String> roomsOf(List<Model.Tile> tiles) {
+        List<String> out = new ArrayList<>();
+        boolean none = false;
+        for (Model.Tile t : tiles) {
+            String r = t.device.room;
+            if (r == null || NO_ROOM.equals(r)) { none = true; continue; }
+            if (!out.contains(r)) out.add(r);
+        }
+        if (none && !out.isEmpty()) out.add(NO_ROOM);
+        return out;
+    }
+
+    private void buildTabs(List<String> roomList) {
+        if (tabsHost == null) return;
+        tabsHost.removeAllViews();
+        if (roomList.size() < 2) return;   // one room (or none): nothing to filter
+        android.widget.HorizontalScrollView hs = new android.widget.HorizontalScrollView(this);
+        hs.setHorizontalScrollBarEnabled(false);
+        hs.setFillViewport(true);
+        LinearLayout strip = new LinearLayout(this);
+        strip.setPadding(dp(4), dp(4), dp(4), dp(4));
+        strip.setBackground(Glass.card(pal, dp(26), density()));
+        List<String> names = new ArrayList<>();
+        names.add(null);
+        names.addAll(roomList);
+        for (int i = 0; i < names.size(); i++) {
+            String room = names.get(i);
+            boolean active = room == null ? selectedRoom == null : room.equals(selectedRoom);
+            if (i > 0) {
+                boolean prevActive = names.get(i - 1) == null ? selectedRoom == null : names.get(i - 1).equals(selectedRoom);
+                View div = new View(this);
+                div.setBackgroundColor(active || prevActive ? 0 : (pal.dark ? 0x33FFFFFF : 0x22000000));
+                LinearLayout.LayoutParams dl = new LinearLayout.LayoutParams(dp(1), -1);
+                dl.topMargin = dp(10);
+                dl.bottomMargin = dp(10);
+                strip.addView(div, dl);
+            }
+            LinearLayout tab = new LinearLayout(this);
+            tab.setGravity(Gravity.CENTER);
+            tab.setPadding(dp(18), 0, dp(18), 0);
+            if (room == null) {
+                ImageView home = Views.icon(this, "home", 20, active ? Color.WHITE : pal.text);
+                LinearLayout.LayoutParams hl = new LinearLayout.LayoutParams(dp(20), dp(20));
+                hl.setMarginEnd(dp(8));
+                tab.addView(home, hl);
+            }
+            TextView t = Views.text(this, room == null ? "בית" : room, 16, active ? Color.WHITE : pal.text, true);
+            shadow(t);
+            tab.addView(t);
+            if (active) tab.setBackground(Glass.accentPill(pal, dp(22), density()));
+            tab.setContentDescription((room == null ? "כל הבית" : room) + (active ? ", נבחר" : ""));
+            tab.setOnClickListener(v -> {
+                selectedRoom = room;
+                render();
+            });
+            strip.addView(tab, new LinearLayout.LayoutParams(-2, -1, 1));
+        }
+        hs.addView(strip, new FrameLayout.LayoutParams(-2, -1));
+        tabsHost.addView(hs, new FrameLayout.LayoutParams(-1, -1));
     }
 
     // ---------------- tiles ----------------
@@ -319,87 +432,84 @@ public class MainActivity extends Activity {
         return Model.defaultIcon(t.device.category, t.device.name);
     }
 
-    private void buildTiles(LinearLayout parent, List<Model.Tile> tiles, int cols) {
+    private void buildTiles(TileGrid grid, List<Model.Tile> tiles) {
         if (tiles.isEmpty()) {
             TextView empty = Views.text(this, client == null ? "" : (loading ? "טוען…"
                     : "אין מכשירים מחוברים להצגה."), 15, pal.sub, false);
             empty.setPadding(dp(8), dp(24), dp(8), dp(8));
-            parent.addView(empty);
+            grid.addView(empty);
+            return;
         }
-        LinearLayout row = null;
-        for (int i = 0; i < tiles.size(); i++) {
-            if (i % cols == 0) {
-                row = new LinearLayout(this);
-                row.setBaselineAligned(false);
-                parent.addView(row);
-            }
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, -1, 1);
-            lp.setMargins(dp(5), dp(5), dp(5), dp(5));
-            row.addView(tileView(tiles, i), lp);
-        }
-        if (row != null) {
-            for (int i = tiles.size() % cols; i != 0 && i < cols; i++) {
-                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, 0, 1);
-                lp.setMargins(dp(5), 0, dp(5), 0);
-                row.addView(new View(this), lp);
-            }
-        }
-
-        if (!tiles.isEmpty()) {
-            LinearLayout off = new LinearLayout(this);
-            off.setGravity(Gravity.CENTER);
-            off.setBackground(Views.shape(pal.glass, pal.stroke, 1, dp(22)));
-            off.setPadding(dp(16), dp(14), dp(16), dp(14));
-            off.addView(Views.icon(this, "power", 22, pal.text));
-            TextView label = Views.text(this, "כבה הכול · יוצא מהבית", 16, pal.text, true);
-            label.setPadding(dp(10), 0, 0, 0);
-            off.addView(label);
-            off.setOnClickListener(v -> { if (!editMode) allOff(); });
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
-            lp.setMargins(dp(5), dp(12), dp(5), 0);
-            parent.addView(off, lp);
-        }
+        for (Model.Tile t : tiles) grid.addView(tileView(t));
     }
 
     private static final class TileView {
         LinearLayout card;
         ImageView icon;
-        Rocker rocker;
+        TextView sub, state;
+        ImageView chevron;
         Model.Tile tile;
+        boolean big;
     }
 
-    private View tileView(List<Model.Tile> visible, int index) {
-        Model.Tile t = visible.get(index);
+    private View tileView(Model.Tile t) {
         TileView h = new TileView();
         h.tile = t;
 
         LinearLayout card = new LinearLayout(this);
         card.setOrientation(LinearLayout.VERTICAL);
-        card.setPadding(dp(14), dp(12), dp(14), dp(12));
-        card.setMinimumHeight(dp(112));
         h.card = card;
 
         LinearLayout top = new LinearLayout(this);
         top.setGravity(Gravity.CENTER_VERTICAL);
-        h.icon = Views.icon(this, iconOf(t), 34, pal.sub);
+        h.icon = Views.icon3d(this, iconOf(t), 38);
         top.addView(h.icon);
-        top.addView(new View(this), new LinearLayout.LayoutParams(0, 1, 1));
-
-        if (editMode) {
-            top.addView(arrow("chev_r", v -> moveTile(visible, t, -1), index > 0));
-            top.addView(arrow("chev_l", v -> moveTile(visible, t, 1), index < visible.size() - 1));
-        } else {
-            h.rocker = new Rocker(this);
-            top.addView(h.rocker, new LinearLayout.LayoutParams(dp(30), dp(52)));
-        }
+        LinearLayout names = column();
+        names.setPadding(dp(8), 0, 0, 0);
+        TextView name = Views.text(this, nameOf(t), 14, pal.text, true);
+        name.setMaxLines(2);
+        name.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        shadow(name);
+        names.addView(name);
+        String roomName = t.device.room == null || NO_ROOM.equals(t.device.room) ? "" : t.device.room;
+        h.sub = Views.text(this, roomName, 12, pal.sub, true);
+        h.sub.setSingleLine(true);
+        h.sub.setVisibility(roomName.isEmpty() ? View.GONE : View.VISIBLE);
+        shadow(h.sub);
+        names.addView(h.sub);
+        top.addView(names, new LinearLayout.LayoutParams(0, -2, 1));
         card.addView(top, new LinearLayout.LayoutParams(-1, -2));
 
         card.addView(new View(this), new LinearLayout.LayoutParams(1, 0, 1));
-        TextView name = Views.text(this, nameOf(t), 16, pal.text, true);
-        name.setMaxLines(2);
-        name.setEllipsize(android.text.TextUtils.TruncateAt.END);
-        name.setPadding(0, dp(8), 0, 0);
-        card.addView(name);
+        LinearLayout bottom = new LinearLayout(this);
+        bottom.setGravity(Gravity.CENTER_VERTICAL);
+        h.state = Views.text(this, "", 15, pal.text, true);
+        shadow(h.state);
+        bottom.addView(h.state, new LinearLayout.LayoutParams(0, -2, 1));
+        h.chevron = Views.icon(this, "chev_l", 15, pal.text);
+        h.chevron.setVisibility(editMode ? View.GONE : View.VISIBLE);
+        bottom.addView(h.chevron);
+        card.addView(bottom, new LinearLayout.LayoutParams(-1, -2));
+
+        // Bigger icon and text when there are few tiles (the grid makes the rows taller).
+        card.addOnLayoutChangeListener((v, l, tp, r, b, ol, ot, or, ob) -> {
+            boolean big = b - tp >= dp(196);
+            if (big == h.big) return;
+            h.big = big;
+            v.post(() -> {
+                int s = big ? 64 : 38;
+                h.icon.getLayoutParams().width = dp(s);
+                h.icon.getLayoutParams().height = dp(s);
+                name.setTextSize(TypedValue.COMPLEX_UNIT_SP, big ? 20 : 14);
+                h.sub.setTextSize(TypedValue.COMPLEX_UNIT_SP, big ? 15 : 12);
+                h.state.setTextSize(TypedValue.COMPLEX_UNIT_SP, big ? 20 : 15);
+                int pad = big ? 20 : 12;
+                card.setPadding(dp(pad), dp(pad), dp(pad), dp(pad));
+                bindState(h, false);
+                h.icon.requestLayout();
+            });
+        });
+        card.setPadding(dp(12), dp(12), dp(12), dp(12));
 
         bindState(h, false);
         card.setTag(h);
@@ -410,44 +520,61 @@ public class MainActivity extends Activity {
             if (!editMode) enterEdit();
             return true;
         });
+        Dragger.attach(card, "t:" + t.id(), () -> editMode, this::onDrop);
         return card;
-    }
-
-    private View arrow(String icon, View.OnClickListener l, boolean enabled) {
-        ImageView v = Views.icon(this, icon, 18, pal.text);
-        v.setPadding(dp(7), dp(7), dp(7), dp(7));
-        v.setBackground(Views.shape(pal.track, 0, 0, dp(20)));
-        v.setAlpha(enabled ? 1f : 0.3f);
-        v.setEnabled(enabled);
-        v.setOnClickListener(l);
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(34), dp(34));
-        lp.setMarginStart(dp(6));
-        v.setLayoutParams(lp);
-        return v;
     }
 
     /** Paints a tile for its current on/off/pending state. */
     private void bindState(TileView h, boolean animate) {
         boolean on = h.tile.sw.on;
-        h.card.setBackground(Views.shape(pal.glass, on ? pal.on : pal.stroke, on ? dp(2) : 1, dp(22)));
-        h.icon.setColorFilter(on ? pal.on : pal.sub);
+        float r = dp(h.big ? 22 : 16);
+        h.card.setBackground(on ? Glass.onCard(pal, r, density()) : Glass.card(pal, r, density()));
+        h.icon.setColorFilter(on ? null : Glass.offFilter(pal.dark));
+        h.sub.setTextColor(on ? pal.onSub : pal.sub);
+        h.state.setText(on ? "דלוק" : "כבוי");
         h.card.setAlpha(h.tile.sw.pending ? 0.65f : 1f);
-        if (h.rocker != null) {
-            h.rocker.style(pal.track, pal.on, pal.offThumb);
-            if (animate) h.rocker.animateTo(on); else h.rocker.set(on);
+        updateOnChip();
+        h.card.setContentDescription(nameOf(h.tile) + ": " + (on ? "דלוק" : "כבוי")
+                + (editMode ? ". גררו לשינוי מיקום, הקישו לבחירת אייקון ושם" : ""));
+        if (animate) {
+            h.icon.setScaleX(0.85f);
+            h.icon.setScaleY(0.85f);
+            h.icon.animate().scaleX(1f).scaleY(1f).setDuration(220).start();
         }
     }
 
-    private void moveTile(List<Model.Tile> visible, Model.Tile t, int dir) {
-        List<String> ids = new ArrayList<>();
-        for (Model.Tile v : visible) ids.add(v.id());
-        List<String> order = new ArrayList<>(Model.mergeOrder(store.tileOrder, Model.knownIds(devices, store.tileOrder)));
-        if (Model.move(order, ids, t.id(), dir)) {
-            store.tileOrder.clear();
-            store.tileOrder.addAll(order);
-            store.save();
-            render();
+    /** A tile or widget was dropped on another one of the same kind. */
+    private void onDrop(String dragged, String target) {
+        if (dragged.startsWith("t:") && target.startsWith("t:")) {
+            List<String> ids = new ArrayList<>();
+            for (Model.Tile v : shownTiles) ids.add(v.id());
+            List<String> order = new ArrayList<>(Model.mergeOrder(store.tileOrder, Model.knownIds(devices, store.tileOrder)));
+            if (Model.moveTo(order, ids, dragged.substring(2), target.substring(2))) {
+                store.tileOrder.clear();
+                store.tileOrder.addAll(order);
+                store.save();
+                render();
+            }
+        } else if (dragged.startsWith("w:") && target.startsWith("w:")) {
+            List<String> order = new ArrayList<>(store.widgetOrder);
+            if (Model.moveTo(order, new ArrayList<>(order), dragged.substring(2), target.substring(2))) {
+                store.widgetOrder.clear();
+                store.widgetOrder.addAll(order);
+                store.save();
+                render();
+            }
         }
+    }
+
+    private void updateOnChip() {
+        if (onChip == null) return;
+        int n = 0;
+        for (Model.Tile x : visibleTiles()) if (x.sw.on) n++;
+        onChip.setText(n == 0 ? "הכול כבוי" : n == 1 ? "אחד דלוק" : n + " דלוקים");
+    }
+
+    private void shadow(TextView t) {
+        if (pal.dark) t.setShadowLayer(dp(2), 0, dp(1), pal.shadow);
     }
 
     // ---------------- toggling ----------------
@@ -608,8 +735,8 @@ public class MainActivity extends Activity {
                 grid.addView(row);
             }
             String id = Model.PICKER_ICONS[i];
-            ImageView c = Views.icon(this, id, 28, 0xFF334155);
-            c.setPadding(dp(10), dp(10), dp(10), dp(10));
+            ImageView c = Views.icon3d(this, id, 32);
+            c.setPadding(dp(8), dp(8), dp(8), dp(8));
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, dp(52), 1);
             lp.setMargins(dp(3), dp(3), dp(3), dp(3));
             c.setLayoutParams(lp);
@@ -653,66 +780,67 @@ public class MainActivity extends Activity {
 
     // ---------------- widgets ----------------
 
-    private void buildWidgets(LinearLayout parent) {
+    /** Clock and weather in the user's order; on a tablet the "leaving home" card sits at the bottom. */
+    private void buildWidgets(LinearLayout parent, boolean wideColumn) {
         for (int i = 0; i < store.widgetOrder.size(); i++) {
             String id = store.widgetOrder.get(i);
-            View card = UiStore.W_CLOCK.equals(id) ? clockWidget() : weatherWidget();
+            View card;
+            if (UiStore.W_CLOCK.equals(id)) card = clockWidget();
+            else if (UiStore.W_WEATHER.equals(id)) card = weatherWidget();
+            else continue;
             FrameLayout wrap = new FrameLayout(this);
             wrap.setTag("widget");
             wrap.addView(card, new FrameLayout.LayoutParams(-1, -2));
-            if (editMode) {
-                LinearLayout arrows = new LinearLayout(this);
-                arrows.addView(arrow("chev_r", v -> moveWidget(id, -1), i > 0));
-                arrows.addView(arrow("chev_l", v -> moveWidget(id, 1), i < store.widgetOrder.size() - 1));
-                wrap.addView(arrows, new FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.START));
-            }
-            wrap.setOnLongClickListener(v -> {
+            View.OnLongClickListener lc = v -> {
                 if (!editMode) enterEdit();
                 return true;
-            });
-            card.setOnLongClickListener(v -> {
-                if (!editMode) enterEdit();
-                return true;
-            });
+            };
+            wrap.setOnLongClickListener(lc);
+            card.setOnLongClickListener(lc);
+            Dragger.attach(card, "w:" + id, () -> editMode, this::onDrop);
+            if (editMode) wrap.setForeground(Views.shape(0, pal.dark ? 0x99FFFFFF : 0x80000000, dp(2), dp(20)));
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
-            lp.setMargins(dp(5), dp(5), dp(5), dp(5));
+            if (parent.getChildCount() > 0) lp.topMargin = dp(12);
             parent.addView(wrap, lp);
         }
-    }
-
-    private void moveWidget(String id, int dir) {
-        int i = store.widgetOrder.indexOf(id), j = i + dir;
-        if (i < 0 || j < 0 || j >= store.widgetOrder.size()) return;
-        store.widgetOrder.set(i, store.widgetOrder.get(j));
-        store.widgetOrder.set(j, id);
-        store.save();
-        render();
+        if (wideColumn && !visibleTiles().isEmpty()) {
+            parent.addView(new View(this), new LinearLayout.LayoutParams(1, 0, 1));
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
+            lp.topMargin = dp(12);
+            parent.addView(exitCard(), lp);
+        }
     }
 
     private LinearLayout glassCard() {
         LinearLayout c = column();
-        c.setBackground(Views.shape(pal.widgetGlass, pal.stroke, 1, dp(24)));
-        c.setPadding(dp(18), dp(14), dp(18), dp(14));
+        c.setBackground(Glass.card(pal, dp(20), density()));
+        c.setPadding(dp(16), dp(12), dp(16), dp(12));
         return c;
     }
 
     private View clockWidget() {
         LinearLayout c = glassCard();
+        c.setGravity(Gravity.CENTER_HORIZONTAL);
+        c.setPadding(dp(16), dp(14), dp(16), dp(14));
         TextClock time = new TextClock(this);
         time.setFormat24Hour("HH:mm");
         time.setFormat12Hour("HH:mm");
-        time.setTextSize(TypedValue.COMPLEX_UNIT_SP, 54);
+        time.setTextSize(TypedValue.COMPLEX_UNIT_SP, 58);
         time.setTextColor(pal.text);
-        time.setTypeface(android.graphics.Typeface.create("sans-serif-light", android.graphics.Typeface.NORMAL));
+        time.setTypeface(android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL));
         time.setIncludeFontPadding(false);
-        c.addView(time);
+        time.setGravity(Gravity.CENTER);
+        shadow(time);
+        c.addView(time, new LinearLayout.LayoutParams(-1, -2));
         TextClock date = new TextClock(this);
         date.setFormat24Hour("EEEE, d MMMM");
         date.setFormat12Hour("EEEE, d MMMM");
         date.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
         date.setTextColor(pal.sub);
-        date.setPadding(0, dp(2), 0, 0);
-        c.addView(date);
+        date.setGravity(Gravity.CENTER);
+        date.setPadding(0, dp(4), 0, 0);
+        shadow(date);
+        c.addView(date, new LinearLayout.LayoutParams(-1, -2));
         return c;
     }
 
@@ -729,47 +857,117 @@ public class MainActivity extends Activity {
             return c;
         }
         Weather.Report w = weather;
+        FrameLayout frame = new FrameLayout(this);
+        frame.setBackground(Glass.card(pal, dp(20), density()));
+        frame.setClipToOutline(true);
+        c.setBackground(null);
+        if (Weather.isRain(w.code)) frame.addView(new RainView(this), new FrameLayout.LayoutParams(-1, -1));
+        frame.addView(c, new FrameLayout.LayoutParams(-1, -2));
+
+        LinearLayout head = new LinearLayout(this);
+        head.setGravity(Gravity.CENTER_VERTICAL);
+        TextView title = Views.text(this, store.place.isEmpty() ? "מזג אוויר" : "מזג אוויר · " + store.place, 15, pal.text, true);
+        shadow(title);
+        head.addView(title);
+        c.addView(head);
+
         LinearLayout now = new LinearLayout(this);
         now.setGravity(Gravity.CENTER_VERTICAL);
-        now.addView(Views.icon(this, Weather.icon(w.code), 46, pal.on));
-        TextView temp = Views.text(this, Math.round(w.temp) + "°", 48, pal.text, false);
-        temp.setPadding(dp(10), 0, dp(14), 0);
-        temp.setTypeface(android.graphics.Typeface.create("sans-serif-light", android.graphics.Typeface.NORMAL));
-        now.addView(temp);
-        LinearLayout facts = column();
-        if (!store.place.isEmpty()) facts.addView(Views.text(this, store.place, 14, pal.text, true));
-        if (w.humidity >= 0) facts.addView(Views.text(this, "לחות " + w.humidity + "%", 13, pal.sub, false));
-        LinearLayout aq = new LinearLayout(this);
-        aq.setGravity(Gravity.CENTER_VERTICAL);
-        View dot = new View(this);
-        dot.setBackground(Views.shape(Weather.aqiColor(w.aqi), 0, 0, dp(6)));
-        aq.addView(dot, new LinearLayout.LayoutParams(dp(9), dp(9)));
-        TextView aqt = Views.text(this, "איכות אוויר: " + Weather.aqiLabel(w.aqi), 13, pal.sub, false);
-        aqt.setPadding(dp(6), 0, 0, 0);
-        aq.addView(aqt);
-        facts.addView(aq);
-        now.addView(facts);
+        now.setPadding(0, dp(8), 0, dp(8));
+        ImageView big = Views.icon3d(this, Weather.icon3d(w.code), 76);
+        now.addView(big);
+        LinearLayout tcol = column();
+        tcol.setPadding(dp(12), 0, 0, 0);
+        TextView temp = Views.text(this, Math.round(w.temp) + "°", 46, pal.text, false);
+        temp.setTypeface(android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL));
+        temp.setIncludeFontPadding(false);
+        shadow(temp);
+        tcol.addView(temp);
+        String label = Weather.label(w.code);
+        if (!label.isEmpty()) {
+            TextView cond = Views.text(this, label, 17, pal.text, true);
+            shadow(cond);
+            tcol.addView(cond);
+        }
+        now.addView(tcol, new LinearLayout.LayoutParams(0, -2, 1));
         c.addView(now);
+
+        LinearLayout facts = new LinearLayout(this);
+        facts.addView(fact("לחות", w.humidity >= 0 ? w.humidity + "%" : "—", pal.text), new LinearLayout.LayoutParams(0, -2, 1));
+        View sp = new View(this);
+        facts.addView(sp, new LinearLayout.LayoutParams(dp(8), 1));
+        facts.addView(fact("איכות אוויר", Weather.aqiLabel(w.aqi), Weather.aqiColor(w.aqi)), new LinearLayout.LayoutParams(0, -2, 1));
+        c.addView(facts);
 
         if (w.days.length > 0) {
             LinearLayout strip = new LinearLayout(this);
-            strip.setPadding(0, dp(12), 0, 0);
+            strip.setPadding(0, dp(8), 0, 0);
             for (int i = 0; i < w.days.length; i++) {
                 Weather.Day d = w.days[i];
                 LinearLayout col = column();
                 col.setGravity(Gravity.CENTER_HORIZONTAL);
-                col.addView(Views.text(this, i == 0 ? "היום" : dayLetter(d.date), 12, pal.sub, false));
-                ImageView ic = Views.icon(this, Weather.icon(d.code), 22, pal.text);
-                LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(dp(22), dp(22));
-                ilp.topMargin = dp(4);
-                ilp.bottomMargin = dp(4);
+                col.setPadding(0, dp(6), 0, dp(6));
+                col.setBackground(Glass.chip(pal, dp(14), density()));
+                TextView dl = Views.text(this, i == 0 ? "היום" : dayLetter(d.date), 13, pal.text, true);
+                shadow(dl);
+                col.addView(dl);
+                ImageView ic = Views.icon3d(this, Weather.icon3d(d.code), 30);
+                LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(dp(30), dp(30));
+                ilp.topMargin = dp(3);
+                ilp.bottomMargin = dp(3);
                 col.addView(ic, ilp);
-                col.addView(Views.text(this, Math.round(d.max) + "°", 13, pal.text, true));
+                col.addView(Views.text(this, Math.round(d.max) + "°", 15, pal.text, true));
                 col.addView(Views.text(this, Math.round(d.min) + "°", 12, pal.sub, false));
-                strip.addView(col, new LinearLayout.LayoutParams(0, -2, 1));
+                LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(0, -2, 1);
+                if (i > 0) clp.setMarginStart(dp(5));
+                strip.addView(col, clp);
             }
             c.addView(strip);
         }
+        return frame;
+    }
+
+    private View fact(String label, String value, int valueColor) {
+        LinearLayout f = column();
+        f.setPadding(dp(12), dp(6), dp(12), dp(6));
+        f.setBackground(Glass.chip(pal, dp(14), density()));
+        f.addView(Views.text(this, label, 12, pal.sub, false));
+        TextView v = Views.text(this, value, 17, valueColor, true);
+        shadow(v);
+        f.addView(v);
+        return f;
+    }
+
+    /** "Leaving home": how many are on, and the red "turn everything off" pill. */
+    private View exitCard() {
+        LinearLayout c = glassCard();
+        LinearLayout head = new LinearLayout(this);
+        head.setGravity(Gravity.CENTER_VERTICAL);
+        TextView t = Views.text(this, "יציאה מהבית", 15, pal.text, true);
+        shadow(t);
+        head.addView(t, new LinearLayout.LayoutParams(0, -2, 1));
+        TextView chip = Views.text(this, "", 12, pal.text, false);
+        onChip = chip;
+        updateOnChip();
+        chip.setPadding(dp(10), dp(2), dp(10), dp(2));
+        chip.setBackground(Views.shape(0, pal.dark ? 0x73FFFFFF : 0x40000000, dp(1.5f), dp(12)));
+        head.addView(chip);
+        c.addView(head);
+
+        FrameLayout off = new FrameLayout(this);
+        off.setBackground(Glass.dangerPill(pal, dp(26), density()));
+        ImageView p = Views.icon(this, "power", 24, 0xFFFFB0A6);
+        FrameLayout.LayoutParams plp = new FrameLayout.LayoutParams(dp(24), dp(24), Gravity.CENTER_VERTICAL | Gravity.START);
+        plp.setMarginStart(dp(18));
+        off.addView(p, plp);
+        TextView label = Views.text(this, "כבה הכול", 18, Color.WHITE, true);
+        label.setShadowLayer(dp(2), 0, dp(1), 0x66000000);
+        off.addView(label, new FrameLayout.LayoutParams(-2, -2, Gravity.CENTER));
+        off.setContentDescription("כבה הכול, יוצא מהבית");
+        off.setOnClickListener(v -> { if (!editMode) allOff(); });
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, dp(52));
+        lp.topMargin = dp(10);
+        c.addView(off, lp);
         return c;
     }
 
@@ -1128,7 +1326,7 @@ public class MainActivity extends Activity {
 
     private LinearLayout section(String title) {
         LinearLayout s = column();
-        s.setBackground(Views.shape(pal.glass, pal.stroke, 1, dp(22)));
+        s.setBackground(Glass.card(pal, dp(22), density()));
         s.setPadding(dp(16), dp(14), dp(16), dp(16));
         TextView t = Views.text(this, title, 17, pal.text, true);
         t.setPadding(0, 0, 0, dp(10));

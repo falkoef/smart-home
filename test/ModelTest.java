@@ -97,6 +97,36 @@ public class ModelTest {
         check(threw, "API error surfaces its reason");
         check("w_bolt".equals(call("Weather", "icon", new Class[]{int.class}, 96)) && "w_rain".equals(call("Weather", "icon", new Class[]{int.class}, 63)), "weather code icons");
 
+        // rain animation only for wet codes
+        boolean rainOk = true;
+        for (int c : new int[]{51, 61, 63, 65, 66, 80, 82, 95, 99}) rainOk &= (Boolean) call("Weather", "isRain", new Class[]{int.class}, c);
+        for (int c : new int[]{0, 1, 2, 3, 45, 71, 75, 85}) rainOk &= !(Boolean) call("Weather", "isRain", new Class[]{int.class}, c);
+        check(rainOk, "isRain: drizzle/rain/showers/thunder yes, clear/cloud/fog/snow no");
+        check("ic3_w_partly".equals(call("Weather", "icon3d", new Class[]{int.class}, 2))
+                && "ic3_w_rain".equals(call("Weather", "icon3d", new Class[]{int.class}, 61)), "3D weather icons");
+
+        // drag and drop: hidden ids keep their slots
+        List<String> dOrder = new ArrayList<>(Arrays.asList("a", "off", "b", "c", "d"));
+        List<String> dVis = Arrays.asList("a", "b", "c", "d");
+        boolean dm = (Boolean) call("Model", "moveTo", new Class[]{List.class, List.class, String.class, String.class}, dOrder, dVis, "d", "a");
+        check(dm && dOrder.equals(Arrays.asList("d", "off", "a", "b", "c")), "moveTo to the front keeps hidden slot: " + dOrder);
+        dOrder = new ArrayList<>(Arrays.asList("a", "off", "b", "c", "d"));
+        call("Model", "moveTo", new Class[]{List.class, List.class, String.class, String.class}, dOrder, dVis, "a", "c");
+        check(dOrder.equals(Arrays.asList("b", "off", "c", "a", "d")), "moveTo forward: " + dOrder);
+        check(!(Boolean) call("Model", "moveTo", new Class[]{List.class, List.class, String.class, String.class},
+                new ArrayList<>(dOrder), dVis, "a", "zzz"), "moveTo unknown target is a no-op");
+
+        // grid sizing
+        int[] expect = {1, 1, 2, 2, 2, 3, 3, 4, 4, 5, 5, 5, 5};
+        boolean colsOk = true;
+        for (int n = 0; n < expect.length; n++) colsOk &= (Integer) call("Model", "gridCols", new Class[]{int.class}, n) == expect[n];
+        check(colsOk, "gridCols grows tiles when there are few");
+        Class<?>[] rh = {int.class, int.class, int.class, int.class, int.class};
+        check((Integer) call("Model", "rowHeight", rh, 700, 1, 10, 118, 260) == 260, "rowHeight capped at max");
+        check((Integer) call("Model", "rowHeight", rh, 700, 3, 10, 118, 260) == 226, "rowHeight fills the space");
+        check((Integer) call("Model", "rowHeight", rh, 700, 8, 10, 118, 260) == 118, "rowHeight never below min");
+        check((Integer) call("Model", "rowHeight", rh, 0, 2, 10, 118, 260) == 118, "rowHeight unknown space -> min");
+
         System.out.println(failed == 0 ? "ALL PASSED" : failed + " FAILED");
         System.exit(failed == 0 ? 0 : 1);
     }

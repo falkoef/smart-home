@@ -85,6 +85,44 @@ final class Model {
         return true;
     }
 
+    /**
+     * Drag-and-drop: moves `id` to where `targetId` is among the visible tiles. Ids that are not
+     * visible (offline, or in another room tab) keep their slots in the full order.
+     */
+    static boolean moveTo(List<String> order, List<String> visible, String id, String targetId) {
+        List<String> vis = new ArrayList<>(visible);
+        int from = vis.indexOf(id), to = vis.indexOf(targetId);
+        if (from < 0 || to < 0 || from == to) return false;
+        for (String v : vis) if (!order.contains(v)) return false;
+        vis.remove(from);
+        vis.add(to, id);
+        Set<String> visSet = new LinkedHashSet<>(vis);
+        int k = 0;
+        for (int i = 0; i < order.size(); i++) {
+            if (visSet.contains(order.get(i))) order.set(i, vis.get(k++));
+        }
+        return true;
+    }
+
+    // ---------------- grid sizing ----------------
+
+    /** Columns for n tiles: few tiles get big ones (1-2 -> n, <=4 -> 2, <=6 -> 3, <=8 -> 4, else 5). */
+    static int gridCols(int n) {
+        if (n <= 1) return 1;
+        if (n <= 2) return n;
+        if (n <= 4) return 2;
+        if (n <= 6) return 3;
+        if (n <= 8) return 4;
+        return 5;
+    }
+
+    /** Row height that fills `avail` (px) with `rows` rows, kept between min and max. */
+    static int rowHeight(int avail, int rows, int gap, int min, int max) {
+        if (rows <= 0 || avail <= 0) return min;
+        int h = (avail - (rows - 1) * gap) / rows;
+        return Math.max(min, Math.min(max, h));
+    }
+
     // ---------------- icons ----------------
 
     /** Icon ids (drawable ic_<id>) offered in the picker, in display order. */
