@@ -3,9 +3,7 @@ package com.elchanan.smarthome;
 import android.animation.ValueAnimator;
 import android.content.Context;
 import android.graphics.Canvas;
-import android.graphics.LinearGradient;
 import android.graphics.Paint;
-import android.graphics.Shader;
 import android.os.Build;
 import android.view.View;
 
@@ -66,16 +64,15 @@ final class RainView extends View {
         float t = running ? (System.nanoTime() - start) / 1e9f : 0f;
         paint.setStrokeWidth(2 * d);
         paint.setStrokeCap(Paint.Cap.ROUND);
+        paint.setColor(0x73AADCFF);
         float slant = 0.21f; // ~12 degrees
         for (int i = 0; i < DROPS; i++) {
             float travel = h + 60 * d;
             float y = ((t * speed[i] + phase[i]) % 1f) * travel - 40 * d;
             float l = len[i] * d;
             float x0 = x[i] * w + y * slant * 0.3f;
-            paint.setShader(new LinearGradient(x0, y, x0 - l * slant, y + l, 0x00A0D7FF, 0x8CAADCFF, Shader.TileMode.CLAMP));
             canvas.drawLine(x0, y, x0 - l * slant, y + l, paint);
         }
-        paint.setShader(null);
         if (running) postInvalidateOnAnimation();
     }
 }

@@ -80,6 +80,8 @@ public class MainActivity extends Activity {
     private String selectedRoom;            // null = whole home
     private List<Model.Tile> shownTiles = new ArrayList<>();
     private TextView onChip;                // "n on" in the leaving-home card
+    private int tilesAvailH;                // last known height of the tile area (px), so re-renders keep the size
+    private boolean tilesBig;               // few tiles: big icon and text
     private final List<ObjectAnimator> wiggles = new ArrayList<>();
 
     // ---------------- lifecycle ----------------
@@ -301,13 +303,18 @@ public class MainActivity extends Activity {
             ts.setVerticalScrollBarEnabled(false);
             TileGrid grid = new TileGrid(this);
             grid.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+            grid.availHeight = tilesAvailH;
+            int n = tiles.size(), cols = Math.min(grid.maxCols, Model.gridCols(n));
+            int rows = n == 0 ? 0 : (n + cols - 1) / cols;
+            tilesBig = tilesAvailH > 0 && Model.rowHeight(tilesAvailH, rows, grid.gap, grid.minRow, grid.maxRow) >= dp(196);
             buildTiles(grid, tiles);
             ts.addView(grid);
+            // First render only: the height is known after layout, then render once more with it.
             ts.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
                 int h = b - t;
-                if (h > 0 && grid.availHeight != h) {
-                    grid.availHeight = h;
-                    grid.post(grid::requestLayout);
+                if (h > 0 && h != tilesAvailH) {
+                    tilesAvailH = h;
+                    v.post(() -> { if (!editMode || grid.availHeight == 0) render(); });
                 }
             });
             LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(0, -1, 1);
@@ -321,6 +328,7 @@ public class MainActivity extends Activity {
             TileGrid grid = new TileGrid(this);
             grid.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
             grid.maxCols = getResources().getConfiguration().screenWidthDp >= 480 ? 3 : 2;
+            tilesBig = false;
             buildTiles(grid, tiles);
             LinearLayout.LayoutParams glp = new LinearLayout.LayoutParams(-1, -2);
             glp.topMargin = dp(12);
@@ -492,24 +500,15 @@ public class MainActivity extends Activity {
         card.addView(bottom, new LinearLayout.LayoutParams(-1, -2));
 
         // Bigger icon and text when there are few tiles (the grid makes the rows taller).
-        card.addOnLayoutChangeListener((v, l, tp, r, b, ol, ot, or, ob) -> {
-            boolean big = b - tp >= dp(196);
-            if (big == h.big) return;
-            h.big = big;
-            v.post(() -> {
-                int s = big ? 64 : 38;
-                h.icon.getLayoutParams().width = dp(s);
-                h.icon.getLayoutParams().height = dp(s);
-                name.setTextSize(TypedValue.COMPLEX_UNIT_SP, big ? 20 : 14);
-                h.sub.setTextSize(TypedValue.COMPLEX_UNIT_SP, big ? 15 : 12);
-                h.state.setTextSize(TypedValue.COMPLEX_UNIT_SP, big ? 20 : 15);
-                int pad = big ? 20 : 12;
-                card.setPadding(dp(pad), dp(pad), dp(pad), dp(pad));
-                bindState(h, false);
-                h.icon.requestLayout();
-            });
-        });
-        card.setPadding(dp(12), dp(12), dp(12), dp(12));
+        h.big = tilesBig;
+        int s = h.big ? 64 : 38;
+        h.icon.getLayoutParams().width = dp(s);
+        h.icon.getLayoutParams().height = dp(s);
+        name.setTextSize(TypedValue.COMPLEX_UNIT_SP, h.big ? 20 : 14);
+        h.sub.setTextSize(TypedValue.COMPLEX_UNIT_SP, h.big ? 15 : 12);
+        h.state.setTextSize(TypedValue.COMPLEX_UNIT_SP, h.big ? 20 : 15);
+        int pad = h.big ? 20 : 12;
+        card.setPadding(dp(pad), dp(pad), dp(pad), dp(pad));
 
         bindState(h, false);
         card.setTag(h);
