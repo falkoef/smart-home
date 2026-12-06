@@ -27,7 +27,7 @@ import java.util.concurrent.Executors;
  * Full-screen slideshow of the downloaded Google Photos (see {@link PhotoFrame}), shown after the dashboard
  * has not been touched for a while. Two stacked images crossfade with a slow zoom (Ken Burns), as in the
  * google-photos-frame TV app. The battery chip stays in its corner (top right) and the time is in the
- * bottom-left corner.
+ * bottom-left corner, with the weekday and date under it.
  */
 final class ScreenSaver extends FrameLayout {
     static final long SLIDE_MS = 12_000, FADE_MS = 1_500;
@@ -38,8 +38,8 @@ final class ScreenSaver extends FrameLayout {
     private final Bitmap[] shown = new Bitmap[2];
     private final FrameLayout photoBox;   // the two photo layers, below the clock and battery
     private final TextView clock;
-    private final TextView shabbatEnd;
-    private final int clockLift, clockBase;   // "צאת השבת HH:mm", only on Saturdays, under the clock
+    private final TextView dateLine;   // "יום שבת, 12 בדצמבר 2026", under the clock
+    private final TextView shabbatEnd;   // "צאת השבת HH:mm", only on Saturdays, under the date
     /** For screenshots/tests: a fixed "now" (ms) instead of the real time; negative = real time. */
     static long fixedNow = -1;
     private final BatteryChip battery;
@@ -108,17 +108,30 @@ final class ScreenSaver extends FrameLayout {
         shabbatEnd.setShadowLayer(dp(6), 0, dp(1), 0x99000000);
         shabbatEnd.setTextDirection(View.TEXT_DIRECTION_RTL);
         shabbatEnd.setVisibility(View.GONE);
+        dateLine = new TextView(c);
+        dateLine.setTextColor(0xF2FFFFFF);
+        dateLine.setTextSize(TypedValue.COMPLEX_UNIT_SP, big ? 28 : 20);
+        dateLine.setTypeface(Typeface.create("sans-serif-light", Typeface.NORMAL));
+        dateLine.setIncludeFontPadding(false);
+        dateLine.setSingleLine(true);
+        dateLine.setShadowLayer(dp(6), 0, dp(1), 0x99000000);
+        dateLine.setTextDirection(View.TEXT_DIRECTION_RTL);
+        // Clock, date and (Saturdays) the end of Shabbat, stacked in the bottom-left corner.
+        android.widget.LinearLayout col = new android.widget.LinearLayout(c);
+        col.setOrientation(android.widget.LinearLayout.VERTICAL);
+        col.addView(clock, new android.widget.LinearLayout.LayoutParams(-2, -2));
+        android.widget.LinearLayout.LayoutParams dlp = new android.widget.LinearLayout.LayoutParams(-2, -2);
+        dlp.leftMargin = dp(4);
+        dlp.topMargin = dp(big ? 2 : 0);
+        col.addView(dateLine, dlp);
+        android.widget.LinearLayout.LayoutParams slp = new android.widget.LinearLayout.LayoutParams(-2, -2);
+        slp.leftMargin = dp(4);
+        slp.topMargin = dp(big ? 4 : 2);
+        col.addView(shabbatEnd, slp);
         LayoutParams clp = new LayoutParams(-2, -2, Gravity.BOTTOM | Gravity.LEFT);
         clp.leftMargin = dp(big ? 36 : 24);
-        clockBase = dp(big ? 26 : 22);
-        clp.bottomMargin = clockBase;
-        addView(clock, clp);
-        // Under the clock (same left edge); the clock moves up by the label's room only while the label shows.
-        LayoutParams slp = new LayoutParams(-2, -2, Gravity.BOTTOM | Gravity.LEFT);
-        slp.leftMargin = dp(big ? 40 : 28);
-        slp.bottomMargin = dp(big ? 22 : 18);
-        addView(shabbatEnd, slp);
-        clockLift = dp(big ? 44 : 32);
+        clp.bottomMargin = dp(big ? 26 : 22);
+        addView(col, clp);
 
         // Same place as on the dashboard (top right), always in the dark style: it sits on a photo.
         battery = new BatteryChip(c, Palette.of("dark"));
@@ -158,12 +171,22 @@ final class ScreenSaver extends FrameLayout {
         ColonBlink.apply(clock, (now / 1000) % 2 == 0);
         String end = Shabbat.text(now);
         shabbatEnd.setVisibility(end == null ? View.GONE : View.VISIBLE);
-        LayoutParams cl = (LayoutParams) clock.getLayoutParams();
-        int mb = clockBase + (end == null ? 0 : clockLift);
-        if (cl.bottomMargin != mb) { cl.bottomMargin = mb; clock.setLayoutParams(cl); }
+        dateLine.setText(dateText(now));
         if (end != null) shabbatEnd.setText(end);
         now = System.currentTimeMillis();
         if (running) ui.postDelayed(this::updateClock, 1000 - now % 1000 + 5);
+    }
+
+    private static final String[] DAYS = {"ראשון", "שני", "שלישי", "רביעי", "חמישי", "שישי", "שבת"};
+    private static final String[] MONTHS = {"ינואר", "פברואר", "מרץ", "אפריל", "מאי", "יוני", "יולי", "אוגוסט",
+            "ספטמבר", "אוקטובר", "נובמבר", "דצמבר"};
+
+    /** "יום שבת, 12 בדצמבר 2026": the weekday and the Gregorian date, in the device's time zone. */
+    static String dateText(long now) {
+        java.util.Calendar c = java.util.Calendar.getInstance();
+        c.setTimeInMillis(now);
+        return "יום " + DAYS[c.get(java.util.Calendar.DAY_OF_WEEK) - 1] + ", " + c.get(java.util.Calendar.DAY_OF_MONTH)
+                + " ב" + MONTHS[c.get(java.util.Calendar.MONTH)] + " " + c.get(java.util.Calendar.YEAR);
     }
 
     private final Runnable advance = this::next;
