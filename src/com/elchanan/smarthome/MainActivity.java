@@ -427,7 +427,7 @@ public class MainActivity extends Activity {
         GoodnightView g = goodnight;
         goodnight = null;
         if (g != null) ((ViewGroup) getWindow().getDecorView()).removeView(g);
-        if (g != null && g.isFinished() && !quiet && !batterySleep()) {
+        if (resumed && g != null && g.isFinished() && !quiet && !batterySleep()) {
             getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON); // back to the dashboard
         }
         runAfterGoodnight();
@@ -2552,7 +2552,7 @@ public class MainActivity extends Activity {
         rowLp.topMargin = dp(shortScreen() ? 6 : 10);
 
         View night = quickPill("moon", "מצב לילה", 0xFFFFE6A0, Glass.nightPill(pal, dp(26), density()),
-                "מצב לילה, משאיר את שולחן המטבח דולק ומכבה את השאר");
+                "מצב לילה, משאיר את שולחן המטבח דולק, מכבה את השאר ומכבה את המסך");
         night.setOnClickListener(v -> { if (!editMode) nightMode(); });
         row.addView(night, new LinearLayout.LayoutParams(0, -1, 1));
 
