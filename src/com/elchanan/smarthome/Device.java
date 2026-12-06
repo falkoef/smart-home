@@ -29,6 +29,7 @@ public class Device {
     public String name;
     public String category;
     public String uid;
+    public String irId;       // hub of an IR remote (Tuya "ir_id"), empty when not reported
     public String room;
     public boolean online;
     public final List<Switch> switches = new ArrayList<>();
@@ -81,6 +82,7 @@ public class Device {
         d.name = o.optString("name", d.id);
         d.category = o.optString("category");
         d.uid = o.optString("uid");
+        d.irId = o.optString("ir_id", "");
         d.online = o.optBoolean("online");
         JSONArray status = o.optJSONArray("status");
         if (status != null) {

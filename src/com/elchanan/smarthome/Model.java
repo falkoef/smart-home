@@ -125,6 +125,62 @@ final class Model {
         return !Arrays.asList("heater", "ac", "fan", "curtain", "tv", "lock", "camera", "sensor", "water").contains(icon);
     }
 
+    // ---------------- IR air conditioner ----------------
+
+    /** Tuya IR AC enums: mode 0 cool, 1 heat, 2 auto, 3 fan, 4 dry; wind 0 auto, 1 low, 2 mid, 3 high. */
+    static final String[] AC_MODE_NAMES = {"קירור", "חימום", "אוטומטי", "מאוורר", "ייבוש"};
+    static final String[] AC_WIND_NAMES = {"אוטומטית", "נמוכה", "בינונית", "גבוהה"};
+    static final int AC_MIN_TEMP = 16, AC_MAX_TEMP = 30;
+
+    static int acNextMode(int m) {
+        return m < 0 || m >= AC_MODE_NAMES.length - 1 ? 0 : m + 1;
+    }
+
+    static int acNextWind(int w) {
+        return w < 0 || w >= AC_WIND_NAMES.length - 1 ? 0 : w + 1;
+    }
+
+    static int acClampTemp(int t) {
+        return Math.max(AC_MIN_TEMP, Math.min(AC_MAX_TEMP, t));
+    }
+
+    static String acModeName(int m) {
+        return m >= 0 && m < AC_MODE_NAMES.length ? AC_MODE_NAMES[m] : "?";
+    }
+
+    static String acWindName(int w) {
+        return w >= 0 && w < AC_WIND_NAMES.length ? AC_WIND_NAMES[w] : "?";
+    }
+
+    /** Icon drawn on the mode button. */
+    static String acModeIcon(int m) {
+        switch (m) {
+            case 0: return "ac";
+            case 1: return "sun";
+            case 3: return "fan";
+            case 4: return "water";
+            default: return "generic";
+        }
+    }
+
+    /** Tuya answers with numbers or numeric strings depending on the field: accept both. */
+    static int acInt(Object v, int def) {
+        if (v instanceof Number) return ((Number) v).intValue();
+        if (v instanceof String) {
+            try {
+                return Integer.parseInt(((String) v).trim());
+            } catch (NumberFormatException ignored) {
+                return def;
+            }
+        }
+        return def;
+    }
+
+    /** A remote that is an air conditioner behind an IR hub (Tuya category "infrared_ac"). */
+    static boolean isIrAc(String category) {
+        return "infrared_ac".equals(category);
+    }
+
     // ---------------- grid sizing ----------------
 
     /** Columns for n tiles: few tiles get big ones (1-2 -> n, <=4 -> 2, <=6 -> 3, <=8 -> 4, else 5). */

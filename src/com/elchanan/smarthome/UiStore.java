@@ -23,6 +23,8 @@ final class UiStore {
 
     static final int SCHEMA = 1;
     static final String W_CLOCK = "clock", W_WEATHER = "weather";
+    /** Widget id of the IR air conditioner: shown above the tiles, not in the side column. */
+    static final String W_AC = "ac";
     /** Widget id of a temperature sensor: "sensor:" + Tuya device id (kept only in the private prefs). */
     static final String SENSOR_PREFIX = "sensor:";
 
@@ -48,6 +50,7 @@ final class UiStore {
     final Map<String, Override> overrides = new HashMap<>();
     final Map<String, String> gangNames = new HashMap<>();   // "deviceId/code" -> name from Tuya
     final Map<String, Boolean> gangNamesTried = new HashMap<>();
+    String acHub = "", acRemote = "";   // Tuya ids of the IR hub and the AC remote, found once and cached
     String weatherJson = "";
     long weatherAt;
 
@@ -97,6 +100,8 @@ final class UiStore {
             }
             JSONArray tried = o.optJSONArray("gangTried");
             if (tried != null) for (int i = 0; i < tried.length(); i++) gangNamesTried.put(tried.optString(i), true);
+            acHub = o.optString("acHub", "");
+            acRemote = o.optString("acRemote", "");
             weatherJson = o.optString("weather", "");
             weatherAt = o.optLong("weatherAt", 0);
         } catch (Exception e) {
@@ -136,6 +141,8 @@ final class UiStore {
             o.put("tiles", t);
             o.put("gangNames", new JSONObject(gangNames));
             o.put("gangTried", new JSONArray(new ArrayList<>(gangNamesTried.keySet())));
+            o.put("acHub", acHub);
+            o.put("acRemote", acRemote);
             o.put("weather", weatherJson);
             o.put("weatherAt", weatherAt);
             p.edit().putString("ui", o.toString()).apply();

@@ -73,6 +73,15 @@ public class MainActivity extends Activity {
     private static final long CMD_SETTLE_MS = 4_000;
     private final Handler ui = new Handler(Looper.getMainLooper());
 
+    // IR air conditioner (one). Tuya keeps its last known state in the cloud; the unit cannot report back.
+    private boolean acPower;
+    private int acMode, acTemp = 24, acWind = 3;
+    private boolean acKnown, acFailed;           // acFailed: stop calling the IR API for this launch
+    private String acError;                      // shown on the card
+    private long acCmdAt;                        // last tap: a refresh already in flight must not undo it
+    private static final long AC_SETTLE_MS = 8_000, AC_DEBOUNCE_MS = 600;
+    private final Runnable acFlush = this::acSend;
+
     private SharedPreferences prefs;       // credentials: "smarthome"
     private UiStore store;                 // user customisation: "smarthome_ui"
     private Palette pal;
@@ -375,6 +384,15 @@ public class MainActivity extends Activity {
             ws.addView(wcol);
             row.addView(ws, new LinearLayout.LayoutParams(dp(340), -1));
 
+            // The AC card sits above the tiles; the tiles' ScrollView below it measures only what is left.
+            LinearLayout right = new LinearLayout(this);
+            right.setOrientation(LinearLayout.VERTICAL);
+            View acCard = acAvailable() && !store.hiddenWidgets.contains(UiStore.W_AC) ? acWidget(true) : null;
+            if (acCard != null) {
+                LinearLayout.LayoutParams alp = new LinearLayout.LayoutParams(-1, -2);
+                alp.bottomMargin = dp(12);
+                right.addView(acCard, alp);
+            }
             ScrollView ts = new ScrollView(this);
             ts.setVerticalScrollBarEnabled(false);
             TileGrid grid = new TileGrid(this);
@@ -401,14 +419,20 @@ public class MainActivity extends Activity {
                     });
                 }
             });
+            right.addView(ts, new LinearLayout.LayoutParams(-1, 0, 1));
             LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(0, -1, 1);
             tlp.setMarginStart(dp(14));
-            row.addView(ts, tlp);
+            row.addView(right, tlp);
         } else {
             ScrollView s = new ScrollView(this);
             LinearLayout col = column();
             col.setPadding(0, 0, 0, dp(24));
             buildWidgets(col, false);
+            if (acAvailable() && !store.hiddenWidgets.contains(UiStore.W_AC)) {
+                LinearLayout.LayoutParams alp = new LinearLayout.LayoutParams(-1, -2);
+                alp.topMargin = dp(12);
+                col.addView(acWidget(false), alp);
+            }
             TileGrid grid = new TileGrid(this);
             grid.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
             grid.maxCols = getResources().getConfiguration().screenWidthDp >= 480 ? 3 : 2;
@@ -878,6 +902,242 @@ public class MainActivity extends Activity {
         }
     }
 
+    // ---------------- IR air conditioner ----------------
+
+    /** The AC remote Tuya lists for the account (category infrared_ac), or null. */
+    private Device acRemoteDevice(List<Device> list) {
+        for (Device d : list) {
+            if (!store.acRemote.isEmpty() ? d.id.equals(store.acRemote) : Model.isIrAc(d.category)) return d;
+        }
+        return null;
+    }
+
+    private boolean acAvailable() {
+        return acRemoteDevice(devices) != null;
+    }
+
+    /**
+     * Reads the AC state, finding the hub on the first run. Returns {power, mode, temp, wind} or null.
+     * Runs on the background thread. Sets acIds when the ids were (re)discovered. Any API refusal
+     * stops further tries for this launch and leaves a message on the card.
+     */
+    private int[] acPoll(List<Device> fresh, String[] acIds) {
+        if (acFailed || client == null) return null;
+        Device remote = acRemoteDevice(fresh);
+        if (remote == null) return null;
+        List<String> hubs = new ArrayList<>();
+        if (!store.acHub.isEmpty() && remote.id.equals(store.acRemote)) hubs.add(store.acHub);
+        else {
+            if (!remote.irId.isEmpty()) hubs.add(remote.irId);
+            for (Device d : fresh) {   // the hub is the Smart IR device itself; try the usual hub categories first
+                if (d != remote && !hubs.contains(d.id) && ("wnykq".equals(d.category) || "hwktwkq".equals(d.category))) hubs.add(d.id);
+            }
+            for (Device d : fresh) {
+                if (d != remote && !hubs.contains(d.id) && d.switches.isEmpty() && !d.isClimate() && hubs.size() < 4) hubs.add(d.id);
+            }
+        }
+        Exception last = null;
+        for (String hub : hubs) {
+            try {
+                org.json.JSONObject r = client.acStatus(hub, remote.id);
+                acIds[0] = hub;
+                acIds[1] = remote.id;
+                return new int[]{
+                        Model.acInt(r.opt("power"), acPower ? 1 : 0),
+                        Model.acInt(r.opt("mode"), acMode),
+                        Model.acInt(r.opt("temp"), acTemp),
+                        Model.acInt(r.opt("wind"), acWind)};
+            } catch (TuyaClient.ApiException e) {
+                last = e;
+            } catch (Exception e) {
+                return null;   // network hiccup: try again on the next refresh
+            }
+        }
+        acFailed = true;
+        final String msg = "לא ניתן לשלוט במזגן. ודאו שבפרויקט ב-Tuya Cloud פעיל השירות \"IR Control Hub Open Service\""
+                + (last == null ? "" : " (" + describe(last) + ")");
+        ui.post(() -> {
+            acError = msg;
+            if (!editMode) render();
+        });
+        return null;
+    }
+
+    /** A tap: change the local state at once, send one IR command shortly after the last tap. */
+    private void acChange(Runnable change, long delayMs) {
+        change.run();
+        acKnown = true;
+        acError = null;
+        acCmdAt = System.currentTimeMillis();
+        ui.removeCallbacks(acFlush);
+        ui.postDelayed(acFlush, delayMs);
+        render();
+    }
+
+    private void acSend() {
+        if (client == null || store.acHub.isEmpty() || store.acRemote.isEmpty()) {
+            acError = "המזגן עדיין לא אותר, נסו שוב בעוד רגע";
+            render();
+            return;
+        }
+        final String hub = store.acHub, remote = store.acRemote;
+        final boolean power = acPower;
+        final int mode = acMode, temp = acTemp, wind = acWind;
+        cmd.execute(() -> {
+            try {
+                client.acSend(hub, remote, power, mode, temp, wind);
+                ui.post(() -> acCmdAt = System.currentTimeMillis());
+            } catch (Exception e) {
+                ui.post(() -> {
+                    acCmdAt = 0;
+                    acError = "הפקודה למזגן נכשלה: " + describe(e);
+                    render();
+                });
+            }
+        });
+    }
+
+    private View acCircle(View inner, int sizeDp, boolean accent, View.OnClickListener click) {
+        FrameLayout f = new FrameLayout(this);
+        f.setBackground(accent ? Views.shape(0xFFF59A2A, 0, 0, dp(sizeDp))
+                : Views.shape(pal.dark ? 0x22FFFFFF : 0x14000000, pal.dark ? 0x66FFFFFF : 0x40000000, dp(1), dp(sizeDp)));
+        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(-2, -2, Gravity.CENTER);
+        f.addView(inner, lp);
+        f.setOnClickListener(click);
+        f.setLayoutParams(new LinearLayout.LayoutParams(dp(sizeDp), dp(sizeDp)));
+        return f;
+    }
+
+    private View acOption(String icon, String text, View.OnClickListener click) {
+        LinearLayout c = column();
+        c.setGravity(Gravity.CENTER_HORIZONTAL);
+        c.addView(acCircle(Views.icon3d(this, icon, 28), 50, false, click));
+        TextView t = Views.text(this, text, 11, pal.sub, false);
+        t.setGravity(Gravity.CENTER);
+        t.setPadding(0, dp(3), 0, 0);
+        c.addView(t, new LinearLayout.LayoutParams(-2, -2));
+        return c;
+    }
+
+    /** Air-conditioner card: power, set temperature, mode and fan speed. Dimmed while the unit is off. */
+    private View acWidget(boolean wide) {
+        Device d = acRemoteDevice(devices);
+        LinearLayout card = glassCard();
+        card.setPadding(dp(14), dp(10), dp(14), dp(10));
+        if (acPower) card.setBackground(Glass.card(pal, dp(20), density()));
+
+        LinearLayout head = new LinearLayout(this);
+        head.setGravity(Gravity.CENTER_VERTICAL);
+        head.addView(Views.icon3d(this, "ac", 40));
+        LinearLayout names = column();
+        names.setPadding(dp(10), 0, dp(10), 0);
+        TextView title = Views.text(this, d == null || d.name.isEmpty() ? "מזגן" : d.name, 16, pal.text, true);
+        shadow(title);
+        names.addView(title);
+        String st = acError != null ? "לא זמין" : !acKnown ? "טוען…" : acPower ? "פועל" : "כבוי";
+        names.addView(Views.text(this, st, 11, acError != null ? 0xFFE5534B : pal.sub, false));
+        head.addView(names, new LinearLayout.LayoutParams(0, -2, 1));
+
+        LinearLayout controls = new LinearLayout(this);
+        controls.setGravity(Gravity.CENTER_VERTICAL);
+        controls.setLayoutDirection(View.LAYOUT_DIRECTION_LTR);   // minus on the left, plus on the right, like the Smart Life panel
+        TextView minus = Views.text(this, "−", 28, pal.text, false);
+        TextView plus = Views.text(this, "+", 28, pal.text, false);
+        TextView temp = Views.text(this, acTemp + "°", 40, pal.text, false);
+        temp.setTypeface(android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL));
+        temp.setIncludeFontPadding(false);
+        temp.setGravity(Gravity.CENTER);
+        shadow(temp);
+        controls.addView(acCircle(minus, 42, false, v -> {
+            if (acPower && acTemp > Model.AC_MIN_TEMP) acChange(() -> acTemp = Model.acClampTemp(acTemp - 1), AC_DEBOUNCE_MS);
+        }));
+        controls.addView(temp, new LinearLayout.LayoutParams(dp(78), -2));
+        controls.addView(acCircle(plus, 42, false, v -> {
+            if (acPower && acTemp < Model.AC_MAX_TEMP) acChange(() -> acTemp = Model.acClampTemp(acTemp + 1), AC_DEBOUNCE_MS);
+        }));
+        minus.setGravity(Gravity.CENTER);
+        plus.setGravity(Gravity.CENTER);
+
+        View mode = acOption(Model.acModeIcon(acMode), "מצב: " + Model.acModeName(acMode), v -> {
+            if (acPower) acChange(() -> acMode = Model.acNextMode(acMode), AC_DEBOUNCE_MS);
+        });
+        View wind = acOption("fan", "מהירות: " + Model.acWindName(acWind), v -> {
+            if (acPower) acChange(() -> acWind = Model.acNextWind(acWind), AC_DEBOUNCE_MS);
+        });
+        ImageView pw = Views.icon3d(this, "power", 30);
+        View power = acCircle(pw, 56, acPower, v -> acChange(() -> acPower = !acPower, 0));
+
+        LinearLayout opts = new LinearLayout(this);
+        opts.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout.LayoutParams olp = new LinearLayout.LayoutParams(-2, -2);
+        olp.setMarginEnd(dp(10));
+        opts.addView(mode, olp);
+        opts.addView(wind, new LinearLayout.LayoutParams(-2, -2));
+
+        View rest;
+        if (wide) {
+            // One row: name, temperature, options, power (like the mockup).
+            LinearLayout.LayoutParams hlp = new LinearLayout.LayoutParams(dp(150), -2);
+            hlp.setMarginEnd(dp(10));
+            LinearLayout row = new LinearLayout(this);
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            row.addView(head, hlp);
+            LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(-2, -2);
+            clp.setMarginEnd(dp(10));
+            row.addView(controls, clp);
+            row.addView(opts, new LinearLayout.LayoutParams(0, -2, 1));
+            row.addView(power, new LinearLayout.LayoutParams(dp(56), dp(56)));
+            rest = row;
+        } else {
+            LinearLayout col = column();
+            LinearLayout top = new LinearLayout(this);
+            top.setGravity(Gravity.CENTER_VERTICAL);
+            top.addView(head, new LinearLayout.LayoutParams(0, -2, 1));
+            top.addView(power, new LinearLayout.LayoutParams(dp(56), dp(56)));
+            col.addView(top);
+            LinearLayout mid = new LinearLayout(this);
+            mid.setGravity(Gravity.CENTER_VERTICAL);
+            mid.setPadding(0, dp(8), 0, 0);
+            mid.addView(controls, new LinearLayout.LayoutParams(0, -2, 1));
+            mid.addView(opts, new LinearLayout.LayoutParams(-2, -2));
+            col.addView(mid);
+            rest = col;
+        }
+        card.addView(rest, new LinearLayout.LayoutParams(-1, -2));
+        if (acError != null) {
+            TextView err = Views.text(this, acError, 12, 0xFFE5534B, false);
+            err.setPadding(0, dp(6), 0, 0);
+            card.addView(err);
+        }
+        float dim = acPower || !acKnown ? 1f : 0.55f;
+        for (View v : new View[]{controls, opts}) v.setAlpha(dim);
+        head.setAlpha(dim);
+
+        FrameLayout wrap = new FrameLayout(this);
+        wrap.addView(card, new FrameLayout.LayoutParams(-1, -2));
+        card.setOnLongClickListener(v -> {
+            if (!editMode) enterEdit();
+            return true;
+        });
+        if (editMode) {
+            wrap.setForeground(Views.shape(0, pal.dark ? 0x99FFFFFF : 0x80000000, dp(2), dp(20)));
+            TextView hide = Views.text(this, "הסתר", 13, 0xFFFFFFFF, true);
+            hide.setGravity(Gravity.CENTER);
+            hide.setPadding(dp(12), dp(6), dp(12), dp(6));
+            hide.setBackground(Views.shape(0xCC000000, 0, 0, dp(14)));
+            hide.setOnClickListener(v -> {
+                store.hiddenWidgets.add(UiStore.W_AC);
+                store.save();
+                editResize = true;
+                render();
+            });
+            FrameLayout.LayoutParams hp = new FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.START);
+            hp.setMargins(dp(8), dp(8), dp(8), dp(8));
+            wrap.addView(hide, hp);
+        }
+        return wrap;
+    }
+
     private Device sensorDevice(String widgetId) {
         for (Device d : devices) if (d.isClimate() && UiStore.sensorWidget(d.id).equals(widgetId)) return d;
         return null;
@@ -1225,10 +1485,25 @@ public class MainActivity extends Activity {
                     d.batteryScale = sc[2];
                     d.tempScaleKnown = sc[3] == 1;
                 }
+                final String[] acIds = new String[2];
+                final int[] acSt = acPoll(fresh, acIds);
                 final boolean saveNames = !fetched.isEmpty();
                 ui.post(() -> {
                     loading = false;
                     devices = fresh;
+                    if (acIds[0] != null && (!acIds[0].equals(store.acHub) || !acIds[1].equals(store.acRemote))) {
+                        store.acHub = acIds[0];
+                        store.acRemote = acIds[1];
+                        store.save();
+                    }
+                    if (acSt != null && System.currentTimeMillis() - acCmdAt > AC_SETTLE_MS) {
+                        acPower = acSt[0] == 1;
+                        acMode = acSt[1];
+                        acTemp = Model.acClampTemp(acSt[2]);
+                        acWind = acSt[3];
+                        acKnown = true;
+                        acError = null;
+                    }
                     long now = System.currentTimeMillis();
                     for (Model.Tile t : Model.split(fresh)) {
                         Long at = cmdAt.get(t.id());
@@ -1567,6 +1842,7 @@ public class MainActivity extends Activity {
             if (label == null) continue;
             wsec.addView(manageRow(null, label, "", store.hiddenWidgets, id));
         }
+        if (acAvailable()) wsec.addView(manageRow(null, "מזגן", "", store.hiddenWidgets, UiStore.W_AC));
         c.addView(wsec, cardLp());
 
         LinearLayout dsec = section("מכשירים");

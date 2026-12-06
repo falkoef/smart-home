@@ -169,6 +169,20 @@ public class ModelTest {
         check(!sd3.isClimate() && sd3.isBatteryLow(), "battery_state low without temperature is not a climate widget");
         check(!dev("p1", "x", "kg", true, "switch_1").isClimate(), "plain switch is not climate");
 
+        // IR air conditioner
+        Class<?>[] I = {int.class};
+        check((Integer) call("Model", "acNextMode", I, 4) == 0 && (Integer) call("Model", "acNextMode", I, 0) == 1, "ac mode cycles cool>heat>...>dry>cool");
+        check((Integer) call("Model", "acNextWind", I, 3) == 0 && (Integer) call("Model", "acNextWind", I, 1) == 2, "ac wind cycles");
+        check((Integer) call("Model", "acNextMode", I, 9) == 0, "ac unknown mode restarts the cycle");
+        check((Integer) call("Model", "acClampTemp", I, 10) == 16 && (Integer) call("Model", "acClampTemp", I, 40) == 30
+                && (Integer) call("Model", "acClampTemp", I, 24) == 24, "ac temperature clamped to 16..30");
+        check("חימום".equals(call("Model", "acModeName", I, 1)) && "?".equals(call("Model", "acModeName", I, 7)), "ac mode names");
+        check("גבוהה".equals(call("Model", "acWindName", I, 3)), "ac wind names");
+        Class<?>[] OI = {Object.class, int.class};
+        check((Integer) call("Model", "acInt", OI, "26", 0) == 26 && (Integer) call("Model", "acInt", OI, 3, 0) == 3
+                && (Integer) call("Model", "acInt", OI, null, 5) == 5 && (Integer) call("Model", "acInt", OI, "x", 5) == 5, "ac values accept numbers and numeric strings");
+        check((Boolean) call("Model", "isIrAc", new Class[]{String.class}, "infrared_ac") && !(Boolean) call("Model", "isIrAc", new Class[]{String.class}, "kt"), "IR AC category");
+
         System.out.println(failed == 0 ? "ALL PASSED" : failed + " FAILED");
         System.exit(failed == 0 ? 0 : 1);
     }

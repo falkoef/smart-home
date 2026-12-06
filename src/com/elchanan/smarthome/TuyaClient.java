@@ -96,6 +96,18 @@ public class TuyaClient {
         call("POST", "/v1.0/devices/" + deviceId + "/commands", body.toString());
     }
 
+    /** Last state Tuya has for an IR air conditioner (power/mode/temp/wind; the unit itself cannot report back). */
+    public JSONObject acStatus(String hubId, String remoteId) throws Exception {
+        return (JSONObject) call("GET", "/v2.0/infrareds/" + hubId + "/remotes/" + remoteId + "/ac/status", null);
+    }
+
+    /** Sends the whole AC state as one IR command; when switching off only the power is sent. */
+    public void acSend(String hubId, String remoteId, boolean power, int mode, int temp, int wind) throws Exception {
+        JSONObject body = new JSONObject().put("power", power ? 1 : 0);
+        if (power) body.put("mode", mode).put("temp", temp).put("wind", wind);
+        call("POST", "/v2.0/infrareds/" + hubId + "/air-conditioners/" + remoteId + "/scenes/command", body.toString());
+    }
+
     /**
      * Per-gang names the user set in Smart Life (code -> name), best effort. The endpoint/field is
      * not confirmed for every device type, so callers must treat any failure or empty result as "unknown".
