@@ -18,8 +18,8 @@ import org.json.JSONTokener;
  * {@code [id, [url, width, height, ...], takenAtMillis, ...]}. If Google changes the page this returns no
  * items, and the caller keeps the photos it already has.
  *
- * Only the first page is read (Google puts a few hundred items on it); the app keeps at most
- * {@link PhotoFrame#MAX_PHOTOS} anyway. Pure Java with org.json, so it is tested on the JVM (test/run.sh).
+ * Only the first page is read (Google puts a few hundred items on it). The photos are downloaded in small
+ * random batches, see {@link #pickBatch}. Pure Java with org.json, so it is tested on the JVM (test/run.sh).
  */
 final class SharedAlbum {
     private SharedAlbum() {}
@@ -91,6 +91,36 @@ final class SharedAlbum {
         } catch (Exception e) { // JSONException is checked on Android, unchecked in desktop org.json
             return null;
         }
+    }
+
+    static final class Batch {
+        final List<String> chosen = new ArrayList<>();
+        /** The history of shown photos must be cleared: this batch repeats photos that were already shown. */
+        boolean reset;
+    }
+
+    /**
+     * The next batch: up to {@code n} random names that are not in {@code shown}. When fewer than that are
+     * left, the album has (almost) all been shown: those few are taken, the rest is filled at random from the
+     * other photos, and the history starts over ({@link Batch#reset}).
+     */
+    static Batch pickBatch(List<String> all, java.util.Set<String> shown, int n, java.util.Random rnd) {
+        List<String> unique = new ArrayList<>(new java.util.LinkedHashSet<>(all));
+        List<String> fresh = new ArrayList<>(), seen = new ArrayList<>();
+        for (String name : unique) (shown.contains(name) ? seen : fresh).add(name);
+        java.util.Collections.shuffle(fresh, rnd);
+        java.util.Collections.shuffle(seen, rnd);
+        Batch b = new Batch();
+        for (String name : fresh) {
+            if (b.chosen.size() >= n) break;
+            b.chosen.add(name);
+        }
+        for (String name : seen) {
+            if (b.chosen.size() >= n) break;
+            b.chosen.add(name);
+            b.reset = true;
+        }
+        return b;
     }
 
     /** A file name for an item: its id, limited to safe characters. */

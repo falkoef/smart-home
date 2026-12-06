@@ -40,7 +40,14 @@ final class ScreenSaver extends FrameLayout {
     private final FrameLayout photoBox;   // the two photo layers, below the clock and battery
     private final TextView clock;
     private final BatteryChip battery;
-    private final List<File> photos;
+    /** Read and replaced only on the decoder thread: re-read from disk at the end of each round. */
+    private List<File> photos;
+    /** Told about each photo when it comes on screen (on the UI thread). */
+    interface OnShown {
+        void shown(File photo);
+    }
+
+    private OnShown onShown;
     private int active = -1, index = -1;
     private boolean running;
     private int generation;
@@ -93,6 +100,10 @@ final class ScreenSaver extends FrameLayout {
         updateClock();
     }
 
+    void setOnShown(OnShown l) {
+        onShown = l;
+    }
+
     void start() {
         if (running) return;
         running = true;
@@ -120,23 +131,44 @@ final class ScreenSaver extends FrameLayout {
     private final Runnable advance = this::next;
 
     private void next() {
-        if (!running || photos.isEmpty()) return;
+        if (!running) return;
         final int gen = generation;
-        final int tries = Math.min(photos.size(), 5);
+        final int tries = 5;
         final int w = Math.max(getWidth(), getResources().getDisplayMetrics().widthPixels);
         final int h = Math.max(getHeight(), getResources().getDisplayMetrics().heightPixels);
         try {
             decoder.execute(() -> {
                 Bitmap bm = null;
+                File f = null;
                 for (int t = 0; t < tries && bm == null; t++) {
-                    index = (index + 1) % photos.size();
-                    bm = decode(photos.get(index), w, h);
+                    if (index + 1 >= photos.size()) {
+                        // End of the round: a new batch may have arrived meanwhile (and the old one been deleted).
+                        List<File> fresh = PhotoFrame.photos(getContext());
+                        if (!fresh.isEmpty()) {
+                            Collections.shuffle(fresh);
+                            photos = fresh;
+                        }
+                        index = -1;
+                    }
+                    if (photos.isEmpty()) break;
+                    index++;
+                    f = photos.get(index);
+                    if (!f.isFile()) { // replaced by a new batch: re-read the folder on the next try
+                        index = photos.size() - 1;
+                        continue;
+                    }
+                    bm = decode(f, w, h);
                 }
                 final Bitmap b = bm;
+                final File shownFile = f;
+                final int size = photos.size();
                 ui.post(() -> {
                     if (!running || gen != generation) return;
-                    if (b != null) show(b, w, h);
-                    ui.postDelayed(advance, photos.size() > 1 || active < 0 ? SLIDE_MS : 60_000);
+                    if (b != null) {
+                        show(b, w, h);
+                        if (onShown != null) onShown.shown(shownFile);
+                    }
+                    ui.postDelayed(advance, size > 1 || b == null ? SLIDE_MS : 60_000);
                 });
             });
         } catch (java.util.concurrent.RejectedExecutionException ignored) {

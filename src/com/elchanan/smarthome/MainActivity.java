@@ -215,6 +215,12 @@ public class MainActivity extends Activity {
         List<java.io.File> photos = PhotoFrame.photos(this);
         if (photos.isEmpty()) return;
         saver = new ScreenSaver(this, photos);
+        saver.setOnShown(f -> {
+            // Album photos only: the history decides which photos the next batch may bring.
+            if (PhotoFrame.albumLink(prefs).isEmpty()) return;
+            PhotoFrame.markShown(prefs, f.getName());
+            maybeSyncAlbum();
+        });
         saver.setAlpha(0f);
         ((ViewGroup) getWindow().getDecorView()).addView(saver, new FrameLayout.LayoutParams(-1, -1));
         saver.animate().alpha(1f).setDuration(800).start();
@@ -2063,9 +2069,9 @@ public class MainActivity extends Activity {
         return Math.min(2048, Math.max(dm.widthPixels, dm.heightPixels));
     }
 
-    /** While the dashboard is open: re-read the shared album every few hours (see {@link PhotoFrame#ALBUM_SYNC_MS}). */
+    /** While the dashboard is open: the next batch of album photos once the current one has all been shown. */
     private void maybeSyncAlbum() {
-        if (onMain && PhotoFrame.albumSyncDue(prefs)) PhotoFrame.syncAlbum(getApplicationContext(), prefs, photoSide());
+        if (onMain && PhotoFrame.albumSyncDue(this, prefs)) PhotoFrame.syncAlbum(getApplicationContext(), prefs, photoSide());
     }
 
     private Button secondary(String label) {
@@ -2137,14 +2143,15 @@ public class MainActivity extends Activity {
         final String link = PhotoFrame.albumLink(prefs);
         if (link.isEmpty()) {
             box.addView(Views.text(this, "ב-Google Photos פותחים את האלבום ← שיתוף ← יצירת קישור, ומדביקים כאן את הקישור. "
-                    + "תמונות שתוסיפו לאלבום יגיעו לטאבלט לבד (בדיקה כל " + (PhotoFrame.ALBUM_SYNC_MS / 3_600_000)
-                    + " שעות), ותמונות שתוציאו ממנו יימחקו מכאן. בלי התחברות לחשבון.", 13, pal.sub, false));
+                    + "בכל פעם יורדות " + PhotoFrame.ALBUM_BATCH + " תמונות אקראיות מהאלבום. אחרי שכולן הוצגו בשומר המסך "
+                    + "יורדות " + PhotoFrame.ALBUM_BATCH + " אחרות שעוד לא הוצגו, וכשכל האלבום הוצג מתחיל סבב חדש. "
+                    + "תמונות שתוסיפו לאלבום ייכנסו להגרלה לבד. בלי התחברות לחשבון.", 13, pal.sub, false));
         } else {
             String title = prefs.getString(PhotoFrame.PREF_ALBUM_TITLE, "");
             long at = prefs.getLong(PhotoFrame.PREF_ALBUM_SYNCED, 0);
             TextView st = Views.text(this, "מחובר לאלבום" + (title.isEmpty() ? "" : " \"" + title + "\"") + ". "
                     + (at == 0 ? "עוד לא סונכרן." : "סונכרן לאחרונה " + new SimpleDateFormat("d.M HH:mm", Locale.US).format(new Date(at)) + ".")
-                    + " נבדק שוב כל " + (PhotoFrame.ALBUM_SYNC_MS / 3_600_000) + " שעות כשהדשבורד פתוח.", 13, pal.sub, false);
+                    + " בכל פעם " + PhotoFrame.ALBUM_BATCH + " תמונות אקראיות. הקבוצה הבאה יורדת כשכולן הוצגו.", 13, pal.sub, false);
             box.addView(st);
         }
         EditText albumIn = input("", false);
@@ -2153,7 +2160,7 @@ public class MainActivity extends Activity {
         LinearLayout.LayoutParams alp = (LinearLayout.LayoutParams) albumIn.getLayoutParams();
         alp.topMargin = dp(8);
         box.addView(albumIn);
-        Button albumSave = primary(link.isEmpty() ? "שמירה וסנכרון" : "סנכרון עכשיו");
+        Button albumSave = primary(link.isEmpty() ? "שמירה וסנכרון" : "קבוצה חדשה עכשיו");
         box.addView(albumSave, topLp(-1, dp(50), dp(4)));
         albumSave.setOnClickListener(v -> {
             if (PhotoFrame.busy()) {
@@ -2177,7 +2184,8 @@ public class MainActivity extends Activity {
                     return;
                 }
                 if (!l.equals(link)) {
-                    prefs.edit().remove(PhotoFrame.PREF_ALBUM_TITLE).remove(PhotoFrame.PREF_ALBUM_SYNCED).apply();
+                    prefs.edit().remove(PhotoFrame.PREF_ALBUM_TITLE).remove(PhotoFrame.PREF_ALBUM_SYNCED)
+                            .remove(PhotoFrame.PREF_ALBUM_SHOWN).apply();
                 }
             } else if (link.isEmpty()) {
                 result.setTextColor(pal.error);
@@ -2199,7 +2207,7 @@ public class MainActivity extends Activity {
                         } catch (Exception ignored) {
                         }
                         prefs.edit().remove(PhotoFrame.PREF_ALBUM_TITLE).remove(PhotoFrame.PREF_ALBUM_SYNCED)
-                                .remove(PhotoFrame.PREF_ALBUM_TRIED).apply();
+                                .remove(PhotoFrame.PREF_ALBUM_TRIED).remove(PhotoFrame.PREF_ALBUM_SHOWN).apply();
                         fillSaverSection(box);
                     })
                     .setNegativeButton("ביטול", null)

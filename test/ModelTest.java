@@ -220,6 +220,35 @@ public class ModelTest {
         check("AF1Qip_a-b.jpg".equals(call("SharedAlbum", "fileName", S, "AF1Qip_a-b")) && "a_b.jpg".equals(call("SharedAlbum", "fileName", S, "a/b")),
                 "shared album: safe file names");
 
+        // Album batches: 20 random, never one already shown, history starts over when the album is used up.
+        Method pick = sa.getDeclaredMethod("pickBatch", List.class, Set.class, int.class, Random.class);
+        pick.setAccessible(true);
+        List<String> albumNames = new ArrayList<>();
+        for (int i = 0; i < 50; i++) albumNames.add("p" + i + ".jpg");
+        Set<String> seen = new HashSet<>();
+        Object b1 = pick.invoke(null, albumNames, seen, 20, new Random(1));
+        Field fChosen = b1.getClass().getDeclaredField("chosen"), fReset = b1.getClass().getDeclaredField("reset");
+        fChosen.setAccessible(true);
+        fReset.setAccessible(true);
+        List<String> c1 = (List<String>) fChosen.get(b1);
+        check(c1.size() == 20 && new HashSet<>(c1).size() == 20 && !(Boolean) fReset.get(b1), "album batch: 20 different photos");
+        check(!c1.equals(albumNames.subList(0, 20)), "album batch: random, not the album order");
+        seen.addAll(c1);
+        List<String> c2 = (List<String>) fChosen.get(pick.invoke(null, albumNames, seen, 20, new Random(2)));
+        check(c2.size() == 20 && Collections.disjoint(c1, c2), "album batch: next batch has only photos not shown yet");
+        seen.addAll(c2);
+        Object b3 = pick.invoke(null, albumNames, seen, 20, new Random(3));
+        List<String> c3 = (List<String>) fChosen.get(b3);
+        Set<String> left = new HashSet<>(albumNames);
+        left.removeAll(seen);
+        check(c3.size() == 20 && c3.containsAll(left) && (Boolean) fReset.get(b3),
+                "album batch: the last 10 unshown come first, the rest fill in, history resets");
+        seen.addAll(albumNames);
+        Object b4 = pick.invoke(null, albumNames, seen, 20, new Random(4));
+        check(((List<?>) fChosen.get(b4)).size() == 20 && (Boolean) fReset.get(b4), "album batch: all shown, a new round starts");
+        Object b5 = pick.invoke(null, Arrays.asList("a.jpg", "b.jpg", "a.jpg"), new HashSet<String>(), 20, new Random(5));
+        check(((List<?>) fChosen.get(b5)).size() == 2 && !(Boolean) fReset.get(b5), "album batch: small album, no duplicates");
+
         System.out.println(failed == 0 ? "ALL PASSED" : failed + " FAILED");
         System.exit(failed == 0 ? 0 : 1);
     }

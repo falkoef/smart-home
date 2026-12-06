@@ -58,8 +58,12 @@ final class PhotoFrame {
     static final String PREF_ALBUM_TITLE = "g_album_title";
     static final String PREF_ALBUM_SYNCED = "g_album_synced_at";
     static final String PREF_ALBUM_TRIED = "g_album_tried_at";
-    /** How often an open app re-reads the shared album (also after a failed try). */
-    static final long ALBUM_SYNC_MS = 3 * 60 * 60_000;
+    /** Names of album photos the screen saver has shown (JSON array), so the next batch has new ones. */
+    static final String PREF_ALBUM_SHOWN = "g_album_shown";
+    /** Photos downloaded from the album at a time. */
+    static final int ALBUM_BATCH = 20;
+    /** After a try (failed or not), wait at least this long before the next automatic one. */
+    static final long ALBUM_RETRY_MS = 10 * 60_000;
     /** More photos than this are not downloaded (about 300 KB each at tablet size). */
     static final int MAX_PHOTOS = 300;
     private static final String DIR = "frame";
@@ -248,16 +252,47 @@ final class PhotoFrame {
         return SecretStore.loadValue(prefs, PREF_ALBUM);
     }
 
-    /** Due for a background sync: a link is set and the last sync or try is older than {@link #ALBUM_SYNC_MS}. */
-    static boolean albumSyncDue(SharedPreferences prefs) {
-        long last = Math.max(prefs.getLong(PREF_ALBUM_SYNCED, 0), prefs.getLong(PREF_ALBUM_TRIED, 0));
-        return !busy && System.currentTimeMillis() - last > ALBUM_SYNC_MS && !albumLink(prefs).isEmpty();
+    /** The names of album photos already shown (since the last reset). */
+    static synchronized java.util.Set<String> shown(SharedPreferences prefs) {
+        java.util.Set<String> out = new java.util.HashSet<>();
+        try {
+            JSONArray a = new JSONArray(prefs.getString(PREF_ALBUM_SHOWN, "[]"));
+            for (int i = 0; i < a.length(); i++) out.add(a.getString(i));
+        } catch (Exception ignored) {
+            // damaged: start a new round
+        }
+        return out;
+    }
+
+    /** The screen saver has put this photo on screen. Only photos from the album are recorded. */
+    static synchronized void markShown(SharedPreferences prefs, String name) {
+        java.util.Set<String> s = shown(prefs);
+        if (s.add(name)) prefs.edit().putString(PREF_ALBUM_SHOWN, new JSONArray(new ArrayList<>(s)).toString()).apply();
+    }
+
+    private static synchronized void clearShown(SharedPreferences prefs) {
+        prefs.edit().remove(PREF_ALBUM_SHOWN).apply();
     }
 
     /**
-     * Makes the local photos match the shared album: downloads new photos (at most {@link #MAX_PHOTOS}, at
-     * screen size) and deletes ones that left the album. Photos picked by hand are replaced too. When the page
-     * cannot be read, or the album is empty, nothing is deleted.
+     * Time for the next batch: an album is set, and either there are no photos here yet or every photo of the
+     * current batch has been shown. Not more often than {@link #ALBUM_RETRY_MS}.
+     */
+    static boolean albumSyncDue(Context c, SharedPreferences prefs) {
+        if (busy || System.currentTimeMillis() - prefs.getLong(PREF_ALBUM_TRIED, 0) < ALBUM_RETRY_MS) return false;
+        if (albumLink(prefs).isEmpty()) return false;
+        String[] names = dir(c).list((d, n) -> n.endsWith(".jpg"));
+        if (names == null || names.length == 0) return true;
+        java.util.Set<String> seen = shown(prefs);
+        for (String n : names) if (!seen.contains(n)) return false;
+        return true;
+    }
+
+    /**
+     * Downloads the next batch of {@link #ALBUM_BATCH} random album photos that have not been shown yet (at
+     * screen size) and then deletes the previous batch, so the screen saver always has photos. When the whole
+     * album has been shown, the history starts over (see {@link SharedAlbum#pickBatch}). Photos picked by hand
+     * are replaced too. When the page cannot be read, or the album is empty, nothing is deleted.
      */
     static void syncAlbum(Context app, SharedPreferences prefs, int side) {
         if (busy) return;
@@ -280,17 +315,17 @@ final class PhotoFrame {
                     throw new Msg("לא הצלחתי לקרוא את האלבום (ייתכן ש-Google שינתה את הדף). התמונות הקיימות נשארות.");
                 }
                 if (album.items.isEmpty()) throw new Msg("האלבום ריק. התמונות הקיימות נשארות.");
-                List<SharedAlbum.Item> items = album.items.size() > MAX_PHOTOS ? album.items.subList(0, MAX_PHOTOS) : album.items;
+
+                java.util.Map<String, SharedAlbum.Item> byName = new java.util.LinkedHashMap<>();
+                for (SharedAlbum.Item it : album.items) byName.put(SharedAlbum.fileName(it.id), it);
+                SharedAlbum.Batch batch = SharedAlbum.pickBatch(new ArrayList<>(byName.keySet()), shown(prefs),
+                        ALBUM_BATCH, new SecureRandom());
 
                 File dir = dir(app);
                 if (!dir.isDirectory() && !dir.mkdirs()) throw new Msg("אין מקום לשמור את התמונות.");
-                java.util.Set<String> wanted = new java.util.HashSet<>();
+                java.util.Set<String> wanted = new java.util.HashSet<>(batch.chosen);
                 List<SharedAlbum.Item> missing = new ArrayList<>();
-                for (SharedAlbum.Item it : items) {
-                    String name = SharedAlbum.fileName(it.id);
-                    if (!wanted.add(name)) continue;
-                    if (!new File(dir, name).isFile()) missing.add(it);
-                }
+                for (String name : batch.chosen) if (!new File(dir, name).isFile()) missing.add(byName.get(name));
                 int got = 0;
                 for (int i = 0; i < missing.size(); i++) {
                     report("מוריד תמונות חדשות… " + (i + 1) + " מתוך " + missing.size(), false, false);
@@ -313,13 +348,12 @@ final class PhotoFrame {
                 }
                 int now = count(app);
                 if (now == 0) throw new Msg("לא הצלחתי להוריד אף תמונה מהאלבום.");
+                if (batch.reset) clearShown(prefs);
                 prefs.edit().putString(PREF_ALBUM_TITLE, album.title)
                         .putLong(PREF_ALBUM_SYNCED, System.currentTimeMillis()).apply();
-                String extra = got + removed == 0 ? "בלי שינויים" : (got > 0 ? got + " חדשות" : "")
-                        + (got > 0 && removed > 0 ? ", " : "") + (removed > 0 ? removed + " הוסרו" : "");
-                report("האלבום סונכרן: " + now + " תמונות (" + extra + ")."
-                        + (missing.size() > got ? " " + (missing.size() - got) + " לא ירדו וינסו שוב בסנכרון הבא." : "")
-                        + (album.items.size() > MAX_PHOTOS ? " מוצגות רק " + MAX_PHOTOS + " הראשונות." : ""), false, true);
+                report("ירדו " + now + " תמונות אקראיות מתוך " + byName.size() + " באלבום."
+                        + (batch.reset ? " כל האלבום כבר הוצג, אז מתחיל סבב חדש." : "")
+                        + (missing.size() > got ? " " + (missing.size() - got) + " לא ירדו." : ""), false, true);
             } catch (Exception e) {
                 report(describe(e), true, true);
             } finally {
