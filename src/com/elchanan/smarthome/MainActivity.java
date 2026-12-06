@@ -78,6 +78,7 @@ public class MainActivity extends Activity {
     private Palette pal;
     private TuyaClient client;
     private List<Device> devices = new ArrayList<>();
+    private final Map<String, int[]> sensorScales = new java.util.concurrent.ConcurrentHashMap<>();
     private TuyaClient.Rooms rooms = new TuyaClient.Rooms();
     private boolean roomsFresh, loading, onMain, resumed, editMode, inManage;
     private Weather.Report weather;
@@ -819,13 +820,26 @@ public class MainActivity extends Activity {
 
     /** Clock and weather in the user's order; on a tablet the "leaving home" card sits at the bottom. */
     private void buildWidgets(LinearLayout parent, boolean wideColumn) {
+        // Sensors get a widget of their own; new ones are appended so the saved order survives.
+        boolean added = false;
+        for (Device d : devices) {
+            if (d.isClimate() && !store.widgetOrder.contains(UiStore.sensorWidget(d.id))) {
+                store.widgetOrder.add(UiStore.sensorWidget(d.id));
+                added = true;
+            }
+        }
+        if (added) store.save();
         for (int i = 0; i < store.widgetOrder.size(); i++) {
             String id = store.widgetOrder.get(i);
             if (store.hiddenWidgets.contains(id)) continue;
             View card;
             if (UiStore.W_CLOCK.equals(id)) card = clockWidget();
             else if (UiStore.W_WEATHER.equals(id)) card = weatherWidget();
-            else continue;
+            else if (id.startsWith(UiStore.SENSOR_PREFIX)) {
+                Device sd = sensorDevice(id);
+                if (sd == null) continue;
+                card = sensorWidget(sd);
+            } else continue;
             FrameLayout wrap = new FrameLayout(this);
             wrap.setTag("widget");
             wrap.addView(card, new FrameLayout.LayoutParams(-1, -2));
@@ -862,6 +876,51 @@ public class MainActivity extends Activity {
             lp.topMargin = dp(12);
             parent.addView(exitCard(), lp);
         }
+    }
+
+    private Device sensorDevice(String widgetId) {
+        for (Device d : devices) if (d.isClimate() && UiStore.sensorWidget(d.id).equals(widgetId)) return d;
+        return null;
+    }
+
+    /** Temperature / humidity / battery of one sensor. Offline sensors keep showing their last values. */
+    private View sensorWidget(Device d) {
+        LinearLayout c = glassCard();
+        String room = d.room == null || NO_ROOM.equals(d.room) ? "" : d.room + " · ";
+        TextView title = Views.text(this, room + d.name, 15, pal.text, true);
+        shadow(title);
+        c.addView(title);
+        LinearLayout now = new LinearLayout(this);
+        now.setGravity(Gravity.CENTER_VERTICAL);
+        now.setPadding(0, dp(8), 0, dp(8));
+        now.addView(Views.icon3d(this, "sensor", 56));
+        TextView temp = Views.text(this, String.format(java.util.Locale.US, "%.1f°", d.temperature()), 42, pal.text, false);
+        temp.setTypeface(android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL));
+        temp.setIncludeFontPadding(false);
+        temp.setPadding(dp(12), 0, 0, 0);
+        shadow(temp);
+        now.addView(temp, new LinearLayout.LayoutParams(0, -2, 1));
+        c.addView(now);
+        LinearLayout facts = new LinearLayout(this);
+        int n = 0;
+        if (d.humidity() >= 0) {
+            facts.addView(fact("לחות", d.humidity() + "%", pal.text), new LinearLayout.LayoutParams(0, -2, 1));
+            n++;
+        }
+        if (d.battery() >= 0 || d.batteryLow) {
+            if (n > 0) facts.addView(new View(this), new LinearLayout.LayoutParams(dp(8), 1));
+            String b = d.battery() >= 0 ? d.battery() + "%" : "חלשה";
+            facts.addView(fact(d.isBatteryLow() ? "סוללה חלשה" : "סוללה", b, d.isBatteryLow() ? 0xFFE5534B : pal.text),
+                    new LinearLayout.LayoutParams(0, -2, 1));
+            n++;
+        }
+        if (n > 0) c.addView(facts);
+        if (!d.online) {
+            TextView off = Views.text(this, "החיישן לא מחובר כרגע, מוצגת המדידה האחרונה", 12, pal.sub, false);
+            off.setPadding(0, dp(6), 0, 0);
+            c.addView(off);
+        }
+        return c;
     }
 
     private LinearLayout glassCard() {
@@ -1141,6 +1200,26 @@ public class MainActivity extends Activity {
                     } catch (Exception ignored) {
                         // network hiccup: try again on the next refresh
                     }
+                }
+                // Sensor decimal scales: once per launch per sensor, best effort (defaults otherwise).
+                for (Device d : fresh) {
+                    if (!d.isClimate()) continue;
+                    int[] sc = sensorScales.get(d.id);
+                    if (sc == null) {
+                        try {
+                            Map<String, Integer> m = client.statusScales(d.id);
+                            sc = new int[]{
+                                    m.containsKey(d.tempCode) ? m.get(d.tempCode) : d.tempScale,
+                                    d.humidityCode != null && m.containsKey(d.humidityCode) ? m.get(d.humidityCode) : d.humidityScale,
+                                    d.batteryCode != null && m.containsKey(d.batteryCode) ? m.get(d.batteryCode) : d.batteryScale};
+                            sensorScales.put(d.id, sc);
+                        } catch (Exception ignored) {
+                            continue;
+                        }
+                    }
+                    d.tempScale = sc[0];
+                    d.humidityScale = sc[1];
+                    d.batteryScale = sc[2];
                 }
                 final boolean saveNames = !fetched.isEmpty();
                 ui.post(() -> {
@@ -1478,7 +1557,9 @@ public class MainActivity extends Activity {
 
         LinearLayout wsec = section("ווידג'טים");
         for (String id : store.widgetOrder) {
-            String label = UiStore.W_CLOCK.equals(id) ? "שעון" : UiStore.W_WEATHER.equals(id) ? "מזג אוויר" : null;
+            Device sd = id.startsWith(UiStore.SENSOR_PREFIX) ? sensorDevice(id) : null;
+            String label = UiStore.W_CLOCK.equals(id) ? "שעון" : UiStore.W_WEATHER.equals(id) ? "מזג אוויר"
+                    : sd != null ? "חיישן · " + sd.name : null;
             if (label == null) continue;
             wsec.addView(manageRow(null, label, "", store.hiddenWidgets, id));
         }

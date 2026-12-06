@@ -33,6 +33,39 @@ public class Device {
     public boolean online;
     public final List<Switch> switches = new ArrayList<>();
 
+    // Temperature/humidity sensor readings. Tuya sends raw integers; the scale (digits after the
+    // decimal point) comes from the device specification and defaults to the common values.
+    public Integer rawTemp, rawHumidity, rawBattery;
+    public boolean batteryLow;           // from the enum "battery_state" when there is no percentage
+    public int tempScale = 1, humidityScale = 0, batteryScale = 0;
+    public String tempCode, humidityCode, batteryCode;
+
+    private static final java.util.List<String> TEMP_CODES = java.util.Arrays.asList("va_temperature", "temp_current");
+    private static final java.util.List<String> HUMIDITY_CODES = java.util.Arrays.asList("va_humidity", "humidity_value");
+
+    /** True for a device that reports a temperature (and usually humidity), e.g. a Tuya TH sensor. */
+    public boolean isClimate() {
+        return rawTemp != null;
+    }
+
+    public double temperature() {
+        return rawTemp / Math.pow(10, tempScale);
+    }
+
+    public int humidity() {
+        return rawHumidity == null ? -1 : (int) Math.round(rawHumidity / Math.pow(10, humidityScale));
+    }
+
+    /** Battery percentage, or -1 when unknown. */
+    public int battery() {
+        return rawBattery == null ? -1 : (int) Math.round(rawBattery / Math.pow(10, batteryScale));
+    }
+
+    public boolean isBatteryLow() {
+        int b = battery();
+        return b >= 0 ? b <= 20 : batteryLow;
+    }
+
     static Device parse(JSONObject o) {
         Device d = new Device();
         d.id = o.optString("id");
@@ -49,6 +82,17 @@ public class Device {
                 Object v = s.opt("value");
                 if (v instanceof Boolean && SWITCH.matcher(code).matches()) {
                     d.switches.add(new Switch(code, (Boolean) v));
+                } else if (v instanceof Number && TEMP_CODES.contains(code) && d.rawTemp == null) {
+                    d.rawTemp = ((Number) v).intValue();
+                    d.tempCode = code;
+                } else if (v instanceof Number && HUMIDITY_CODES.contains(code) && d.rawHumidity == null) {
+                    d.rawHumidity = ((Number) v).intValue();
+                    d.humidityCode = code;
+                } else if (v instanceof Number && "battery_percentage".equals(code)) {
+                    d.rawBattery = ((Number) v).intValue();
+                    d.batteryCode = code;
+                } else if (v instanceof String && "battery_state".equals(code)) {
+                    d.batteryLow = "low".equals(v);
                 }
             }
         }

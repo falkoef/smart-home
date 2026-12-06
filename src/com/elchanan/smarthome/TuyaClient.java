@@ -112,6 +112,28 @@ public class TuyaClient {
         return out;
     }
 
+    /**
+     * Decimal scale per status code (e.g. temperature 1 = tenths of a degree), from the device
+     * specification. Best effort: callers fall back to defaults when this fails.
+     */
+    public Map<String, Integer> statusScales(String deviceId) throws Exception {
+        Map<String, Integer> out = new LinkedHashMap<>();
+        Object r = call("GET", "/v1.0/devices/" + deviceId + "/specifications", null);
+        JSONArray st = ((JSONObject) r).optJSONArray("status");
+        if (st == null) return out;
+        for (int i = 0; i < st.length(); i++) {
+            JSONObject o = st.optJSONObject(i);
+            if (o == null) continue;
+            try {
+                JSONObject v = new JSONObject(o.optString("values", "{}"));
+                if (v.has("scale")) out.put(o.optString("code"), v.getInt("scale"));
+            } catch (Exception ignored) {
+                // values is not JSON for enums/bools
+            }
+        }
+        return out;
+    }
+
     /** Homes -> rooms -> devices, for the given app-account uids. */
     public Rooms loadRooms(Set<String> uids) throws Exception {
         Rooms rooms = new Rooms();

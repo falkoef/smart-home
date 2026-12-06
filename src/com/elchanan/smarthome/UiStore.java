@@ -23,6 +23,12 @@ final class UiStore {
 
     static final int SCHEMA = 1;
     static final String W_CLOCK = "clock", W_WEATHER = "weather";
+    /** Widget id of a temperature sensor: "sensor:" + Tuya device id (kept only in the private prefs). */
+    static final String SENSOR_PREFIX = "sensor:";
+
+    static String sensorWidget(String deviceId) {
+        return SENSOR_PREFIX + deviceId;
+    }
 
     static final class Override {
         String icon;   // null = default

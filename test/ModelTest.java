@@ -140,6 +140,30 @@ public class ModelTest {
                 && !(Boolean) call("Model", "nightSwitchable", new Class[]{String.class}, "heater")
                 && !(Boolean) call("Model", "nightSwitchable", new Class[]{String.class}, "ac"), "nightSwitchable skips heater/ac");
 
+        // --- temperature / humidity sensor ---
+        Method parse = Device.class.getDeclaredMethod("parse", JSONObject.class);
+        parse.setAccessible(true);
+        JSONObject so = new JSONObject().put("id", "s1").put("name", "מד טמפרטורה").put("category", "wsdcg").put("online", true)
+                .put("status", new JSONArray()
+                        .put(new JSONObject().put("code", "va_temperature").put("value", 199))
+                        .put(new JSONObject().put("code", "va_humidity").put("value", 61))
+                        .put(new JSONObject().put("code", "battery_percentage").put("value", 19)));
+        Device sd = (Device) parse.invoke(null, so);
+        check(sd.isClimate() && sd.switches.isEmpty(), "sensor parsed, no switches / tiles");
+        check(Math.abs(sd.temperature() - 19.9) < 1e-9, "temperature default scale 1: " + sd.temperature());
+        sd.tempScale = 2;
+        check(Math.abs(sd.temperature() - 1.99) < 1e-9, "temperature scale 2 from spec");
+        check(sd.humidity() == 61 && sd.battery() == 19 && sd.isBatteryLow(), "humidity 61, battery 19 is low");
+        JSONObject so2 = new JSONObject().put("id", "s2").put("name", "x").put("category", "wsdcg").put("online", false)
+                .put("status", new JSONArray().put(new JSONObject().put("code", "temp_current").put("value", 215)));
+        Device sd2 = (Device) parse.invoke(null, so2);
+        check(sd2.isClimate() && sd2.humidity() == -1 && sd2.battery() == -1 && !sd2.isBatteryLow(), "alt codes, missing humidity/battery");
+        JSONObject so3 = new JSONObject().put("id", "s3").put("name", "x").put("category", "wsdcg").put("online", true)
+                .put("status", new JSONArray().put(new JSONObject().put("code", "battery_state").put("value", "low")));
+        Device sd3 = (Device) parse.invoke(null, so3);
+        check(!sd3.isClimate() && sd3.isBatteryLow(), "battery_state low without temperature is not a climate widget");
+        check(!dev("p1", "x", "kg", true, "switch_1").isClimate(), "plain switch is not climate");
+
         System.out.println(failed == 0 ? "ALL PASSED" : failed + " FAILED");
         System.exit(failed == 0 ? 0 : 1);
     }
