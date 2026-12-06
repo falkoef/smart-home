@@ -120,6 +120,7 @@ public class MainActivity extends Activity {
         super.onResume();
         resumed = true;
         applyImmersive();
+        gangSynced.clear(); // coming back to the app counts as opening it: re-read Smart Life switch names
         if (onMain) {
             refresh();
             ensureWeather(false);
