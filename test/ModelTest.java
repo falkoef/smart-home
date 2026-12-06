@@ -214,6 +214,12 @@ public class ModelTest {
         check(albumParse.invoke(null, "<html>Not found</html>") == null && albumParse.invoke(null, "key: 'ds:1', data:{bad") == null,
                 "shared album: unreadable page gives null (keep the old photos)");
         Class<?>[] S = {String.class};
+        byte[] jpg = new byte[16]; jpg[0] = (byte) 0xFF; jpg[1] = (byte) 0xD8;
+        byte[] mp4 = new byte[16]; mp4[4] = 'f'; mp4[5] = 't'; mp4[6] = 'y'; mp4[7] = 'p';
+        Method isImg = sa.getDeclaredMethod("isImage", byte[].class);
+        isImg.setAccessible(true);
+        check((Boolean) isImg.invoke(null, (Object) jpg) && !(Boolean) isImg.invoke(null, (Object) mp4) && !(Boolean) isImg.invoke(null, (Object) new byte[3]),
+                "album download: only pictures are kept, a video is not");
         check("https://photos.app.goo.gl/AbC123xyz".equals(call("SharedAlbum", "extractLink", S, "תראו את האלבום: https://photos.app.goo.gl/AbC123xyz שלי"))
                 && "https://photos.google.com/share/AF1Qip_x-Y?key=k-1_2".equals(call("SharedAlbum", "extractLink", S, " https://photos.google.com/share/AF1Qip_x-Y?key=k-1_2 "))
                 && call("SharedAlbum", "extractLink", S, "https://example.com/photos.app.goo.gl/x") == null,

@@ -347,6 +347,7 @@ final class PhotoFrame {
                     File part = new File(dir, SharedAlbum.fileName(it.id) + ".part");
                     try {
                         byte[] img = get(it.url + "=w" + side + "-h" + side, null);
+                        if (!SharedAlbum.isImage(img)) continue; // never keep anything but a picture (a video is not saved)
                         try (FileOutputStream o = new FileOutputStream(part)) {
                             o.write(img);
                         }

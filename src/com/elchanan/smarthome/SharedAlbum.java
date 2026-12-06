@@ -113,6 +113,16 @@ final class SharedAlbum {
         return item.toString().contains("\"76647426\"");
     }
 
+    /** True if the bytes start like a JPEG, PNG, GIF or WebP picture (not a video or an error page). */
+    static boolean isImage(byte[] b) {
+        if (b == null || b.length < 12) return false;
+        boolean jpeg = (b[0] & 0xFF) == 0xFF && (b[1] & 0xFF) == 0xD8;
+        boolean png = (b[0] & 0xFF) == 0x89 && b[1] == 'P' && b[2] == 'N' && b[3] == 'G';
+        boolean gif = b[0] == 'G' && b[1] == 'I' && b[2] == 'F';
+        boolean webp = b[0] == 'R' && b[1] == 'I' && b[2] == 'F' && b[3] == 'F' && b[8] == 'W' && b[9] == 'E' && b[10] == 'B' && b[11] == 'P';
+        return jpeg || png || gif || webp;
+    }
+
     private static String clean(String s) {
         return "null".equals(s) ? "" : s;
     }
