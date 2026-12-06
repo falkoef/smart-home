@@ -120,6 +120,11 @@ final class Model {
         return tables == 1 ? onlyTable : -1;
     }
 
+    /** Night mode switches off lights and plain switches, but never heaters, AC, fans, curtains, locks, cameras, sensors or water. */
+    static boolean nightSwitchable(String icon) {
+        return !Arrays.asList("heater", "ac", "fan", "curtain", "tv", "lock", "camera", "sensor", "water").contains(icon);
+    }
+
     // ---------------- grid sizing ----------------
 
     /** Columns for n tiles: few tiles get big ones (1-2 -> n, <=4 -> 2, <=6 -> 3, <=8 -> 4, else 5). */

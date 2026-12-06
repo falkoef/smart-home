@@ -134,6 +134,10 @@ public class ModelTest {
         check((Integer) call("Model", "nightKeeper", nk, Arrays.asList("שולחן א", "שולחן ב")) == -1, "nightKeeper ambiguous -> none");
         check((Integer) call("Model", "nightKeeper", nk, Arrays.asList("סלון", "מטבח")) == -1, "nightKeeper no table -> none");
 
+        check((Boolean) call("Model", "nightSwitchable", new Class[]{String.class}, "bulb")
+                && !(Boolean) call("Model", "nightSwitchable", new Class[]{String.class}, "heater")
+                && !(Boolean) call("Model", "nightSwitchable", new Class[]{String.class}, "ac"), "nightSwitchable skips heater/ac");
+
         System.out.println(failed == 0 ? "ALL PASSED" : failed + " FAILED");
         System.exit(failed == 0 ? 0 : 1);
     }

@@ -66,7 +66,7 @@ public class MainActivity extends Activity {
 
     private final ExecutorService bg = Executors.newSingleThreadExecutor();
     /** Switch commands run here, in parallel, so one slow device never holds up the others (or refreshes on bg). */
-    private final ExecutorService cmd = Executors.newCachedThreadPool();
+    private final ExecutorService cmd = Executors.newFixedThreadPool(6);
     /** Last command per tile id (UI thread only): a refresh that was already in flight must not undo it. */
     private final java.util.Map<String, Long> cmdAt = new java.util.HashMap<>();
     private final java.util.Map<String, Boolean> cmdTarget = new java.util.HashMap<>();
@@ -597,6 +597,7 @@ public class MainActivity extends Activity {
                 client.sendCommand(d.id, s.code, target);
                 ui.post(() -> {
                     s.pending = false;
+                    cmdAt.put(t.id(), System.currentTimeMillis());
                     if (h != null && h.card.getTag() == h) bindState(h, false);
                 });
                 // Read the device back so the screen shows what actually happened.
@@ -615,6 +616,7 @@ public class MainActivity extends Activity {
                 // activity closing
             } catch (Exception e) {
                 ui.post(() -> {
+                    cmdAt.remove(t.id());
                     if (s.pending) s.on = !target;
                     s.pending = false;
                     if (h != null && h.card.getTag() == h) bindState(h, true);
@@ -637,6 +639,7 @@ public class MainActivity extends Activity {
         for (int i = 0; i < tiles.size(); i++) {
             Model.Tile t = tiles.get(i);
             if (t.sw.pending) continue;
+            if (i != keep && !Model.nightSwitchable(iconOf(t))) continue;
             boolean want = i == keep;
             if (t.sw.on != want) setSwitch(t, want, findHolder(content, t));
         }
@@ -968,7 +971,7 @@ public class MainActivity extends Activity {
         LinearLayout c = glassCard();
         LinearLayout head = new LinearLayout(this);
         head.setGravity(Gravity.CENTER_VERTICAL);
-        TextView t = Views.text(this, "מצב לילה", 15, pal.text, true);
+        TextView t = Views.text(this, "יציאה מהבית", 15, pal.text, true);
         shadow(t);
         head.addView(t, new LinearLayout.LayoutParams(0, -2, 1));
         TextView chip = Views.text(this, "", 12, pal.text, false);
@@ -1345,7 +1348,7 @@ public class MainActivity extends Activity {
         // --- app update ---
         LinearLayout upd = section("עדכון גרסה");
         upd.addView(Views.text(this, "הגרסה המותקנת: " + installedVersion(), 14, pal.text, false));
-        TextView uhelp = Views.text(this, "כשהאפליקציה פתוחה היא בודקת בעצמה כל רבע שעה אם יש בנייה חדשה, "
+        TextView uhelp = Views.text(this, "כשהאפליקציה פתוחה היא בודקת בעצמה כל דקה אם יש בנייה חדשה, "
                 + "ומתקינה אותה. הכפתור בודק ומעדכן מיד. בזמן ההתקנה האפליקציה נסגרת ונפתחת מחדש. "
                 + "כל ההגדרות, האייקונים והשמות נשמרים.",
                 13, pal.sub, false);
