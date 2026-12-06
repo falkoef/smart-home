@@ -402,20 +402,23 @@ public class MainActivity extends Activity {
         if (goodnight != null) return;
         final GoodnightView g = new GoodnightView(this);
         goodnight = g;
-        g.setOnDone(() -> {
-            hideGoodnight();
-            boolean lock = lockAfterGoodnight && inQuietHours();
-            lockAfterGoodnight = false;
-            if (lock) lockScreenNow();
-        });
+        // The timer, not the view's drawing, ends the scene: a view that stops being drawn must never stay over the dashboard.
+        ui.postDelayed(endGoodnight, GoodnightView.DURATION_MS);
         ((ViewGroup) getWindow().getDecorView()).addView(g, new FrameLayout.LayoutParams(-1, -1));
     }
 
+    private final Runnable endGoodnight = () -> {
+        hideGoodnight();
+        boolean lock = lockAfterGoodnight && inQuietHours();
+        lockAfterGoodnight = false;
+        if (lock) lockScreenNow();
+    };
+
     private void hideGoodnight() {
+        ui.removeCallbacks(endGoodnight);
         GoodnightView g = goodnight;
         goodnight = null;
         if (g == null) return;
-        g.setOnDone(null);
         ((ViewGroup) getWindow().getDecorView()).removeView(g);
     }
 

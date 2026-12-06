@@ -265,6 +265,23 @@ public class ShotTest {
         org.junit.Assert.assertTrue("vapour is cut at the edge of its view (alpha " + edge + ")", edge <= 8);
     }
 
+    /** The scene must end by the timer even when nothing draws it (Robolectric never draws here). */
+    @Test public void goodnightEndsByTimer() throws Exception {
+        MainActivity a = sample("iw-w960dp-h520dp-land-hdpi");
+        java.lang.reflect.Method sm = MainActivity.class.getDeclaredMethod("showMain", boolean.class);
+        sm.setAccessible(true); sm.invoke(a, false);
+        set(a, "resumed", true);
+        java.lang.reflect.Method sg = MainActivity.class.getDeclaredMethod("showGoodnight", boolean.class);
+        sg.setAccessible(true); sg.invoke(a, false);
+        org.junit.Assert.assertNotNull(get(a, "goodnight"));
+        sg.invoke(a, false); // does not stack
+        android.view.ViewGroup decor = (android.view.ViewGroup) a.getWindow().getDecorView();
+        int n = decor.getChildCount();
+        ShadowLooper.idleMainLooper(GoodnightView.DURATION_MS + 100, java.util.concurrent.TimeUnit.MILLISECONDS);
+        org.junit.Assert.assertNull(get(a, "goodnight"));
+        org.junit.Assert.assertEquals(n - 1, decor.getChildCount());
+    }
+
     /**
      * The "good night" scene over the real dashboard: 150 frames (5 s at 30 fps) into SHOT_VIDEO_GN, plus stills.
      * Runs only when SHOT_VIDEO_GN names the frame folder (see README); phone = SHOT_VIDEO_GN_PHONE=1.

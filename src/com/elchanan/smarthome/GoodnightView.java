@@ -28,7 +28,6 @@ final class GoodnightView extends View {
     private float progress;
     private boolean running;
     private long start;
-    private Runnable onDone;
 
     GoodnightView(Context c) {
         super(c);
@@ -36,11 +35,6 @@ final class GoodnightView extends View {
         setClickable(true);                // swallows touches: the dashboard under it stays untouched
         setKeepScreenOn(true);             // the screen cannot time out while the scene plays
         setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
-    }
-
-    /** Called once, on the main thread, when the five seconds are over (the caller removes the view). */
-    void setOnDone(Runnable r) {
-        onDone = r;
     }
 
     void setProgress(float t) {
@@ -94,17 +88,9 @@ final class GoodnightView extends View {
             long el = (System.nanoTime() - start) / 1_000_000L;
             t = Math.min(1f, el / (float) DURATION_MS);
             progress = t;
-            if (el >= DURATION_MS) {
-                running = false;
-                Runnable d = onDone;
-                onDone = null;
-                if (d != null) post(d);
-            }
+            if (el >= DURATION_MS) running = false;
         } else if (running && System.nanoTime() - start >= DURATION_MS * 1_000_000L) {
             running = false;                // animations off: the still frame was shown for the whole time
-            Runnable d = onDone;
-            onDone = null;
-            if (d != null) post(d);
         }
         drawScene(canvas, w, h, t);
         if (running) postInvalidateOnAnimation();
@@ -121,7 +107,7 @@ final class GoodnightView extends View {
         c.drawRect(0, 0, w, h, p);
         p.setShader(null);
 
-        float u = Math.min(w, h * 1.35f) / 100f;       // scene unit; the scene is about 100 x 74 units
+        float u = Math.min(w, h * 1.1f) / 100f;        // scene unit
         float cx = w / 2f, ground = h * 0.70f;
 
         // Stars.
@@ -135,9 +121,9 @@ final class GoodnightView extends View {
             c.drawCircle(sx, sy, (0.28f + (i % 3) * 0.16f) * u, p);
         }
 
-        // Moon (top right) rising, a crescent made by a sky-coloured disc.
+        // Moon (top left) rising, a crescent made by a sky-coloured disc.
         float mr = ease(seg(t, 0.05f, 0.5f));
-        float mx = cx + 30 * u, my = ground - 38 * u - mr * 8 * u + (1 - mr) * 20 * u, mrad = 7 * u;
+        float mx = cx - 32 * u, my = ground - 30 * u + (1 - mr) * 14 * u, mrad = 6 * u;
         p.setShader(new RadialGradient(mx, my, mrad * 2.6f, new int[]{(int) (70 * mr) << 24 | 0xFFE6A0, 0x00FFE6A0}, new float[]{0.35f, 1f}, Shader.TileMode.CLAMP));
         c.drawCircle(mx, my, mrad * 2.6f, p);
         p.setShader(null);
