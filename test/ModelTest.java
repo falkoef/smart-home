@@ -282,6 +282,13 @@ public class ModelTest {
         Object b5 = pick.invoke(null, Arrays.asList("a.jpg", "b.jpg", "a.jpg"), new HashSet<String>(), new HashSet<String>(), 20, new Random(5));
         check(((List<?>) fChosen.get(b5)).size() == 2 && !(Boolean) fReset.get(b5), "album batch: small album, no duplicates");
 
+        Method po1 = sa.getDeclaredMethod("playOrder", List.class, Set.class, String.class, Random.class);
+        po1.setAccessible(true);
+        check(po1.invoke(null, Arrays.asList("a.jpg"), new HashSet<String>(), "a.jpg", new Random(1)).equals(Arrays.asList("a.jpg")),
+                "saver order: a batch of one photo works");
+        List<String> two = (List<String>) po1.invoke(null, Arrays.asList("a.jpg", "b.jpg"), new HashSet<String>(), "a.jpg", new Random(1));
+        check(two.size() == 2 && two.get(0).equals("b.jpg"), "saver order: a batch of two, the photo on screen is not first");
+
         // Screen saver order: photos not shown yet come first, so a restart does not repeat the batch.
         Method playOrder = sa.getDeclaredMethod("playOrder", List.class, Set.class, String.class, Random.class);
         playOrder.setAccessible(true);
