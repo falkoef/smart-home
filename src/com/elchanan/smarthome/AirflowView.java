@@ -60,20 +60,20 @@ final class AirflowView extends View {
         this.on = on;
         color = colorFor(mode, dark);
         int level = wind == 1 ? 1 : wind == 3 ? 3 : 2;   // auto looks like medium
-        count = level == 1 ? 9 : level == 2 ? 16 : 26;
+        count = level == 1 ? 10 : level == 2 ? 16 : 26;
         speed = level == 1 ? 0.32f : level == 2 ? 0.5f : 0.75f;
-        opacity = level == 1 ? 0.45f : level == 2 ? 0.6f : 0.7f;
+        opacity = level == 1 ? 0.58f : level == 2 ? 0.65f : 0.72f;
         size = level == 1 ? 0.8f : level == 2 ? 1f : 1.25f;
         spread = level == 1 ? 0.12f : level == 2 ? 0.28f : 0.45f;
         paint.setColorFilter(new PorterDuffColorFilter(color, PorterDuff.Mode.SRC_IN));
         invalidate();
     }
 
-    /** White vapour would vanish on the light theme's card, so there it is a pale cool grey. */
+    /** On the light theme's card the colours are deeper and white is a pale cool grey, so the vapour still shows. */
     static int colorFor(int mode, boolean dark) {
         switch (mode) {
-            case 0: return 0xFF5AB4FF;                        // cold: blue
-            case 1: return 0xFFFFD23C;                        // hot: yellow
+            case 0: return dark ? 0xFF5AB4FF : 0xFF2F8FE8;    // cold: blue (deeper on the light card)
+            case 1: return dark ? 0xFFFFD23C : 0xFFF0B000;    // hot: yellow (deeper on the light card)
             default: return dark ? 0xFFFFFFFF : 0xFFB4C0CE;   // fan, dry, auto: white
         }
     }
