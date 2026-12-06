@@ -340,8 +340,9 @@ final class PhotoFrame {
 
     /**
      * Downloads the next batch of {@link #ALBUM_BATCH} random album photos that have not been shown yet (at
-     * screen size) and then deletes the previous batch, so the screen saver always has photos. When the whole
-     * album has been shown, the history starts over (see {@link SharedAlbum#pickBatch}). Photos picked by hand
+     * screen size) and then deletes the previous batch, so the screen saver always has photos. Photos already on
+     * disk and not yet shown are kept, never downloaded twice. When the whole album has been shown, the history
+     * starts over and photos are downloaded again (see {@link SharedAlbum#pickBatch}). Photos picked by hand
      * are replaced too. When the page cannot be read, or the album is empty, nothing is deleted.
      */
     static void syncAlbum(Context app, SharedPreferences prefs, int side, boolean force) {
@@ -362,10 +363,13 @@ final class PhotoFrame {
                 java.util.Map<String, SharedAlbum.Item> byName = new java.util.LinkedHashMap<>();
                 for (SharedAlbum.Item it : album.items) byName.put(SharedAlbum.fileName(it.id), it);
                 java.util.Set<String> seenNow = shownCopy(app);
-                SharedAlbum.Batch batch = SharedAlbum.pickBatch(new ArrayList<>(byName.keySet()), seenNow,
+                File dir = dir(app);
+                java.util.Set<String> onDisk = new java.util.HashSet<>();
+                String[] have = dir.list((d, n) -> n.endsWith(".jpg"));
+                if (have != null) onDisk.addAll(Arrays.asList(have));
+                SharedAlbum.Batch batch = SharedAlbum.pickBatch(new ArrayList<>(byName.keySet()), seenNow, onDisk,
                         ALBUM_BATCH, new SecureRandom());
 
-                File dir = dir(app);
                 if (!dir.isDirectory() && !dir.mkdirs()) throw new Msg("אין מקום לשמור את התמונות.");
                 java.util.Set<String> wanted = new java.util.HashSet<>(batch.chosen);
                 List<SharedAlbum.Item> missing = new ArrayList<>();

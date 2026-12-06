@@ -164,33 +164,36 @@ final class SharedAlbum {
 
     static final class Batch {
         final List<String> chosen = new ArrayList<>();
-        /** The history of shown photos must be cleared: every photo of the album was already shown. */
+        /** The history of shown photos must be cleared: every photo of the album was already shown: a new round starts. */
         boolean reset;
     }
 
     /**
-     * The next batch: up to {@code n} random names that are not in {@code shown}. When fewer than that are
-     * left, those few are taken and the rest is filled at random from the shown photos; the history is kept.
-     * Only when every photo has been shown does the history start over ({@link Batch#reset}).
+     * The next batch: up to {@code n} random names that are not in {@code shown}, those already on disk
+     * ({@code onDisk}) first, so nothing that was downloaded is downloaded again. When fewer than {@code n}
+     * are left, the batch is just those: it is never topped up with shown photos (they would be downloaded a
+     * second time). Only when every photo has been shown does a new round start ({@link Batch#reset}): then
+     * the batch is random from the whole album.
      */
-    static Batch pickBatch(List<String> all, java.util.Set<String> shown, int n, java.util.Random rnd) {
+    static Batch pickBatch(List<String> all, java.util.Set<String> shown, java.util.Set<String> onDisk, int n,
+                           java.util.Random rnd) {
         List<String> unique = new ArrayList<>(new java.util.LinkedHashSet<>(all));
-        List<String> fresh = new ArrayList<>(), seen = new ArrayList<>();
-        for (String name : unique) (shown.contains(name) ? seen : fresh).add(name);
-        java.util.Collections.shuffle(fresh, rnd);
-        java.util.Collections.shuffle(seen, rnd);
+        List<String> have = new ArrayList<>(), fresh = new ArrayList<>();
+        for (String name : unique) if (!shown.contains(name)) (onDisk.contains(name) ? have : fresh).add(name);
         Batch b = new Batch();
-        for (String name : fresh) {
-            if (b.chosen.size() >= n) break;
-            b.chosen.add(name);
+        if (have.isEmpty() && fresh.isEmpty()) {
+            b.reset = !unique.isEmpty();
+            java.util.Collections.shuffle(unique, rnd);
+            for (String name : unique) {
+                if (b.chosen.size() >= n) break;
+                b.chosen.add(name);
+            }
+            return b;
         }
-        // Only when nothing unshown is left has the whole album been viewed: then the history starts over.
-        // While some photos are still unshown, the batch is topped up with shown ones and the history stays.
-        b.reset = fresh.isEmpty() && !seen.isEmpty();
-        for (String name : seen) {
-            if (b.chosen.size() >= n) break;
-            b.chosen.add(name);
-        }
+        java.util.Collections.shuffle(have, rnd);
+        java.util.Collections.shuffle(fresh, rnd);
+        for (String name : have) if (b.chosen.size() < n) b.chosen.add(name);
+        for (String name : fresh) if (b.chosen.size() < n) b.chosen.add(name);
         return b;
     }
 
