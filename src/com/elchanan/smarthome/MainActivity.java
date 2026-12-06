@@ -233,6 +233,11 @@ public class MainActivity extends Activity {
         }
     };
 
+    /** On battery and the setting says the screen should then follow the system timeout. */
+    private boolean batterySleep() {
+        return onBattery && store.chargeOnly;
+    }
+
     private static boolean isOnBattery(Intent i) {
         return i != null && i.getIntExtra(android.os.BatteryManager.EXTRA_PLUGGED, 0) == 0;
     }
@@ -347,7 +352,7 @@ public class MainActivity extends Activity {
             } catch (RuntimeException ignored) {
             }
         }
-        if (quiet || onBattery) {
+        if (quiet || batterySleep()) {
             getWindow().clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
             hideSaver(false);
         } else {
@@ -367,7 +372,7 @@ public class MainActivity extends Activity {
     /** Only on the dashboard (not in edit mode or settings), when it is on and there are photos. */
     private void maybeShowSaver() {
         if (!resumed || saver != null) return;
-        if (quiet || onBattery || !onMain || editMode || !store.saverOn || PhotoFrame.count(this) == 0) {
+        if (quiet || batterySleep() || !onMain || editMode || !store.saverOn || PhotoFrame.count(this) == 0) {
             bumpIdle();
             return;
         }
@@ -2672,6 +2677,26 @@ public class MainActivity extends Activity {
             fillSaverSection(box);
         }), new LinearLayout.LayoutParams(0, dp(48), 1));
         box.addView(seg, topLp(-1, -2, dp(10)));
+
+        TextView cl = Views.text(this, "בלי מטען: " + (store.chargeOnly
+                ? "המסך לא נשאר דלוק והשומר לא מופיע, והמסך נכבה לפי הגדרות המערכת."
+                : "המסך נשאר דלוק והשומר מופיע כרגיל."), 13, pal.sub, false);
+        cl.setPadding(0, dp(12), 0, 0);
+        box.addView(cl);
+        LinearLayout seg2 = new LinearLayout(this);
+        seg2.addView(segment("רק בטעינה", store.chargeOnly, () -> {
+            store.chargeOnly = true;
+            store.save();
+            applyQuiet();
+            fillSaverSection(box);
+        }), new LinearLayout.LayoutParams(0, dp(48), 1));
+        seg2.addView(segment("גם בלי מטען", !store.chargeOnly, () -> {
+            store.chargeOnly = false;
+            store.save();
+            applyQuiet();
+            fillSaverSection(box);
+        }), new LinearLayout.LayoutParams(0, dp(48), 1));
+        box.addView(seg2, topLp(-1, -2, dp(8)));
 
         int n = PhotoFrame.count(this);
         TextView count = Views.text(this, n == 0 ? "עדיין אין תמונות. בלי תמונות שומר המסך לא מופיע."

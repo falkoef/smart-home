@@ -55,6 +55,8 @@ final class UiStore {
     long weatherAt;
     /** Screen saver with the Google Photos slideshow (added in schema 1 as an optional key: default on). */
     boolean saverOn = true;
+    /** Optional key, default on: without a charger the screen stays on / shows the saver only if this is off. */
+    boolean chargeOnly = true;
     /** Quiet hours (added in schema 1 as optional keys, default off): the screen is allowed to sleep and wakes at the end. Minutes since midnight. */
     boolean quietOn = false;
     int quietFrom = 23 * 60, quietTo = 6 * 60;
@@ -110,6 +112,7 @@ final class UiStore {
             weatherJson = o.optString("weather", "");
             weatherAt = o.optLong("weatherAt", 0);
             saverOn = o.optBoolean("saverOn", true);
+            chargeOnly = o.optBoolean("chargeOnly", true);
             quietOn = o.optBoolean("quietOn", false);
             quietFrom = clampMinute(o.optInt("quietFrom", 23 * 60));
             quietTo = clampMinute(o.optInt("quietTo", 6 * 60));
@@ -159,6 +162,7 @@ final class UiStore {
             o.put("weather", weatherJson);
             o.put("weatherAt", weatherAt);
             o.put("saverOn", saverOn);
+            o.put("chargeOnly", chargeOnly);
             o.put("quietOn", quietOn);
             o.put("quietFrom", quietFrom);
             o.put("quietTo", quietTo);
