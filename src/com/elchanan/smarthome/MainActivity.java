@@ -126,6 +126,7 @@ public class MainActivity extends Activity {
         handleWake(getIntent());
         prefs = getSharedPreferences("smarthome", MODE_PRIVATE);
         store = new UiStore(this);
+        applyWakeFlags();
         pal = Palette.of(store.theme);
         weather = store.weatherJson.isEmpty() ? null : Weather.fromJson(store.weatherJson);
         loadRoomCache();
@@ -213,44 +214,72 @@ public class MainActivity extends Activity {
     // ---------------- quiet hours: the screen may sleep, and the alarm wakes it at the end ----------------
 
     private boolean quiet;
-    private final Runnable quietTick = this::applyQuiet;
-    private final Runnable wakeDone = this::endWake;
+    /** Only the timed tick may turn the screen off: a wake-up in the night (onResume) must never lock it again at once. */
+    private final Runnable quietTick = () -> applyQuiet(true);
 
     /**
-     * Started by the end-of-quiet-hours alarm: the window itself turns the screen on and shows over the lock screen
-     * (a wake lock alone lights only the lock screen, which goes dark again, and newer Android may ignore it).
-     * Turning on is only for this start, so a relaunch at night (update, reboot) keeps the screen dark.
+     * With quiet hours on, the window turns the screen on and shows over the lock screen whenever it is started.
+     * It must be set before the screen goes dark: the alarm's start reaches a stopped activity behind the keyguard,
+     * and only a flag that is already there makes the system wake the screen for it (a wake lock alone is ignored
+     * on some devices). The cost: any start at night (reboot, update) lights the screen too.
      */
+    @SuppressWarnings("deprecation")
+    private void applyWakeFlags() {
+        boolean on = store.quietOn;
+        try {
+            if (Build.VERSION.SDK_INT >= 27) {
+                setShowWhenLocked(on);
+                setTurnScreenOn(on);
+            } else {
+                int f = android.view.WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED
+                        | android.view.WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON;
+                if (on) getWindow().addFlags(f);
+                else getWindow().clearFlags(f);
+            }
+        } catch (RuntimeException ignored) {
+        }
+    }
+
+    /** Started by the end-of-quiet-hours alarm: a swipe lock is removed (a code lock stays, the dashboard shows over it). */
     @SuppressWarnings("deprecation")
     private void handleWake(Intent i) {
         if (i == null || !i.getBooleanExtra(QuietWakeReceiver.EXTRA_WAKE, false)) return;
         i.removeExtra(QuietWakeReceiver.EXTRA_WAKE);
         try {
-            if (Build.VERSION.SDK_INT >= 27) {
-                setShowWhenLocked(true);
-                setTurnScreenOn(true);
-            } else {
-                getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED
-                        | android.view.WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON
-                        | android.view.WindowManager.LayoutParams.FLAG_DISMISS_KEYGUARD);
-            }
             android.app.KeyguardManager km = (android.app.KeyguardManager) getSystemService(KEYGUARD_SERVICE);
-            // A swipe lock is removed; a code lock stays (the dashboard is shown over it until the next unlock).
-            if (Build.VERSION.SDK_INT >= 26 && km != null && !km.isKeyguardSecure()) km.requestDismissKeyguard(this, null);
+            if (km == null || km.isKeyguardSecure()) return;
+            if (Build.VERSION.SDK_INT >= 26) km.requestDismissKeyguard(this, null);
+            else getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_DISMISS_KEYGUARD);
         } catch (RuntimeException ignored) {
         }
-        ui.removeCallbacks(wakeDone);
-        ui.postDelayed(wakeDone, 15_000);
     }
 
-    @SuppressWarnings("deprecation")
-    private void endWake() {
+    private android.content.ComponentName adminComponent() {
+        return new android.content.ComponentName(this, KioskAdmin.class);
+    }
+
+    /** Device admin with "lock the screen": the screen can be turned off at the start of the window, not only by the timeout. */
+    private boolean canForceLock() {
         try {
-            if (Build.VERSION.SDK_INT >= 27) setTurnScreenOn(false);
-            else getWindow().clearFlags(android.view.WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON
-                    | android.view.WindowManager.LayoutParams.FLAG_DISMISS_KEYGUARD);
-        } catch (RuntimeException ignored) {
+            android.app.admin.DevicePolicyManager dpm = (android.app.admin.DevicePolicyManager) getSystemService(DEVICE_POLICY_SERVICE);
+            return dpm != null && dpm.isAdminActive(adminComponent())
+                    && dpm.hasGrantedPolicy(adminComponent(), android.app.admin.DeviceAdminInfo.USES_POLICY_FORCE_LOCK);
+        } catch (RuntimeException e) {
+            return false;
         }
+    }
+
+    private void askForceLock() {
+        leaveLock(() -> {
+            try {
+                startActivity(new Intent(android.app.admin.DevicePolicyManager.ACTION_ADD_DEVICE_ADMIN)
+                        .putExtra(android.app.admin.DevicePolicyManager.EXTRA_DEVICE_ADMIN, adminComponent())
+                        .putExtra(android.app.admin.DevicePolicyManager.EXTRA_ADD_EXPLANATION,
+                                "כדי לכבות את המסך בדיוק בשעת הכיבוי של שעות כיבוי המסך."));
+            } catch (RuntimeException e) {
+                android.widget.Toast.makeText(this, "לא ניתן לפתוח את מסך ההרשאה", android.widget.Toast.LENGTH_LONG).show();
+            }
+        });
     }
 
     private boolean inQuietHours() {
@@ -262,8 +291,20 @@ public class MainActivity extends Activity {
      * Outside: back to a screen that stays on. Re-evaluated at every change of the window while the app is open.
      */
     private void applyQuiet() {
+        applyQuiet(false);
+    }
+
+    private void applyQuiet(boolean tick) {
         ui.removeCallbacks(quietTick);
+        boolean was = quiet;
         quiet = inQuietHours();
+        if (tick && quiet && !was && canForceLock()) {
+            try {
+                // Right at the start of the window; the timeout below stays as the fallback.
+                ((android.app.admin.DevicePolicyManager) getSystemService(DEVICE_POLICY_SERVICE)).lockNow();
+            } catch (RuntimeException ignored) {
+            }
+        }
         if (quiet) {
             getWindow().clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
             hideSaver(false);
@@ -2368,6 +2409,7 @@ public class MainActivity extends Activity {
 
     private void quietChanged(LinearLayout box) {
         store.save();
+        applyWakeFlags();
         applyQuiet();
         try {
             QuietWakeReceiver.schedule(this);
@@ -2448,6 +2490,15 @@ public class MainActivity extends Activity {
             TextView w = Views.text(this, warn.toString().trim(), 13, pal.error, false);
             w.setPadding(0, dp(8), 0, 0);
             box.addView(w);
+        }
+        if (!canForceLock()) {
+            TextView fh = Views.text(this, "בלי אישור \"כיבוי מסך מיידי\" המסך נכבה רק אחרי זמן הכיבוי של המערכת מהנגיעה האחרונה. "
+                    + "האישור הוא הרשאת מנהל מכשיר (כדי להסיר את האפליקציה צריך קודם לבטל אותה).", 13, pal.sub, false);
+            fh.setPadding(0, dp(8), 0, 0);
+            box.addView(fh);
+            Button fl = primary("אישור כיבוי מסך מיידי");
+            fl.setOnClickListener(v -> askForceLock());
+            box.addView(fl, topLp(-1, dp(48), dp(10)));
         }
         if (!canRelaunch()) {
             Button ov = primary("אישור הצגה מעל אפליקציות אחרות");
