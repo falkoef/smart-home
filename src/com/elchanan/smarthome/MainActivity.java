@@ -2071,7 +2071,7 @@ public class MainActivity extends Activity {
 
     /** While the dashboard is open: the next batch of album photos once the current one has all been shown. */
     private void maybeSyncAlbum() {
-        if (onMain && PhotoFrame.albumSyncDue(this, prefs)) PhotoFrame.syncAlbum(getApplicationContext(), prefs, photoSide());
+        if (onMain && PhotoFrame.albumSyncDue(this, prefs)) PhotoFrame.syncAlbum(getApplicationContext(), prefs, photoSide(), false);
     }
 
     private Button secondary(String label) {
@@ -2185,7 +2185,8 @@ public class MainActivity extends Activity {
                 }
                 if (!l.equals(link)) {
                     prefs.edit().remove(PhotoFrame.PREF_ALBUM_TITLE).remove(PhotoFrame.PREF_ALBUM_SYNCED)
-                            .remove(PhotoFrame.PREF_ALBUM_SHOWN).apply();
+                            .apply();
+                    PhotoFrame.clearShown(prefs);
                 }
             } else if (link.isEmpty()) {
                 result.setTextColor(pal.error);
@@ -2194,7 +2195,7 @@ public class MainActivity extends Activity {
             }
             result.setTextColor(pal.sub);
             result.setText("קורא את האלבום…");
-            PhotoFrame.syncAlbum(getApplicationContext(), prefs, photoSide());
+            PhotoFrame.syncAlbum(getApplicationContext(), prefs, photoSide(), true); // by hand: read the album afresh
         });
         if (!link.isEmpty()) {
             Button remove = secondary("ניתוק מהאלבום");
@@ -2207,7 +2208,9 @@ public class MainActivity extends Activity {
                         } catch (Exception ignored) {
                         }
                         prefs.edit().remove(PhotoFrame.PREF_ALBUM_TITLE).remove(PhotoFrame.PREF_ALBUM_SYNCED)
-                                .remove(PhotoFrame.PREF_ALBUM_TRIED).remove(PhotoFrame.PREF_ALBUM_SHOWN).apply();
+                                .remove(PhotoFrame.PREF_ALBUM_TRIED).apply();
+                        PhotoFrame.clearShown(prefs);
+                        PhotoFrame.clearAlbumCache(this);
                         fillSaverSection(box);
                     })
                     .setNegativeButton("ביטול", null)

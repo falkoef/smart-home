@@ -254,25 +254,32 @@ final class PhotoFrame {
         return SecretStore.loadValue(prefs, PREF_ALBUM);
     }
 
-    /** The names of album photos already shown (since the last reset). */
+    /** In-memory copy of the history (it reaches thousands of names in a big album), loaded once. */
+    private static java.util.Set<String> shownCache;
+
+    /** The names of album photos already shown (since the last reset). The caller must not change it. */
     static synchronized java.util.Set<String> shown(SharedPreferences prefs) {
-        java.util.Set<String> out = new java.util.HashSet<>();
+        if (shownCache != null) return shownCache;
+        shownCache = new java.util.HashSet<>();
         try {
             JSONArray a = new JSONArray(prefs.getString(PREF_ALBUM_SHOWN, "[]"));
-            for (int i = 0; i < a.length(); i++) out.add(a.getString(i));
+            for (int i = 0; i < a.length(); i++) shownCache.add(a.getString(i));
         } catch (Exception ignored) {
             // damaged: start a new round
         }
-        return out;
+        return shownCache;
     }
 
     /** The screen saver has put this photo on screen. Only photos from the album are recorded. */
     static synchronized void markShown(SharedPreferences prefs, String name) {
-        java.util.Set<String> s = shown(prefs);
-        if (s.add(name)) prefs.edit().putString(PREF_ALBUM_SHOWN, new JSONArray(new ArrayList<>(s)).toString()).apply();
+        if (shown(prefs).add(name)) {
+            prefs.edit().putString(PREF_ALBUM_SHOWN, new JSONArray(new ArrayList<>(shownCache)).toString()).apply();
+        }
     }
 
-    private static synchronized void clearShown(SharedPreferences prefs) {
+    /** Starts a new round: nothing counts as shown. */
+    static synchronized void clearShown(SharedPreferences prefs) {
+        shownCache = new java.util.HashSet<>();
         prefs.edit().remove(PREF_ALBUM_SHOWN).apply();
     }
 
@@ -285,8 +292,10 @@ final class PhotoFrame {
         if (albumLink(prefs).isEmpty()) return false;
         String[] names = dir(c).list((d, n) -> n.endsWith(".jpg"));
         if (names == null || names.length == 0) return true;
-        java.util.Set<String> seen = shown(prefs);
-        for (String n : names) if (!seen.contains(n)) return false;
+        synchronized (PhotoFrame.class) {
+            java.util.Set<String> seen = shown(prefs);
+            for (String n : names) if (!seen.contains(n)) return false;
+        }
         return true;
     }
 
@@ -296,7 +305,7 @@ final class PhotoFrame {
      * album has been shown, the history starts over (see {@link SharedAlbum#pickBatch}). Photos picked by hand
      * are replaced too. When the page cannot be read, or the album is empty, nothing is deleted.
      */
-    static void syncAlbum(Context app, SharedPreferences prefs, int side) {
+    static void syncAlbum(Context app, SharedPreferences prefs, int side, boolean force) {
         if (busy) return;
         busy = true;
         new Thread(() -> {
@@ -304,43 +313,20 @@ final class PhotoFrame {
                 String link = albumLink(prefs);
                 if (link.isEmpty()) throw new Msg("לא הוגדר קישור לאלבום.");
                 prefs.edit().putLong(PREF_ALBUM_TRIED, System.currentTimeMillis()).apply();
-                report("קורא את האלבום…", false, false);
-                String html;
-                try {
-                    html = new String(page(link), "UTF-8");
-                } catch (Http e) {
-                    if (e.code == 404) throw new Msg("האלבום לא נמצא. אולי שיתוף הקישור בוטל ב-Google Photos.");
-                    throw e;
-                }
-                SharedAlbum.Album album = SharedAlbum.parse(html);
+                SharedAlbum.Album album = cachedAlbum(app, link, force);
                 if (album == null) {
-                    throw new Msg("לא הצלחתי לקרוא את האלבום (ייתכן ש-Google שינתה את הדף). התמונות הקיימות נשארות.");
+                    album = readAlbum(link);
+                    saveAlbumCache(app, link, album);
                 }
-                if (album.items.isEmpty()) throw new Msg("האלבום ריק. התמונות הקיימות נשארות.");
-                // The page holds the first 300; ask for the rest page by page, like the web page does on scroll.
-                boolean partial = false;
-                String next = album.nextPage;
-                for (int pg = 0; !next.isEmpty() && pg < MAX_PAGES; pg++) {
-                    report("קורא את האלבום… " + album.items.size()
-                            + (album.total > 0 ? " מתוך " + album.total : ""), false, false);
-                    SharedAlbum.Album more = null;
-                    try {
-                        more = SharedAlbum.parsePage(new String(rpc(SharedAlbum.RPC_URL + enc("/share/" + album.id),
-                                SharedAlbum.pageRequest(album.id, next, album.key)), "UTF-8"));
-                    } catch (Exception ignored) {
-                        // keep what we have
-                    }
-                    if (more == null || more.items.isEmpty()) {
-                        partial = true;
-                        break;
-                    }
-                    album.items.addAll(more.items);
-                    next = more.nextPage;
-                }
+                final boolean partial = album.partial;
 
                 java.util.Map<String, SharedAlbum.Item> byName = new java.util.LinkedHashMap<>();
                 for (SharedAlbum.Item it : album.items) byName.put(SharedAlbum.fileName(it.id), it);
-                SharedAlbum.Batch batch = SharedAlbum.pickBatch(new ArrayList<>(byName.keySet()), shown(prefs),
+                java.util.Set<String> seenNow;
+                synchronized (PhotoFrame.class) {
+                    seenNow = new java.util.HashSet<>(shown(prefs));
+                }
+                SharedAlbum.Batch batch = SharedAlbum.pickBatch(new ArrayList<>(byName.keySet()), seenNow,
                         ALBUM_BATCH, new SecureRandom());
 
                 File dir = dir(app);
@@ -384,6 +370,102 @@ final class PhotoFrame {
                 busy = false;
             }
         }, "album-sync").start();
+    }
+
+    /** The album's photo list is kept this long, so a new batch every few minutes does not re-read 18 pages. */
+    static final long ALBUM_CACHE_MS = 60 * 60_000;
+
+    private static File albumCacheFile(Context c) {
+        return new File(c.getFilesDir(), "album_cache.json"); // not in frame/: that folder holds only the batch
+    }
+
+    /** The cached photo list of this album if it is fresh enough (and {@code force} is off), else null. */
+    private static SharedAlbum.Album cachedAlbum(Context c, String link, boolean force) {
+        if (force) return null;
+        File f = albumCacheFile(c);
+        if (!f.isFile() || System.currentTimeMillis() - f.lastModified() > ALBUM_CACHE_MS) return null;
+        try {
+            java.io.FileInputStream in = new java.io.FileInputStream(f);
+            ByteArrayOutputStream bo = new ByteArrayOutputStream();
+            byte[] buf = new byte[65536];
+            int n;
+            while ((n = in.read(buf)) > 0) bo.write(buf, 0, n);
+            in.close();
+            JSONObject o = new JSONObject(new String(bo.toByteArray(), "UTF-8"));
+            if (!sha256(link).equals(o.optString("link"))) return null;
+            SharedAlbum.Album a = new SharedAlbum.Album();
+            a.title = o.optString("title", "");
+            a.total = o.optInt("total", 0);
+            a.partial = o.optBoolean("partial");
+            JSONArray items = o.getJSONArray("items");
+            for (int i = 0; i < items.length(); i++) {
+                JSONArray it = items.getJSONArray(i);
+                a.items.add(new SharedAlbum.Item(it.getString(0), it.getString(1), 0, 0));
+            }
+            return a.items.isEmpty() ? null : a;
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    private static void saveAlbumCache(Context c, String link, SharedAlbum.Album a) {
+        try {
+            JSONArray items = new JSONArray();
+            for (SharedAlbum.Item it : a.items) items.put(new JSONArray().put(it.id).put(it.url));
+            JSONObject o = new JSONObject().put("link", sha256(link)).put("title", a.title).put("total", a.total)
+                    .put("partial", a.partial).put("items", items);
+            try (FileOutputStream out = new FileOutputStream(albumCacheFile(c))) {
+                out.write(o.toString().getBytes("UTF-8"));
+            }
+        } catch (Exception ignored) {
+            // no cache: the next batch reads the album again
+        }
+    }
+
+    static void clearAlbumCache(Context c) {
+        albumCacheFile(c).delete();
+    }
+
+    private static String sha256(String s) throws Exception {
+        byte[] h = MessageDigest.getInstance("SHA-256").digest(s.getBytes("UTF-8"));
+        StringBuilder b = new StringBuilder();
+        for (byte x : h) b.append(String.format(java.util.Locale.US, "%02x", x));
+        return b.toString();
+    }
+
+    /** Reads the whole album: the page (first 300), then the rest page by page, as the web page does on scroll. */
+    private static SharedAlbum.Album readAlbum(String link) throws Exception {
+        report("קורא את האלבום…", false, false);
+        String html;
+        try {
+            html = new String(page(link), "UTF-8");
+        } catch (Http e) {
+            if (e.code == 404) throw new Msg("האלבום לא נמצא. אולי שיתוף הקישור בוטל ב-Google Photos.");
+            throw e;
+        }
+        SharedAlbum.Album album = SharedAlbum.parse(html);
+        if (album == null) {
+            throw new Msg("לא הצלחתי לקרוא את האלבום (ייתכן ש-Google שינתה את הדף). התמונות הקיימות נשארות.");
+        }
+        if (album.items.isEmpty()) throw new Msg("האלבום ריק. התמונות הקיימות נשארות.");
+        String next = album.nextPage;
+        for (int pg = 0; !next.isEmpty() && pg < MAX_PAGES; pg++) {
+            report("קורא את האלבום… " + album.items.size() + (album.total > 0 ? " מתוך " + album.total : ""), false, false);
+            SharedAlbum.Album more = null;
+            try {
+                more = SharedAlbum.parsePage(new String(rpc(SharedAlbum.RPC_URL + enc("/share/" + album.id),
+                        SharedAlbum.pageRequest(album.id, next, album.key)), "UTF-8"));
+            } catch (Exception ignored) {
+                // keep what we have
+            }
+            if (more == null || more.items.isEmpty()) {
+                album.partial = true;
+                break;
+            }
+            album.items.addAll(more.items);
+            next = more.nextPage;
+        }
+        return album;
     }
 
     /** POSTs a form the way the album page does (no sign-in: the album id and key are in the form). */

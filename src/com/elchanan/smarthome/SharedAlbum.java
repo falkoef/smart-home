@@ -41,6 +41,8 @@ final class SharedAlbum {
         String title = "", id = "", key = "";
         /** How many items the album says it has (0 when unknown). */
         int total;
+        /** Asking for a later page failed: only part of the album was read. */
+        boolean partial;
         final List<Item> items = new ArrayList<>();
         /** Not empty when the album has more items than the page holds. */
         String nextPage = "";
