@@ -22,6 +22,16 @@ tools/screenshot/run.sh [תיקיית-פלט]    # ברירת מחדל: tools/sc
 (גדולים מדי ל-GitHub), והסקריפט מוריד אותם בעצמו, עם ניסיונות חוזרים ומראות כש-Maven Central מחזיר 429.
 בהרצות הבאות זה לוקח כדקה.
 
+## סרטון של אדי המזגן
+
+```bash
+SHOT_VIDEO=/tmp/frames tools/screenshot/run.sh            # 180 פריימים: רשת 3×3 של כרטיס המזגן (מצב × מהירות)
+SHOT_VIDEO=/tmp/frames SHOT_VIDEO_THEME=light tools/screenshot/run.sh   # אותו דבר בערכה הבהירה
+ffmpeg -framerate 30 -i /tmp/frames/f%04d.png -vf scale=1400:-2 -c:v libx264 -pix_fmt yuv420p ac.mp4
+```
+
+בלי `SHOT_VIDEO` הבדיקה `acVideo` מדולגת.
+
 ## מה לדעת
 
 - זה רינדור של הקוד האמיתי (`MainActivity`) ולא צילום מהטאבלט: גופנים ופיקסלים יכולים להיות קצת שונים.
