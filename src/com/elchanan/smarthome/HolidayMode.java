@@ -92,6 +92,14 @@ public final class HolidayMode {
     }
 
     /**
+     * True for a missing, JSON-null or empty value. Android's org.json turns an explicit null into the text "null",
+     * the desktop jar does not, so both are treated as blank.
+     */
+    public static boolean isBlank(Object v) {
+        return v == null || v == JSONObject.NULL || v.toString().isEmpty() || "null".equals(v.toString());
+    }
+
+    /**
      * The fields Tuya's modify call takes, copied verbatim from a detail response. Never sends
      * automation_id, enabled or status.
      */
@@ -103,8 +111,7 @@ public final class HolidayMode {
         // Tuya's modify call rejects a missing/null background (code 1102), but the detail of an automation made in
         // the app may carry none: send an empty string then.
         Object bg = detail.opt("background");
-        boolean blank = bg == null || bg == JSONObject.NULL || bg.toString().isEmpty() || "null".equals(bg.toString());
-        b.put("background", blank ? "" : bg);
+        b.put("background", isBlank(bg) ? "" : bg);
         if (detail.has("preconditions")) b.put("preconditions", deepCopy(detail.get("preconditions")));
         if (detail.optInt("match_type", 0) == 3 && detail.has("condition_rule")) {
             b.put("condition_rule", deepCopy(detail.get("condition_rule")));

@@ -1424,6 +1424,8 @@ public class MainActivity extends Activity {
 
     private static final String ENABLED_FIXED = "מצב ההפעלה השתנה בעדכון ותוקן";
     private static final String NOTHING_TO_RESTORE = "nothing-to-restore";
+    /** Error text and the request that was sent, offered by the "copy details" button of the next dialog. */
+    private String holidayDetails;
     private boolean holidayBusy;
 
     /** One automation found in the account, for the picker. */
@@ -1471,11 +1473,22 @@ public class MainActivity extends Activity {
         if (!editMode) render();
         if (msg == null) return;
         if (busy) showToast(msg);
-        else new AlertDialog.Builder(this, android.R.style.Theme_Material_Light_Dialog_Alert)   // results and errors stay until read
-                .setTitle("מצב חג")
-                .setMessage(msg)
-                .setPositiveButton("אישור", null)
-                .show();
+        else {
+            final String details = holidayDetails;
+            holidayDetails = null;
+            AlertDialog.Builder b = new AlertDialog.Builder(this, android.R.style.Theme_Material_Light_Dialog_Alert)   // results and errors stay until read
+                    .setTitle("מצב חג")
+                    .setMessage(msg)
+                    .setPositiveButton("אישור", null);
+            if (details != null) {
+                b.setNeutralButton("העתק פרטים", (d, w) -> {
+                    android.content.ClipboardManager cm = (android.content.ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
+                    if (cm != null) cm.setPrimaryClip(android.content.ClipData.newPlainText("holiday", details));
+                    showToast("הועתק");
+                });
+            }
+            b.show();
+        }
     }
 
     /** Tuya's own code and message, so a missing API service shows up as it is. */
@@ -1542,8 +1555,8 @@ public class MainActivity extends Activity {
             try {
                 org.json.JSONObject detail = client.getAutomation(entry.homeId, entry.id);
                 // The list item sometimes has the background when the detail has none.
-                String listBg = entry.json.optString("background", "");
-                if (detail.optString("background", "").isEmpty() && !listBg.isEmpty() && !"null".equals(listBg)) {
+                Object listBg = entry.json.opt("background");
+                if (HolidayMode.isBlank(detail.opt("background")) && !HolidayMode.isBlank(listBg)) {
                     detail.put("background", listBg);
                 }
                 HolidayMode.Plan plan = HolidayMode.plan(detail, HolidayMode.TUESDAY);
@@ -1579,12 +1592,14 @@ public class MainActivity extends Activity {
         holidayStatus("מעדכן…", true);
         cmd.execute(() -> {
             String result;
+            Exception failure = null;
             boolean dropBackup = false;
             try {
-                client.updateAutomation(entry.homeId, entry.id, body);
+                holidayPut(entry.homeId, entry.id, body);
                 result = holidayCheck(entry.homeId, entry.id, body, original);
                 if (result == null) result = "הוסף יום שלישי ל„" + entry.name + "“.";
             } catch (Exception e) {
+                failure = e;
                 if (holidayUnchanged(entry.homeId, entry.id, original)) {
                     dropBackup = true;   // Tuya refused the write and nothing changed: no switch stuck on
                     result = "העדכון נכשל והאוטומציה לא שונתה (" + holidayError(e) + ").";
@@ -1594,7 +1609,11 @@ public class MainActivity extends Activity {
             }
             final String m = result;
             final boolean drop = dropBackup;
+            final String details = failure == null ? null
+                    : holidayError(failure) + "\n\nPUT /v1.0/homes/" + entry.homeId + "/automations/" + entry.id
+                    + "\n" + body + "\n\nGET detail:\n" + original;
             ui.post(() -> {
+                holidayDetails = details;
                 if (drop) {
                     store.holiday = "";
                     store.save();
@@ -1602,6 +1621,25 @@ public class MainActivity extends Activity {
                 holidayStatus(m, false);
             });
         });
+    }
+
+    /** The background image from Tuya's own sample request for "Modify an automation" (the docs define no other value). */
+    private static final String SAMPLE_BACKGROUND = "https://images.tuyacn.com/smart/rule/cover/bedroom.png";
+
+    /**
+     * Writes the automation. Tuya requires a background; an automation made in the app may have none, so an empty one
+     * is tried first, and if Tuya refuses it for that reason the documented sample image is used (it only sets the
+     * cover picture).
+     */
+    private void holidayPut(long homeId, String id, org.json.JSONObject body) throws Exception {
+        try {
+            client.updateAutomation(homeId, id, body);
+        } catch (TuyaClient.ApiException e) {
+            String msg = String.valueOf(e.getMessage()).toLowerCase(java.util.Locale.ROOT);
+            if (!msg.contains("background") || !body.optString("background").isEmpty()) throw e;
+            body.put("background", SAMPLE_BACKGROUND);
+            client.updateAutomation(homeId, id, body);
+        }
     }
 
     /** True when the automation in the cloud already equals the saved original (nothing to restore). */
@@ -1659,7 +1697,7 @@ public class MainActivity extends Activity {
                 if (holidayUnchanged(home, id, original)) {
                     problem = NOTHING_TO_RESTORE;   // never changed (or already restored): no write needed
                 } else {
-                    client.updateAutomation(home, id, body);
+                    holidayPut(home, id, body);
                     problem = holidayCheck(home, id, body, original);
                 }
                 final boolean ok = problem == null || problem.equals(ENABLED_FIXED) || problem.equals(NOTHING_TO_RESTORE);
