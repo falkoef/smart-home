@@ -2358,14 +2358,7 @@ public class MainActivity extends Activity {
             LinearLayout.LayoutParams relp = new LinearLayout.LayoutParams(-1, dp(50));
             relp.topMargin = dp(10);
             upd.addView(relaunch, relp);
-            relaunch.setOnClickListener(v -> leaveLock(() -> {
-                try {
-                    startActivity(new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
-                            Uri.parse("package:" + getPackageName())));
-                } catch (ActivityNotFoundException e) {
-                    android.widget.Toast.makeText(this, "לא ניתן לפתוח את מסך ההרשאה", android.widget.Toast.LENGTH_LONG).show();
-                }
-            }));
+            relaunch.setOnClickListener(v -> openOverlayPermission());
         }
         c.addView(upd, cardLp());
 
@@ -2449,16 +2442,25 @@ public class MainActivity extends Activity {
         } catch (RuntimeException ignored) {
         }
         if (!QuietWakeReceiver.exactAllowed(this)) warn.append("אין הרשאה להתראות מדויקות (הגדרות, אפליקציות, גישה מיוחדת, התראות ותזכורות), ההדלקה עלולה להתעכב כמה דקות. ");
+        // Bringing the dashboard back from the background is a background start: Android 10+ allows it only with this.
+        if (!canRelaunch()) warn.append("חסרה ההרשאה \"הצגה מעל אפליקציות אחרות\", ובלעדיה הדשבורד לא יכול לחזור ולהדליק את המסך. ");
         if (warn.length() > 0) {
             TextView w = Views.text(this, warn.toString().trim(), 13, pal.error, false);
             w.setPadding(0, dp(8), 0, 0);
             box.addView(w);
+        }
+        if (!canRelaunch()) {
+            Button ov = primary("אישור הצגה מעל אפליקציות אחרות");
+            ov.setOnClickListener(v -> openOverlayPermission());
+            box.addView(ov, topLp(-1, dp(48), dp(10)));
         }
         // What the system actually holds, so a failure can be told apart: no alarm, or an alarm that did not light the screen.
         java.text.SimpleDateFormat df = new java.text.SimpleDateFormat("EEEE d.M HH:mm", new java.util.Locale("he"));
         StringBuilder diag = new StringBuilder();
         long last = prefs.getLong(QuietWakeReceiver.PREF_LAST, 0);
         diag.append("האלארם הופעל לאחרונה: ").append(last > 0 ? df.format(new java.util.Date(last)) : "עוד לא");
+        long lastTest = prefs.getLong(QuietWakeReceiver.PREF_LAST_TEST, 0);
+        if (lastTest > 0) diag.append("\nבדיקה אחרונה הופעלה: ").append(df.format(new java.util.Date(lastTest)));
         try {
             android.app.AlarmManager am = (android.app.AlarmManager) getSystemService(ALARM_SERVICE);
             android.app.AlarmManager.AlarmClockInfo ac = am == null ? null : am.getNextAlarmClock();
@@ -3006,6 +3008,18 @@ public class MainActivity extends Activity {
                 status.setTextColor(err ? pal.error : pal.sub);
                 status.setText(m);
             });
+        });
+    }
+
+    /** The system screen for "display over other apps" (behind the admin code: it leaves the app). */
+    private void openOverlayPermission() {
+        leaveLock(() -> {
+            try {
+                startActivity(new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                        Uri.parse("package:" + getPackageName())));
+            } catch (ActivityNotFoundException e) {
+                android.widget.Toast.makeText(this, "לא ניתן לפתוח את מסך ההרשאה", android.widget.Toast.LENGTH_LONG).show();
+            }
         });
     }
 

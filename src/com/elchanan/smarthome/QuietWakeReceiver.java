@@ -21,7 +21,7 @@ public class QuietWakeReceiver extends BroadcastReceiver {
     /** On the activity intent: this start is the wake-up, so the window turns the screen on and shows over the lock screen. */
     static final String EXTRA_WAKE = "quiet_wake";
     /** Plain "smarthome" prefs (not the UiStore schema): when the alarm last fired, for the settings card. */
-    static final String PREF_LAST = "quiet_last_fire";
+    static final String PREF_LAST = "quiet_last_fire", PREF_LAST_TEST = "quiet_last_test";
 
     /** (Re)sets the daily wake-up from the saved settings, or cancels it when quiet hours are off. */
     static void schedule(Context ctx) {
@@ -82,9 +82,9 @@ public class QuietWakeReceiver extends BroadcastReceiver {
     public void onReceive(Context ctx, Intent intent) {
         boolean test = intent.getBooleanExtra(EXTRA_TEST, false);
         if (!test) schedule(ctx); // tomorrow's alarm first, so a failure below never loses it
-        if (!test) try { // only the daily alarm: a test the evening before must not look like this morning's wake-up
+        try { // the test under its own key: a test the evening before must not look like this morning's wake-up
             ctx.getSharedPreferences("smarthome", Context.MODE_PRIVATE).edit()
-                    .putLong(PREF_LAST, System.currentTimeMillis()).apply();
+                    .putLong(test ? PREF_LAST_TEST : PREF_LAST, System.currentTimeMillis()).apply();
         } catch (RuntimeException ignored) {
         }
         try {
