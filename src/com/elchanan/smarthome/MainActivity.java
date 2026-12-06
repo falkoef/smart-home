@@ -1211,15 +1211,19 @@ public class MainActivity extends Activity {
                             sc = new int[]{
                                     m.containsKey(d.tempCode) ? m.get(d.tempCode) : d.tempScale,
                                     d.humidityCode != null && m.containsKey(d.humidityCode) ? m.get(d.humidityCode) : d.humidityScale,
-                                    d.batteryCode != null && m.containsKey(d.batteryCode) ? m.get(d.batteryCode) : d.batteryScale};
-                            sensorScales.put(d.id, sc);
-                        } catch (Exception ignored) {
-                            continue;
+                                    d.batteryCode != null && m.containsKey(d.batteryCode) ? m.get(d.batteryCode) : d.batteryScale,
+                                    m.containsKey(d.tempCode) ? 1 : 0};
+                        } catch (TuyaClient.ApiException e) {
+                            sc = new int[]{d.tempScale, d.humidityScale, d.batteryScale, 0}; // not available: do not retry this launch
+                        } catch (Exception e) {
+                            continue; // network hiccup: try again on the next refresh
                         }
+                        sensorScales.put(d.id, sc);
                     }
                     d.tempScale = sc[0];
                     d.humidityScale = sc[1];
                     d.batteryScale = sc[2];
+                    d.tempScaleKnown = sc[3] == 1;
                 }
                 final boolean saveNames = !fetched.isEmpty();
                 ui.post(() -> {

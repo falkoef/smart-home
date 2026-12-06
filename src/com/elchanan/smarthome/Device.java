@@ -48,8 +48,17 @@ public class Device {
         return rawTemp != null;
     }
 
+    /** True once the scale came from the device specification, so no guessing is needed. */
+    public boolean tempScaleKnown;
+
     public double temperature() {
-        return rawTemp / Math.pow(10, tempScale);
+        double t = rawTemp / Math.pow(10, tempScale);
+        // Without the spec, guess: a room sensor never reads outside about -50..90, so try two decimals.
+        if (!tempScaleKnown && (t < -50 || t > 90)) {
+            double t2 = rawTemp / 100.0;
+            if (t2 >= -50 && t2 <= 90) return t2;
+        }
+        return t;
     }
 
     public int humidity() {

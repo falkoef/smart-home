@@ -154,6 +154,11 @@ public class ModelTest {
         sd.tempScale = 2;
         check(Math.abs(sd.temperature() - 1.99) < 1e-9, "temperature scale 2 from spec");
         check(sd.humidity() == 61 && sd.battery() == 19 && sd.isBatteryLow(), "humidity 61, battery 19 is low");
+        sd.tempScale = 1;
+        sd.rawTemp = 1990;
+        check(Math.abs(sd.temperature() - 19.9) < 1e-9, "raw 1990, no spec: implausible at scale 1, falls back to scale 2");
+        sd.tempScaleKnown = true;
+        check(Math.abs(sd.temperature() - 199.0) < 1e-9, "known spec scale is never second-guessed");
         JSONObject so2 = new JSONObject().put("id", "s2").put("name", "x").put("category", "wsdcg").put("online", false)
                 .put("status", new JSONArray().put(new JSONObject().put("code", "temp_current").put("value", 215)));
         Device sd2 = (Device) parse.invoke(null, so2);
