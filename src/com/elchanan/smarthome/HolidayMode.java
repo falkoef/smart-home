@@ -251,6 +251,28 @@ public final class HolidayMode {
     }
 
     /**
+     * Ids of the devices an automation uses: the entity_id of its actions and of its device conditions. Timers and
+     * delays have no device, so they add nothing. Works on a list item as well as on a detail.
+     */
+    public static List<String> deviceIds(JSONObject auto) {
+        List<String> out = new ArrayList<>();
+        addIds(auto.optJSONArray("actions"), false, out);
+        addIds(auto.optJSONArray("conditions"), true, out);
+        return out;
+    }
+
+    private static void addIds(JSONArray arr, boolean conditions, List<String> out) {
+        if (arr == null) return;
+        for (int i = 0; i < arr.length(); i++) {
+            JSONObject o = arr.optJSONObject(i);
+            if (o == null) continue;
+            if (conditions && o.optInt("entity_type", -1) != 1) continue;   // only device-status conditions
+            String id = o.optString("entity_id", "");
+            if (!id.isEmpty() && !"timer".equals(id) && !out.contains(id)) out.add(id);
+        }
+    }
+
+    /**
      * A one-time copy of the automation's first timer on the given date and time ("yyyyMMdd", "HH:mm"), with the
      * same actions: to check live that creating, expiring and deleting copies works. Null if it has no timer.
      */

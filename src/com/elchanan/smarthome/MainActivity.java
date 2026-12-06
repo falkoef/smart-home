@@ -1493,27 +1493,35 @@ public class MainActivity extends Activity {
                 c.get(java.util.Calendar.DAY_OF_MONTH));
     }
 
-    /** The label in the quick-actions header: opens the holiday menu. */
-    private View holidayLabel() {
+    /** The full-width holiday button under the two quick actions: status in one line, opens the holiday menu. */
+    private View holidayPill() {
         String text = "מצב חג";
         if (!HolidayCopies.parseAutos(store.holidayAutos).isEmpty()) {
             String today = todayYmd();
             YomTov.Segment s = HolidayCopies.nextHoliday(today, 30);
             if (s != null) {
                 int n = YomTov.daysBetween(today, s.days.get(0));
-                text = n <= 0 ? "חג: " + s.name : "חג: " + s.name + " בעוד " + n + (n == 1 ? " יום" : " ימים");
+                text += " · " + s.name + (n <= 0 ? "" : " בעוד " + n + (n == 1 ? " יום" : " ימים"));
             } else {
-                text = "חג: אין קרוב";
+                text += " · אין חג קרוב";
             }
+        } else {
+            text += " · הגדרה";
         }
-        TextView lb = Views.text(this, text + " ›", 13, pal.sub, false);
-        shadow(lb);
-        lb.setPadding(dp(8), dp(6), dp(8), dp(6));
-        lb.setContentDescription("מצב חג: הגדרות ועותקים לאוטומציות של שבת");
-        lb.setOnClickListener(v -> {
+        LinearLayout pill = new LinearLayout(this);
+        pill.setGravity(Gravity.CENTER);
+        pill.setBackground(Glass.chip(pal, dp(22), density()));
+        pill.setContentDescription("מצב חג: הגדרות ועותקים לאוטומציות של שבת");
+        pill.addView(Views.icon(this, "clock", 18, pal.sub));
+        TextView label = Views.text(this, text, 15, pal.text, true);
+        shadow(label);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, -2);
+        lp.setMarginStart(dp(8));
+        pill.addView(label, lp);
+        pill.setOnClickListener(v -> {
             if (!editMode) holidayMenu();
         });
-        return lb;
+        return pill;
     }
 
     private String holidayName() {
@@ -1653,12 +1661,12 @@ public class MainActivity extends Activity {
                         e.name = o.optString("name");
                         e.enabled = o.optBoolean("enabled", true);
                         e.json = o;
-                        if (!e.id.isEmpty()) found.add(e);
+                        if (!e.id.isEmpty() && e.enabled) found.add(e);   // only active automations are offered
                     }
                 }
                 ui.post(() -> {
                     holidayStatus(null, false);
-                    if (found.isEmpty()) holidayStatus("לא נמצאו אוטומציות בחשבון.", false);
+                    if (found.isEmpty()) holidayStatus("לא נמצאו אוטומציות פעילות בחשבון.", false);
                     else then.accept(found);
                 });
             } catch (Exception e) {
@@ -1669,7 +1677,7 @@ public class MainActivity extends Activity {
     }
 
     private static String autoLabel(AutoEntry e) {
-        return e.name + "\n" + HolidayMode.summary(e.json) + (e.enabled ? "" : " · כבויה");
+        return e.name + "\n" + HolidayMode.summary(e.json);
     }
 
     /** Multi-select of the Shabbat automations; those whose name has "שבת" are pre-selected the first time. */
@@ -1774,7 +1782,7 @@ public class MainActivity extends Activity {
             CharSequence[] items = new CharSequence[found.size()];
             for (int i = 0; i < items.length; i++) items[i] = autoLabel(found.get(i));
             new AlertDialog.Builder(this, android.R.style.Theme_Material_Light_Dialog_Alert)
-                    .setTitle("עותק בדיקה: מאיזו אוטומציה?")
+                    .setTitle("עותק בדיקה: מאיזו אוטומציה? (הוא ירוץ באמת בעוד 5 דקות)")
                     .setItems(items, (d, which) -> holidayRunTest(found.get(which)))
                     .setNegativeButton("ביטול", null)
                     .show();
@@ -2355,8 +2363,9 @@ public class MainActivity extends Activity {
         // How much of the spare height to spend on the content: 0 = the compact sizes, 1 = full size.
         // Measured from the last layout (see below); about 150dp of spare grows everything fully, the rest stays as gaps.
         int spare = fill && wxBaseH > 0 ? wxBuiltSpare : 0;
-        float g = Math.max(0f, Math.min(1f, spare / (float) dp(150)));
         boolean sh = shortScreen();
+        // The compact sizes on a short screen are smaller, so full growth needs more spare height (about 185dp).
+        float g = Math.max(0f, Math.min(1f, spare / (float) dp(sh ? 185 : 150)));
 
         LinearLayout head = new LinearLayout(this);
         head.setGravity(Gravity.CENTER_VERTICAL);
@@ -2367,13 +2376,13 @@ public class MainActivity extends Activity {
 
         LinearLayout now = new LinearLayout(this);
         now.setGravity(Gravity.CENTER_VERTICAL);
-        int nowPad = lerp(sh ? 2 : 8, 12, g);
+        int nowPad = lerp(sh ? 0 : 8, 12, g);
         now.setPadding(0, dp(nowPad), 0, dp(nowPad));
-        ImageView big = Views.icon3d(this, Weather.icon3d(w.code), lerp(sh ? 44 : 76, 104, g));
+        ImageView big = Views.icon3d(this, Weather.icon3d(w.code), lerp(sh ? 40 : 76, 104, g));
         now.addView(big);
         LinearLayout tcol = column();
         tcol.setPadding(dp(12), 0, 0, 0);
-        TextView temp = Views.text(this, Math.round(w.temp) + "°", lerp(sh ? 34 : 46, 62, g), pal.text, false);
+        TextView temp = Views.text(this, Math.round(w.temp) + "°", lerp(sh ? 28 : 46, 62, g), pal.text, false);
         temp.setTypeface(android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL));
         temp.setIncludeFontPadding(false);
         temp.setTextAlignment(View.TEXT_ALIGNMENT_VIEW_START);
@@ -2381,7 +2390,7 @@ public class MainActivity extends Activity {
         tcol.addView(temp, new LinearLayout.LayoutParams(-1, -2));
         String label = Weather.label(w.code);
         if (!label.isEmpty()) {
-            TextView cond = Views.text(this, label, lerp(17, 20, g), pal.text, true);
+            TextView cond = Views.text(this, label, lerp(sh ? 15 : 17, 20, g), pal.text, true);
             cond.setTextAlignment(View.TEXT_ALIGNMENT_VIEW_START);
             shadow(cond);
             tcol.addView(cond, new LinearLayout.LayoutParams(-1, -2));
@@ -2392,10 +2401,10 @@ public class MainActivity extends Activity {
         c.addView(gap1, new LinearLayout.LayoutParams(1, 0, 1));
 
         LinearLayout facts = new LinearLayout(this);
-        facts.addView(fact("לחות", w.humidity >= 0 ? w.humidity + "%" : "—", pal.text, g), new LinearLayout.LayoutParams(0, -2, 1));
+        facts.addView(fact("לחות", w.humidity >= 0 ? w.humidity + "%" : "—", pal.text, g, true), new LinearLayout.LayoutParams(0, -2, 1));
         View sp = new View(this);
         facts.addView(sp, new LinearLayout.LayoutParams(dp(8), 1));
-        facts.addView(fact("איכות אוויר", Weather.aqiLabel(w.aqi), Weather.aqiColor(w.aqi), g), new LinearLayout.LayoutParams(0, -2, 1));
+        facts.addView(fact("איכות אוויר", Weather.aqiLabel(w.aqi), Weather.aqiColor(w.aqi), g, true), new LinearLayout.LayoutParams(0, -2, 1));
         c.addView(facts);
         View gap2 = new View(this);
         c.addView(gap2, new LinearLayout.LayoutParams(1, 0, 1));
@@ -2403,29 +2412,29 @@ public class MainActivity extends Activity {
         if (w.days.length > 0) {
             LinearLayout strip = new LinearLayout(this);
             strip.setBaselineAligned(false);
-            strip.setPadding(0, dp(sh ? 6 : 8), 0, 0);
+            strip.setPadding(0, dp(sh ? 4 : 8), 0, 0);
             for (int i = 0; i < w.days.length; i++) {
                 Weather.Day d = w.days[i];
                 LinearLayout col = column();
                 col.setGravity(Gravity.CENTER_HORIZONTAL);
-                int cpad = lerp(sh ? 3 : 6, 12, g);
+                int cpad = lerp(sh ? 2 : 6, 12, g);
                 col.setPadding(dp(4), dp(cpad), dp(4), dp(cpad));
                 FrameLayout chipFrame = new FrameLayout(this);
                 chipFrame.setBackground(Glass.chip(pal, dp(14), density()));
                 chipFrame.setClipToOutline(true);
                 if (Weather.isRain(d.code)) chipFrame.addView(new RainView(this, 7, 0.55f), new FrameLayout.LayoutParams(-1, -1));
                 chipFrame.addView(col, new FrameLayout.LayoutParams(-1, -2));
-                TextView dl = centered(Views.text(this, i == 0 ? "היום" : dayLetter(d.date), lerp(13, 15, g), pal.text, true));
+                TextView dl = centered(Views.text(this, i == 0 ? "היום" : dayLetter(d.date), lerp(sh ? 12 : 13, 15, g), pal.text, true));
                 shadow(dl);
                 col.addView(dl);
-                int icSize = lerp(sh ? 26 : 30, 46, g);
+                int icSize = lerp(sh ? 22 : 30, 46, g);
                 ImageView ic = Views.icon3d(this, Weather.icon3d(d.code), icSize);
                 LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(dp(icSize), dp(icSize));
-                ilp.topMargin = dp(lerp(3, 6, g));
-                ilp.bottomMargin = dp(lerp(3, 6, g));
+                ilp.topMargin = dp(lerp(sh ? 2 : 3, 6, g));
+                ilp.bottomMargin = dp(lerp(sh ? 2 : 3, 6, g));
                 col.addView(ic, ilp);
-                col.addView(centered(Views.text(this, Math.round(d.max) + "°", lerp(15, 18, g), pal.text, true)));
-                col.addView(centered(Views.text(this, Math.round(d.min) + "°", lerp(12, 14, g), pal.sub, false)));
+                col.addView(centered(Views.text(this, Math.round(d.max) + "°", lerp(sh ? 14 : 15, 18, g), pal.text, true)));
+                col.addView(centered(Views.text(this, Math.round(d.min) + "°", lerp(sh ? 11 : 12, 14, g), pal.sub, false)));
                 LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(0, -2, 1);
                 if (i > 0) clp.setMarginStart(dp(5));
                 strip.addView(chipFrame, clp);
@@ -2468,18 +2477,19 @@ public class MainActivity extends Activity {
     }
 
     private View fact(String label, String value, int valueColor) {
-        return fact(label, value, valueColor, 0f);
+        return fact(label, value, valueColor, 0f, false);
     }
 
     /** @param g 0..1: how much bigger to draw it (the weather card in a tall column). */
-    private View fact(String label, String value, int valueColor, float g) {
+    private View fact(String label, String value, int valueColor, float g, boolean compact) {
         LinearLayout f = column();
-        f.setPadding(dp(12), dp(lerp(6, 10, g)), dp(12), dp(lerp(6, 10, g)));
+        boolean sh = compact && shortScreen();   // only the weather card is compacted, not the sensor cards
+        f.setPadding(dp(12), dp(lerp(sh ? 4 : 6, 10, g)), dp(12), dp(lerp(sh ? 4 : 6, 10, g)));
         f.setBackground(Glass.chip(pal, dp(14), density()));
         TextView lb = Views.text(this, label, lerp(12, 14, g), pal.sub, false);
         lb.setTextAlignment(View.TEXT_ALIGNMENT_VIEW_START);
         f.addView(lb, new LinearLayout.LayoutParams(-1, -2));
-        TextView v = Views.text(this, value, lerp(17, 20, g), valueColor, true);
+        TextView v = Views.text(this, value, lerp(sh ? 15 : 17, 20, g), valueColor, true);
         v.setTextAlignment(View.TEXT_ALIGNMENT_VIEW_START);
         shadow(v);
         f.addView(v, new LinearLayout.LayoutParams(-1, -2));
@@ -2495,7 +2505,6 @@ public class MainActivity extends Activity {
         TextView t = Views.text(this, "פעולות מהירות", 15, pal.text, true);
         shadow(t);
         head.addView(t, new LinearLayout.LayoutParams(0, -2, 1));
-        head.addView(holidayLabel());
         TextView chip = Views.text(this, "", 12, pal.text, false);
         onChip = chip;
         updateOnChip();
@@ -2525,6 +2534,9 @@ public class MainActivity extends Activity {
         slp.setMarginStart(dp(10));
         row.addView(saverBtn, slp);
         c.addView(row, rowLp);
+        LinearLayout.LayoutParams hlp = new LinearLayout.LayoutParams(-1, dp(shortScreen() ? 34 : 42));
+        hlp.topMargin = dp(shortScreen() ? 6 : 8);
+        c.addView(holidayPill(), hlp);
         return c;
     }
 
