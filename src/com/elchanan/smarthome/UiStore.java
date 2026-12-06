@@ -53,6 +53,8 @@ final class UiStore {
     String acHub = "", acRemote = "";   // Tuya ids of the IR hub and the AC remote, found once and cached
     String weatherJson = "";
     long weatherAt;
+    /** Screen saver with the Google Photos slideshow (added in schema 1 as an optional key: default on). */
+    boolean saverOn = true;
 
     UiStore(Context c) {
         p = c.getSharedPreferences("smarthome_ui", Context.MODE_PRIVATE);
@@ -104,6 +106,7 @@ final class UiStore {
             acRemote = o.optString("acRemote", "");
             weatherJson = o.optString("weather", "");
             weatherAt = o.optLong("weatherAt", 0);
+            saverOn = o.optBoolean("saverOn", true);
         } catch (Exception e) {
             // Damaged: keep the raw text so nothing is lost, start from defaults.
             p.edit().putString("ui_backup", raw).apply();
@@ -145,6 +148,7 @@ final class UiStore {
             o.put("acRemote", acRemote);
             o.put("weather", weatherJson);
             o.put("weatherAt", weatherAt);
+            o.put("saverOn", saverOn);
             p.edit().putString("ui", o.toString()).apply();
         } catch (Exception ignored) {
         }

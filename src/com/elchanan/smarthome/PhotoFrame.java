@@ -1,0 +1,446 @@
+package com.elchanan.smarthome;
+
+import android.content.Context;
+import android.content.Intent;
+import android.content.SharedPreferences;
+import android.net.Uri;
+import android.util.Base64;
+
+import java.io.BufferedReader;
+import java.io.ByteArrayOutputStream;
+import java.io.File;
+import java.io.FileOutputStream;
+import java.io.InputStream;
+import java.io.InputStreamReader;
+import java.io.OutputStream;
+import java.net.HttpURLConnection;
+import java.net.InetAddress;
+import java.net.ServerSocket;
+import java.net.Socket;
+import java.net.URL;
+import java.net.URLDecoder;
+import java.net.URLEncoder;
+import java.security.MessageDigest;
+import java.security.SecureRandom;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
+
+import org.json.JSONArray;
+import org.json.JSONObject;
+
+/**
+ * Photos for the screen saver, from Google Photos, the same way as the google-photos-frame TV app:
+ * the Picker API (the only sanctioned way to read a user's photos since April 2025).
+ *
+ * - Sign-in: OAuth "Desktop app" client with a loopback redirect. The app listens on 127.0.0.1 and opens the
+ *   device browser at Google's consent page; the refresh token is kept encrypted (SecretStore).
+ *   The client ID/secret are typed in by the user: the repo is public, so nothing is baked in.
+ * - Picking: a Picker session whose pickerUri opens on this tablet; we poll until the user taps "Done".
+ * - The picked photos are downloaded once, at screen size, into the app's files ("frame/"). The slideshow then
+ *   works offline and does not care that Picker URLs expire after an hour. Picking again replaces the set.
+ *
+ * One job at a time, on its own thread, independent of the activity (the user is in the browser meanwhile).
+ */
+final class PhotoFrame {
+    private PhotoFrame() {}
+
+    static final String SCOPE = "https://www.googleapis.com/auth/photospicker.mediaitems.readonly";
+    private static final String AUTH_URL = "https://accounts.google.com/o/oauth2/v2/auth";
+    private static final String TOKEN_URL = "https://oauth2.googleapis.com/token";
+    private static final String PICKER = "https://photospicker.googleapis.com/v1";
+    static final String PREF_CLIENT_ID = "g_client_id";
+    static final String PREF_SECRET = "g_client_secret_enc";
+    static final String PREF_REFRESH = "g_refresh_enc";
+    static final String PREF_ACCOUNT_AT = "g_signed_in_at";
+    /** More photos than this are not downloaded (about 300 KB each at tablet size). */
+    static final int MAX_PHOTOS = 300;
+    private static final String DIR = "frame";
+
+    /** Progress of the running job, for the settings screen. Called on the job's thread. */
+    interface Listener {
+        void onStatus(String msg, boolean error, boolean done);
+    }
+
+    private static volatile Listener listener;
+    private static volatile boolean busy;
+    private static volatile String lastMsg = "";
+    private static volatile boolean lastError;
+
+    static void setListener(Listener l) {
+        listener = l;
+    }
+
+    static boolean busy() {
+        return busy;
+    }
+
+    static String lastMessage() {
+        return lastMsg;
+    }
+
+    static boolean lastWasError() {
+        return lastError;
+    }
+
+    private static void report(String msg, boolean error, boolean done) {
+        lastMsg = msg;
+        lastError = error;
+        Listener l = listener;
+        if (l != null) l.onStatus(msg, error, done);
+    }
+
+    // ---------------- local photos ----------------
+
+    static File dir(Context c) {
+        return new File(c.getFilesDir(), DIR);
+    }
+
+    /** The downloaded photos, in the order they were picked. */
+    static List<File> photos(Context c) {
+        File[] fs = dir(c).listFiles((d, n) -> n.endsWith(".jpg"));
+        List<File> out = new ArrayList<>();
+        if (fs == null) return out;
+        Arrays.sort(fs, (a, b) -> a.getName().compareTo(b.getName()));
+        out.addAll(Arrays.asList(fs));
+        return out;
+    }
+
+    static int count(Context c) {
+        String[] fs = dir(c).list((d, n) -> n.endsWith(".jpg"));
+        return fs == null ? 0 : fs.length;
+    }
+
+    static void deletePhotos(Context c) {
+        deleteDir(dir(c));
+    }
+
+    private static void deleteDir(File d) {
+        File[] fs = d.listFiles();
+        if (fs != null) for (File f : fs) f.delete();
+        d.delete();
+    }
+
+    // ---------------- account ----------------
+
+    static boolean signedIn(SharedPreferences prefs) {
+        return !SecretStore.loadValue(prefs, PREF_REFRESH).isEmpty();
+    }
+
+    static boolean hasClient(SharedPreferences prefs) {
+        return !prefs.getString(PREF_CLIENT_ID, "").isEmpty() && !SecretStore.loadValue(prefs, PREF_SECRET).isEmpty();
+    }
+
+    /** Forgets the account here and revokes the token at Google (best effort). Runs on the caller's thread. */
+    static void signOut(SharedPreferences prefs) {
+        String rt = SecretStore.loadValue(prefs, PREF_REFRESH);
+        try {
+            SecretStore.saveValue(prefs, PREF_REFRESH, "");
+        } catch (Exception ignored) {
+        }
+        prefs.edit().remove(PREF_ACCOUNT_AT).apply();
+        if (rt.isEmpty()) return;
+        try {
+            post("https://oauth2.googleapis.com/revoke", "token=" + enc(rt));
+        } catch (Exception ignored) {
+            // an already-invalid token is still signed out
+        }
+    }
+
+    /**
+     * Sign-in, then (if it worked) picking. Opens the browser for consent; the browser comes back to
+     * http://127.0.0.1:port with ?code=..., which we exchange for a refresh token.
+     */
+    static void signIn(Context app, SharedPreferences prefs, Runnable bringToFront) {
+        if (busy) return;
+        busy = true;
+        new Thread(() -> {
+            try {
+                String id = prefs.getString(PREF_CLIENT_ID, ""), secret = SecretStore.loadValue(prefs, PREF_SECRET);
+                if (id.isEmpty() || secret.isEmpty()) throw new Msg("צריך קודם לשמור Client ID ו-Client Secret.");
+                byte[] rnd = new byte[32];
+                SecureRandom sr = new SecureRandom();
+                sr.nextBytes(rnd);
+                String verifier = b64(rnd);
+                String challenge = b64(MessageDigest.getInstance("SHA-256").digest(verifier.getBytes("US-ASCII")));
+                sr.nextBytes(rnd);
+                String state = b64(rnd);
+                String code;
+                try (ServerSocket server = new ServerSocket(0, 4, InetAddress.getByName("127.0.0.1"))) {
+                    server.setSoTimeout(10 * 60_000);
+                    String redirect = "http://127.0.0.1:" + server.getLocalPort();
+                    String url = AUTH_URL + "?client_id=" + enc(id) + "&redirect_uri=" + enc(redirect)
+                            + "&response_type=code&scope=" + enc(SCOPE) + "&access_type=offline"
+                            + "&prompt=" + enc("consent select_account") + "&state=" + enc(state)
+                            + "&code_challenge=" + enc(challenge) + "&code_challenge_method=S256";
+                    report("נפתח דפדפן. בוחרים חשבון Google ומאשרים גישה…", false, false);
+                    app.startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+                    code = awaitCode(server, state);
+                    JSONObject tok = new JSONObject(post(TOKEN_URL, "code=" + enc(code) + "&client_id=" + enc(id)
+                            + "&client_secret=" + enc(secret) + "&redirect_uri=" + enc(redirect)
+                            + "&grant_type=authorization_code&code_verifier=" + enc(verifier)));
+                    String rt = tok.optString("refresh_token", "");
+                    if (rt.isEmpty()) throw new Msg("Google לא החזיר refresh token. נסו שוב.");
+                    SecretStore.saveValue(prefs, PREF_REFRESH, rt);
+                    prefs.edit().putLong(PREF_ACCOUNT_AT, System.currentTimeMillis()).apply();
+                }
+                bringToFront.run();
+                report("מחובר ל-Google. עכשיו בוחרים תמונות.", false, true);
+            } catch (Exception e) {
+                bringToFront.run();
+                report(describe(e), true, true);
+            } finally {
+                busy = false;
+            }
+        }, "google-signin").start();
+    }
+
+    /** Serves the loopback redirect: answers every request, returns the first ?code= (or throws on ?error=). */
+    private static String awaitCode(ServerSocket server, String state) throws Exception {
+        while (true) {
+            try (Socket s = server.accept()) {
+                s.setSoTimeout(15_000);
+                BufferedReader in = new BufferedReader(new InputStreamReader(s.getInputStream(), "UTF-8"));
+                String line = in.readLine();
+                String path = line == null ? "" : line.split(" ").length > 1 ? line.split(" ")[1] : "";
+                String code = param(path, "code"), err = param(path, "error"), st = param(path, "state");
+                boolean ours = (code != null || err != null) && state.equals(st);
+                String body = ours && code != null
+                        ? "<h2>התחברת בהצלחה</h2><p>אפשר לסגור את הדפדפן ולחזור לאפליקציית הבית החכם.</p>"
+                        : ours ? "<h2>הגישה לא אושרה</h2><p>אפשר לחזור לאפליקציה ולנסות שוב.</p>" : "";
+                byte[] b = ("<!DOCTYPE html><html dir=rtl lang=he><meta charset=utf-8>"
+                        + "<meta name=viewport content='width=device-width'>"
+                        + "<body style='font-family:sans-serif;padding:24px'>" + body + "</body></html>").getBytes("UTF-8");
+                OutputStream out = s.getOutputStream();
+                out.write(("HTTP/1.1 " + (body.isEmpty() ? "404 Not Found" : "200 OK")
+                        + "\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: " + b.length
+                        + "\r\nConnection: close\r\n\r\n").getBytes("US-ASCII"));
+                out.write(b);
+                out.flush();
+                if (!ours) continue;
+                if (code != null) return code;
+                throw new Msg("Google: " + err + (err.equals("access_denied")
+                        ? ". אם החשבון לא ברשימת Test users בפרויקט, צריך להוסיף אותו." : ""));
+            }
+        }
+    }
+
+    private static String param(String path, String name) throws Exception {
+        int q = path.indexOf('?');
+        if (q < 0) return null;
+        for (String kv : path.substring(q + 1).split("&")) {
+            int e = kv.indexOf('=');
+            if (e > 0 && kv.substring(0, e).equals(name)) return URLDecoder.decode(kv.substring(e + 1), "UTF-8");
+        }
+        return null;
+    }
+
+    // ---------------- picking + download ----------------
+
+    /**
+     * Creates a Picker session, opens it in the browser, waits until the user taps "Done", downloads the
+     * photos (at most {@link #MAX_PHOTOS}) and replaces the current set. Sizes are in pixels.
+     */
+    static void pick(Context app, SharedPreferences prefs, int width, int height, Runnable bringToFront) {
+        if (busy) return;
+        busy = true;
+        new Thread(() -> {
+            String session = null;
+            String token = null;
+            try {
+                token = accessToken(prefs);
+                JSONObject s = new JSONObject(api("POST", "/sessions", token, "{}"));
+                session = s.getString("id");
+                String uri = s.getString("pickerUri");
+                report("נפתח Google Photos. בוחרים תמונות ולוחצים \"סיום\" (Done).", false, false);
+                app.startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(uri + "/autoclose"))
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+
+                long deadline = 0;
+                while (true) {
+                    JSONObject st = new JSONObject(api("GET", "/sessions/" + enc(session), token, null));
+                    if (st.optBoolean("mediaItemsSet")) break;
+                    JSONObject pc = st.optJSONObject("pollingConfig");
+                    double interval = Math.max(seconds(pc == null ? null : pc.optString("pollInterval"), 5), 2);
+                    if (deadline == 0) {
+                        deadline = System.currentTimeMillis()
+                                + (long) (seconds(pc == null ? null : pc.optString("timeoutIn"), 600) * 1000);
+                    }
+                    if (System.currentTimeMillis() > deadline) throw new Msg("עבר הזמן לבחירת התמונות. נסו שוב.");
+                    Thread.sleep((long) (interval * 1000));
+                }
+                bringToFront.run();
+
+                List<String> urls = new ArrayList<>();
+                String pageToken = null;
+                do {
+                    String q = "/mediaItems?pageSize=100&sessionId=" + enc(session)
+                            + (pageToken == null ? "" : "&pageToken=" + enc(pageToken));
+                    JSONObject page = new JSONObject(api("GET", q, token, null));
+                    JSONArray items = page.optJSONArray("mediaItems");
+                    if (items != null) for (int i = 0; i < items.length(); i++) {
+                        JSONObject it = items.getJSONObject(i);
+                        JSONObject mf = it.optJSONObject("mediaFile");
+                        if (!"PHOTO".equals(it.optString("type")) || mf == null || mf.optString("baseUrl").isEmpty()) continue;
+                        urls.add(mf.getString("baseUrl"));
+                    }
+                    pageToken = page.optString("nextPageToken", "");
+                    if (pageToken.isEmpty()) pageToken = null;
+                } while (pageToken != null && urls.size() < MAX_PHOTOS);
+                if (urls.isEmpty()) throw new Msg("לא נבחרו תמונות (סרטונים לא נכללים).");
+                if (urls.size() > MAX_PHOTOS) urls = urls.subList(0, MAX_PHOTOS);
+
+                File tmp = new File(app.getFilesDir(), DIR + ".new");
+                deleteDir(tmp);
+                if (!tmp.mkdirs()) throw new Msg("אין מקום לשמור את התמונות.");
+                int ok = 0;
+                for (int i = 0; i < urls.size(); i++) {
+                    report("מוריד תמונות… " + (i + 1) + " מתוך " + urls.size(), false, false);
+                    try {
+                        byte[] img = get(urls.get(i) + "=w" + width + "-h" + height, token);
+                        try (FileOutputStream o = new FileOutputStream(new File(tmp, String.format(java.util.Locale.US, "%04d.jpg", i)))) {
+                            o.write(img);
+                        }
+                        ok++;
+                    } catch (Exception e) {
+                        if (e instanceof Http && ((Http) e).code == 401) token = accessToken(prefs);
+                        // one photo failed: skip it
+                    }
+                }
+                if (ok == 0) {
+                    deleteDir(tmp);
+                    throw new Msg("לא הצלחתי להוריד אף תמונה.");
+                }
+                deleteDir(dir(app));
+                if (!tmp.renameTo(dir(app))) throw new Msg("לא הצלחתי לשמור את התמונות.");
+                report("נשמרו " + ok + " תמונות לשומר המסך.", false, true);
+            } catch (Exception e) {
+                bringToFront.run();
+                report(describe(e), true, true);
+            } finally {
+                if (session != null && token != null) {
+                    try {
+                        api("DELETE", "/sessions/" + enc(session), token, null);
+                    } catch (Exception ignored) {
+                    }
+                }
+                busy = false;
+            }
+        }, "google-pick").start();
+    }
+
+    private static double seconds(String v, double fallback) {
+        if (v == null || v.isEmpty()) return fallback;
+        try {
+            return Double.parseDouble(v.replace("s", ""));
+        } catch (NumberFormatException e) {
+            return fallback;
+        }
+    }
+
+    private static String accessToken(SharedPreferences prefs) throws Exception {
+        String id = prefs.getString(PREF_CLIENT_ID, ""), secret = SecretStore.loadValue(prefs, PREF_SECRET);
+        String rt = SecretStore.loadValue(prefs, PREF_REFRESH);
+        if (rt.isEmpty()) throw new Msg("צריך קודם להתחבר לחשבון Google.");
+        try {
+            JSONObject t = new JSONObject(post(TOKEN_URL, "client_id=" + enc(id) + "&client_secret=" + enc(secret)
+                    + "&refresh_token=" + enc(rt) + "&grant_type=refresh_token"));
+            return t.getString("access_token");
+        } catch (Http e) {
+            if (e.body.contains("invalid_grant")) {
+                SecretStore.saveValue(prefs, PREF_REFRESH, "");
+                throw new Msg("החיבור ל-Google פג (באפליקציה במצב Testing זה קורה אחרי 7 ימים). צריך להתחבר שוב.");
+            }
+            throw e;
+        }
+    }
+
+    // ---------------- HTTP ----------------
+
+    static final class Msg extends Exception {
+        Msg(String m) {
+            super(m);
+        }
+    }
+
+    static final class Http extends Exception {
+        final int code;
+        final String body;
+
+        Http(int code, String body) {
+            super("HTTP " + code + ": " + body);
+            this.code = code;
+            this.body = body;
+        }
+    }
+
+    private static String api(String method, String path, String token, String json) throws Exception {
+        HttpURLConnection c = (HttpURLConnection) new URL(PICKER + path).openConnection();
+        c.setRequestMethod(method);
+        c.setRequestProperty("Authorization", "Bearer " + token);
+        if (json != null) {
+            c.setDoOutput(true);
+            c.setRequestProperty("Content-Type", "application/json");
+            c.getOutputStream().write(json.getBytes("UTF-8"));
+        }
+        return new String(read(c), "UTF-8");
+    }
+
+    private static String post(String url, String form) throws Exception {
+        HttpURLConnection c = (HttpURLConnection) new URL(url).openConnection();
+        c.setRequestMethod("POST");
+        c.setDoOutput(true);
+        c.setRequestProperty("Content-Type", "application/x-www-form-urlencoded");
+        c.getOutputStream().write(form.getBytes("UTF-8"));
+        return new String(read(c), "UTF-8");
+    }
+
+    private static byte[] get(String url, String token) throws Exception {
+        HttpURLConnection c = (HttpURLConnection) new URL(url).openConnection();
+        c.setRequestProperty("Authorization", "Bearer " + token);
+        return read(c);
+    }
+
+    private static byte[] read(HttpURLConnection c) throws Exception {
+        c.setConnectTimeout(20_000);
+        c.setReadTimeout(60_000);
+        try {
+            int code = c.getResponseCode();
+            InputStream in = code >= 400 ? c.getErrorStream() : c.getInputStream();
+            ByteArrayOutputStream bo = new ByteArrayOutputStream();
+            if (in != null) {
+                byte[] buf = new byte[16384];
+                int n;
+                while ((n = in.read(buf)) > 0) bo.write(buf, 0, n);
+                in.close();
+            }
+            if (code >= 400) throw new Http(code, new String(bo.toByteArray(), "UTF-8"));
+            return bo.toByteArray();
+        } finally {
+            c.disconnect();
+        }
+    }
+
+    private static String enc(String s) throws Exception {
+        return URLEncoder.encode(s, "UTF-8");
+    }
+
+    private static String b64(byte[] b) {
+        return Base64.encodeToString(b, Base64.URL_SAFE | Base64.NO_PADDING | Base64.NO_WRAP);
+    }
+
+    static String describe(Exception e) {
+        if (e instanceof Msg) return e.getMessage();
+        if (e instanceof Http) {
+            Http h = (Http) e;
+            if (h.body.contains("invalid_client")) return "Google לא מכיר את ה-Client ID או שה-Client Secret שגוי.";
+            if (h.code == 403 && h.body.contains("SERVICE_DISABLED"))
+                return "צריך להפעיל את Photos Picker API בפרויקט ב-Google Cloud.";
+            String b = h.body.length() > 200 ? h.body.substring(0, 200) : h.body;
+            return "שגיאה מ-Google (" + h.code + "): " + b;
+        }
+        if (e instanceof java.net.SocketTimeoutException && e.getMessage() != null && e.getMessage().contains("Accept"))
+            return "ההתחברות לא הושלמה בזמן. נסו שוב.";
+        return MainActivity.describe(e);
+    }
+}

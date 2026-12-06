@@ -110,6 +110,12 @@ public class MainActivity extends Activity {
     private boolean tilesBig;               // few tiles: big icon and text
     private final List<ObjectAnimator> wiggles = new ArrayList<>();
 
+    /** Screen saver (Google Photos slideshow) after this long without a touch on the dashboard. */
+    static final long IDLE_MS = 2 * 60_000;
+    private ScreenSaver saver;
+    private boolean wakingTouch;            // the touch that closes the saver is swallowed until it lifts
+    private final Runnable idle = this::maybeShowSaver;
+
     // ---------------- lifecycle ----------------
 
     @Override
@@ -132,6 +138,7 @@ public class MainActivity extends Activity {
         resumed = true;
         applyImmersive();
         if (battery != null) battery.start();
+        bumpIdle();
         gangSynced.clear(); // coming back to the app counts as opening it: re-read Smart Life switch names
         if (onMain) {
             refresh();
@@ -146,6 +153,8 @@ public class MainActivity extends Activity {
         resumed = false;
         if (battery != null) battery.stop();
         ui.removeCallbacks(tick);
+        ui.removeCallbacks(idle);
+        hideSaver(false);
         super.onPause();
     }
 
@@ -164,6 +173,64 @@ public class MainActivity extends Activity {
             autoUpdate();
         }
     };
+
+    // ---------------- screen saver ----------------
+
+    @Override
+    public boolean dispatchTouchEvent(android.view.MotionEvent e) {
+        int a = e.getActionMasked();
+        if (saver != null && a == android.view.MotionEvent.ACTION_DOWN) {
+            // A touch only wakes the dashboard: it must not also switch the tile under the finger.
+            wakingTouch = true;
+            hideSaver(true);
+        }
+        if (wakingTouch) {
+            if (a == android.view.MotionEvent.ACTION_UP || a == android.view.MotionEvent.ACTION_CANCEL) wakingTouch = false;
+            bumpIdle();
+            return true;
+        }
+        if (a == android.view.MotionEvent.ACTION_DOWN || a == android.view.MotionEvent.ACTION_UP) bumpIdle();
+        return super.dispatchTouchEvent(e);
+    }
+
+    private void bumpIdle() {
+        ui.removeCallbacks(idle);
+        if (resumed) ui.postDelayed(idle, IDLE_MS);
+    }
+
+    /** Only on the dashboard (not in edit mode or settings), when it is on and there are photos. */
+    private void maybeShowSaver() {
+        if (!resumed || saver != null) return;
+        if (!onMain || editMode || !store.saverOn || PhotoFrame.count(this) == 0) {
+            bumpIdle();
+            return;
+        }
+        showSaver();
+    }
+
+    private void showSaver() {
+        if (saver != null) return;
+        List<java.io.File> photos = PhotoFrame.photos(this);
+        if (photos.isEmpty()) return;
+        saver = new ScreenSaver(this, photos);
+        saver.setAlpha(0f);
+        ((ViewGroup) getWindow().getDecorView()).addView(saver, new FrameLayout.LayoutParams(-1, -1));
+        saver.animate().alpha(1f).setDuration(800).start();
+        saver.start();
+    }
+
+    private void hideSaver(boolean fade) {
+        if (saver == null) return;
+        final ScreenSaver s = saver;
+        saver = null;
+        s.stop();
+        Runnable remove = () -> {
+            if (s.getParent() instanceof ViewGroup) ((ViewGroup) s.getParent()).removeView(s);
+        };
+        if (fade) s.animate().alpha(0f).setDuration(300).withEndAction(remove).start();
+        else remove.run();
+        bumpIdle();
+    }
 
     @Override
     public void onBackPressed() {
@@ -278,6 +345,7 @@ public class MainActivity extends Activity {
     }
 
     private void showMain(boolean fadeIn, Palette bgFrom) {
+        hideSaver(false);
         inManage = false;
         onMain = true;
         editMode = false;
@@ -1718,6 +1786,7 @@ public class MainActivity extends Activity {
     // ---------------- settings ----------------
 
     private void showSettings(Palette bgFrom) {
+        hideSaver(false);
         inManage = false;
         onMain = false;
         editMode = false;
@@ -1906,6 +1975,13 @@ public class MainActivity extends Activity {
             });
         });
 
+        // --- screen saver ---
+        LinearLayout ss = section("שומר מסך (Google Photos)");
+        LinearLayout ssBody = column();
+        ss.addView(ssBody);
+        fillSaverSection(ssBody);
+        c.addView(ss, cardLp());
+
         // --- customisation ---
         LinearLayout cust = section("אייקונים ושמות");
         cust.addView(Views.text(this, "לחיצה ארוכה על אריח או ווידג'ט במסך הראשי פותחת מצב עריכה: "
@@ -1979,8 +2055,153 @@ public class MainActivity extends Activity {
         applyImmersive();
     }
 
+    /**
+     * Settings > screen saver: on/off, the Google OAuth client, sign-in, picking photos. Rebuilt in place
+     * whenever a Google job ends, so the page keeps its scroll position.
+     */
+    private void fillSaverSection(LinearLayout box) {
+        box.removeAllViews();
+        box.addView(Views.text(this, "אחרי " + (IDLE_MS / 60_000) + " דקות בלי נגיעה במסך מוצגות התמונות שבחרתם ב-Google Photos, "
+                + "עם השעה ואחוז הסוללה. נגיעה במסך חוזרת לדשבורד.", 13, pal.sub, false));
+        LinearLayout seg = new LinearLayout(this);
+        seg.addView(segment("מופעל", store.saverOn, () -> {
+            store.saverOn = true;
+            store.save();
+            fillSaverSection(box);
+        }), new LinearLayout.LayoutParams(0, dp(48), 1));
+        seg.addView(segment("כבוי", !store.saverOn, () -> {
+            store.saverOn = false;
+            store.save();
+            fillSaverSection(box);
+        }), new LinearLayout.LayoutParams(0, dp(48), 1));
+        LinearLayout.LayoutParams segLp = new LinearLayout.LayoutParams(-1, -2);
+        segLp.topMargin = dp(10);
+        box.addView(seg, segLp);
+
+        int n = PhotoFrame.count(this);
+        TextView count = Views.text(this, n == 0 ? "עדיין אין תמונות. בלי תמונות שומר המסך לא מופיע."
+                : "שמורות במכשיר " + n + " תמונות.", 14, pal.text, false);
+        count.setPadding(0, dp(12), 0, 0);
+        box.addView(count);
+
+        TextView result = Views.text(this, PhotoFrame.lastMessage(), 13,
+                PhotoFrame.lastWasError() ? pal.error : pal.sub, false);
+        result.setPadding(0, dp(10), 0, 0);
+        PhotoFrame.setListener((msg, error, done) -> ui.post(() -> {
+            if (done && !onMain && !inManage && box.isAttachedToWindow()) {
+                fillSaverSection(box);
+                return;
+            }
+            result.setTextColor(error ? pal.error : pal.sub);
+            result.setText(msg);
+        }));
+        Runnable front = () -> {
+            if (!canRelaunch()) return;
+            try {
+                startActivity(new Intent(getApplicationContext(), MainActivity.class)
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_REORDER_TO_FRONT));
+            } catch (RuntimeException ignored) {
+                // the user comes back by hand
+            }
+        };
+
+        if (PhotoFrame.signedIn(prefs)) {
+            TextView acc = Views.text(this, "מחובר לחשבון Google.", 14, pal.text, false);
+            acc.setPadding(0, dp(6), 0, 0);
+            box.addView(acc);
+            Button pick = primary(n == 0 ? "בחירת תמונות" : "בחירת תמונות מחדש");
+            LinearLayout.LayoutParams plp = new LinearLayout.LayoutParams(-1, dp(50));
+            plp.topMargin = dp(12);
+            box.addView(pick, plp);
+            pick.setOnClickListener(v -> {
+                if (PhotoFrame.busy()) return;
+                android.util.DisplayMetrics dm = getResources().getDisplayMetrics();
+                int side = Math.min(2048, Math.max(dm.widthPixels, dm.heightPixels));
+                result.setTextColor(pal.sub);
+                result.setText("פותח את Google Photos…");
+                PhotoFrame.pick(getApplicationContext(), prefs, side, side, front);
+            });
+            TextView phelp = Views.text(this, "בוחרים תמונות (אפשר לחפש אלבום, אדם או שנה בתיבת החיפוש) ולוחצים \"סיום\". "
+                    + "התמונות יורדות למכשיר ומחליפות את הקודמות. עד " + PhotoFrame.MAX_PHOTOS + " תמונות.", 13, pal.sub, false);
+            phelp.setPadding(0, dp(8), 0, 0);
+            box.addView(phelp);
+            LinearLayout row = new LinearLayout(this);
+            Button preview = primary("הצגה עכשיו");
+            preview.setBackground(Views.shape(pal.track, 0, 0, dp(14)));
+            preview.setTextColor(pal.text);
+            preview.setEnabled(n > 0);
+            preview.setAlpha(n > 0 ? 1f : 0.5f);
+            preview.setOnClickListener(v -> {
+                if (client == null) return;
+                showMain(false);
+                refresh();
+                showSaver();
+            });
+            Button out = primary("התנתקות");
+            out.setBackground(Views.shape(pal.track, 0, 0, dp(14)));
+            out.setTextColor(pal.text);
+            out.setOnClickListener(v -> new AlertDialog.Builder(this, android.R.style.Theme_Material_Light_Dialog_Alert)
+                    .setMessage("להתנתק מחשבון Google? התמונות שכבר ירדו נשארות בשומר המסך.")
+                    .setPositiveButton("התנתקות", (d, w) -> bg.execute(() -> {
+                        PhotoFrame.signOut(prefs);
+                        ui.post(() -> { if (box.isAttachedToWindow()) fillSaverSection(box); });
+                    }))
+                    .setNegativeButton("ביטול", null)
+                    .show());
+            LinearLayout.LayoutParams half = new LinearLayout.LayoutParams(0, dp(48), 1);
+            row.addView(preview, half);
+            LinearLayout.LayoutParams half2 = new LinearLayout.LayoutParams(0, dp(48), 1);
+            half2.setMarginStart(dp(10));
+            row.addView(out, half2);
+            LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(-1, -2);
+            rlp.topMargin = dp(12);
+            box.addView(row, rlp);
+            box.addView(result);
+            return;
+        }
+
+        TextView help = Views.text(this, "צריך OAuth client מסוג Desktop app בפרויקט ב-Google Cloud שבו מופעל Photos Picker API "
+                + "(אפשר את אותו אחד של מסגרת התמונות בטלוויזיה). ההוראות ב-README.", 13, pal.sub, false);
+        help.setPadding(0, dp(12), 0, dp(10));
+        box.addView(help);
+        box.addView(Views.text(this, "Client ID", 13, pal.text, true));
+        EditText id = input(prefs.getString(PhotoFrame.PREF_CLIENT_ID, ""), false);
+        box.addView(id);
+        box.addView(Views.text(this, "Client Secret", 13, pal.text, true));
+        final boolean haveSecret = !SecretStore.loadValue(prefs, PhotoFrame.PREF_SECRET).isEmpty();
+        EditText secret = input("", true);
+        secret.setHint(haveSecret ? "שמור ומוצפן. השאירו ריק כדי לא לשנות" : "");
+        box.addView(withRevealToggle(secret));
+        Button login = primary("התחברות לחשבון Google");
+        LinearLayout.LayoutParams llp = new LinearLayout.LayoutParams(-1, dp(50));
+        llp.topMargin = dp(12);
+        box.addView(login, llp);
+        box.addView(result);
+        login.setOnClickListener(v -> {
+            if (PhotoFrame.busy()) return;
+            String idV = id.getText().toString().trim(), secretV = secret.getText().toString().trim();
+            if (idV.isEmpty() || (secretV.isEmpty() && !haveSecret)) {
+                result.setTextColor(pal.error);
+                result.setText("צריך למלא Client ID ו-Client Secret.");
+                return;
+            }
+            try {
+                if (!secretV.isEmpty()) SecretStore.saveValue(prefs, PhotoFrame.PREF_SECRET, secretV);
+            } catch (Exception e) {
+                result.setTextColor(pal.error);
+                result.setText("לא הצלחתי להצפין את הסוד במכשיר הזה, ולכן לא שמרתי אותו: " + e);
+                return;
+            }
+            prefs.edit().putString(PhotoFrame.PREF_CLIENT_ID, idV).apply();
+            result.setTextColor(pal.sub);
+            result.setText("פותח דפדפן…");
+            PhotoFrame.signIn(getApplicationContext(), prefs, front);
+        });
+    }
+
     /** Settings > device management: every tile and widget with a show/hide switch. */
     private void showDevices() {
+        hideSaver(false);
         inManage = true;
         onMain = false;
         editMode = false;

@@ -56,6 +56,27 @@ final class SecretStore {
         prefs.edit().putString(PREF_ENC, enc).remove(PREF_PLAIN).commit();
     }
 
+    /** Another secret (e.g. the Google client secret), under its own pref key, encrypted with the same Keystore key. */
+    static String loadValue(SharedPreferences prefs, String pref) {
+        String enc = prefs.getString(pref, null);
+        if (enc == null) return "";
+        try {
+            return decrypt(enc);
+        } catch (Exception e) {
+            prefs.edit().remove(pref).commit();
+            return "";
+        }
+    }
+
+    /** Stores another secret encrypted; an empty value removes it. Never falls back to plaintext. */
+    static void saveValue(SharedPreferences prefs, String pref, String value) throws Exception {
+        if (value == null || value.isEmpty()) {
+            prefs.edit().remove(pref).commit();
+            return;
+        }
+        prefs.edit().putString(pref, encrypt(value)).commit();
+    }
+
     static boolean has(SharedPreferences prefs) {
         return prefs.contains(PREF_ENC) || prefs.contains(PREF_PLAIN);
     }

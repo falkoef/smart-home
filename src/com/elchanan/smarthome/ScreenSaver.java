@@ -1,0 +1,200 @@
+package com.elchanan.smarthome;
+
+import android.content.Context;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
+import android.graphics.Color;
+import android.graphics.Typeface;
+import android.os.Handler;
+import android.os.Looper;
+import android.util.TypedValue;
+import android.view.Gravity;
+import android.view.View;
+import android.widget.FrameLayout;
+import android.widget.ImageView;
+import android.widget.TextView;
+
+import java.io.File;
+import java.text.SimpleDateFormat;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.Date;
+import java.util.List;
+import java.util.Locale;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+
+/**
+ * Full-screen slideshow of the downloaded Google Photos (see {@link PhotoFrame}), shown after the dashboard
+ * has not been touched for a while. Two stacked images crossfade with a slow zoom (Ken Burns), as in the
+ * google-photos-frame TV app. The battery chip stays in its corner (top right) and the time is in the
+ * bottom-left corner.
+ */
+final class ScreenSaver extends FrameLayout {
+    static final long SLIDE_MS = 12_000, FADE_MS = 1_500;
+
+    private final Handler ui = new Handler(Looper.getMainLooper());
+    private final ExecutorService decoder = Executors.newSingleThreadExecutor();
+    private final ImageView[] layers = new ImageView[2];
+    private final Bitmap[] shown = new Bitmap[2];
+    private final FrameLayout photoBox;   // the two photo layers, below the clock and battery
+    private final TextView clock;
+    private final BatteryChip battery;
+    private final List<File> photos;
+    private int active = -1, index = -1;
+    private boolean running;
+    private int generation;
+
+    ScreenSaver(Context c, List<File> files) {
+        super(c);
+        setLayoutDirection(View.LAYOUT_DIRECTION_LTR);
+        setBackgroundColor(Color.BLACK);
+        setClickable(true);
+        photos = new ArrayList<>(files);
+        Collections.shuffle(photos);
+        photoBox = new FrameLayout(c);
+        addView(photoBox, new LayoutParams(-1, -1));
+        for (int i = 0; i < 2; i++) {
+            ImageView v = new ImageView(c);
+            v.setAlpha(0f);
+            photoBox.addView(v, new LayoutParams(-1, -1));
+            layers[i] = v;
+        }
+
+        // A soft dark gradient behind the clock and the battery, so they read on any photo.
+        View shadeTop = new View(c);
+        shadeTop.setBackground(new android.graphics.drawable.GradientDrawable(
+                android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM, new int[]{0x66000000, 0x00000000}));
+        addView(shadeTop, new LayoutParams(-1, dp(80), Gravity.TOP));
+        View shadeBottom = new View(c);
+        shadeBottom.setBackground(new android.graphics.drawable.GradientDrawable(
+                android.graphics.drawable.GradientDrawable.Orientation.BOTTOM_TOP, new int[]{0x80000000, 0x00000000}));
+        addView(shadeBottom, new LayoutParams(-1, dp(170), Gravity.BOTTOM));
+
+        boolean big = getResources().getConfiguration().screenWidthDp >= 700;
+        clock = new TextView(c);
+        clock.setTextColor(Color.WHITE);
+        clock.setTextSize(TypedValue.COMPLEX_UNIT_SP, big ? 84 : 60);
+        clock.setTypeface(Typeface.create("sans-serif-light", Typeface.NORMAL));
+        clock.setIncludeFontPadding(false);
+        clock.setShadowLayer(dp(6), 0, dp(1), 0x99000000);
+        clock.setTextDirection(View.TEXT_DIRECTION_LTR);
+        LayoutParams clp = new LayoutParams(-2, -2, Gravity.BOTTOM | Gravity.LEFT);
+        clp.leftMargin = dp(big ? 36 : 24);
+        clp.bottomMargin = dp(big ? 26 : 22);
+        addView(clock, clp);
+
+        // Same place as on the dashboard (top right), always in the dark style: it sits on a photo.
+        battery = new BatteryChip(c, Palette.of("dark"));
+        LayoutParams blp = new LayoutParams(-2, -2, Gravity.TOP | Gravity.RIGHT);
+        blp.topMargin = dp(16);
+        blp.rightMargin = dp(12);
+        addView(battery, blp);
+        updateClock();
+    }
+
+    void start() {
+        if (running) return;
+        running = true;
+        battery.start();
+        updateClock();
+        next();
+    }
+
+    /** Stops the slideshow and the clock. The view can be faded out and thrown away afterwards. */
+    void stop() {
+        running = false;
+        generation++;
+        ui.removeCallbacksAndMessages(null);
+        battery.stop();
+        decoder.shutdownNow();
+        // The photos stay on screen for the fade-out; the bitmaps go with the view (never recycled while drawn).
+    }
+
+    private void updateClock() {
+        clock.setText(new SimpleDateFormat("HH:mm", Locale.US).format(new Date()));
+        long now = System.currentTimeMillis();
+        if (running) ui.postDelayed(this::updateClock, 60_000 - now % 60_000 + 50);
+    }
+
+    private final Runnable advance = this::next;
+
+    private void next() {
+        if (!running || photos.isEmpty()) return;
+        final int gen = generation;
+        final int tries = Math.min(photos.size(), 5);
+        final int w = Math.max(getWidth(), getResources().getDisplayMetrics().widthPixels);
+        final int h = Math.max(getHeight(), getResources().getDisplayMetrics().heightPixels);
+        try {
+            decoder.execute(() -> {
+                Bitmap bm = null;
+                for (int t = 0; t < tries && bm == null; t++) {
+                    index = (index + 1) % photos.size();
+                    bm = decode(photos.get(index), w, h);
+                }
+                final Bitmap b = bm;
+                ui.post(() -> {
+                    if (!running || gen != generation) return;
+                    if (b != null) show(b, w, h);
+                    ui.postDelayed(advance, photos.size() > 1 || active < 0 ? SLIDE_MS : 60_000);
+                });
+            });
+        } catch (java.util.concurrent.RejectedExecutionException ignored) {
+            // stopped
+        }
+    }
+
+    private void show(Bitmap b, int w, int h) {
+        int in = active < 0 ? 0 : 1 - active;
+        ImageView v = layers[in];
+        // Close to the screen's shape: fill it. Much taller or wider (e.g. a portrait photo): show it whole.
+        float ratio = (b.getWidth() / (float) b.getHeight()) / (w / (float) h);
+        v.setScaleType(ratio > 0.75f && ratio < 1.35f ? ImageView.ScaleType.CENTER_CROP : ImageView.ScaleType.FIT_CENTER);
+        v.setImageBitmap(b);
+        shown[in] = b;
+        v.animate().cancel();
+        v.setScaleX(1f);
+        v.setScaleY(1f);
+        v.setTranslationX(0);
+        v.setTranslationY(0);
+        photoBox.bringChildToFront(v);
+        float dx = (Math.random() < 0.5 ? -1 : 1) * w * 0.015f, dy = (Math.random() < 0.5 ? -1 : 1) * h * 0.015f;
+        v.setAlpha(0f);
+        v.animate().alpha(1f).setDuration(FADE_MS).start();
+        v.animate().scaleX(1.07f).scaleY(1.07f).translationX(dx).translationY(dy)
+                .setDuration(SLIDE_MS + FADE_MS).setInterpolator(new android.view.animation.LinearInterpolator()).start();
+        if (active >= 0) {
+            ImageView old = layers[active];
+            final int oldIdx = active;
+            old.animate().cancel();
+            old.animate().alpha(0f).setDuration(FADE_MS).withEndAction(() -> {
+                if (oldIdx != active) {
+                    old.setImageDrawable(null);
+                    shown[oldIdx] = null;
+                }
+            }).start();
+        }
+        active = in;
+    }
+
+    /** Decodes at about screen size, so a big photo never costs more memory than the screen needs. */
+    static Bitmap decode(File f, int w, int h) {
+        try {
+            BitmapFactory.Options o = new BitmapFactory.Options();
+            o.inJustDecodeBounds = true;
+            BitmapFactory.decodeFile(f.getPath(), o);
+            if (o.outWidth <= 0 || o.outHeight <= 0) return null;
+            int sample = 1;
+            while (o.outWidth / (sample * 2) >= w && o.outHeight / (sample * 2) >= h) sample *= 2;
+            BitmapFactory.Options d = new BitmapFactory.Options();
+            d.inSampleSize = sample;
+            return BitmapFactory.decodeFile(f.getPath(), d);
+        } catch (OutOfMemoryError | RuntimeException e) {
+            return null;
+        }
+    }
+
+    private int dp(float v) {
+        return Views.dp(getContext(), v);
+    }
+}
