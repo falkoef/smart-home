@@ -32,6 +32,16 @@ ffmpeg -framerate 30 -i /tmp/frames/f%04d.png -vf scale=1400:-2 -c:v libx264 -pi
 
 בלי `SHOT_VIDEO` הבדיקה `acVideo` מדולגת.
 
+## סרטון "לילה טוב"
+
+```bash
+SHOT_VIDEO_GN=/tmp/gn tools/screenshot/run.sh                         # 150 פריימים (5 שניות ב-30fps), טאבלט 8"
+SHOT_VIDEO_GN=/tmp/gnp SHOT_VIDEO_GN_PHONE=1 tools/screenshot/run.sh  # אותו דבר בטלפון
+ffmpeg -framerate 30 -i /tmp/gn/f%04d.png -vf scale=1280:-2 -c:v libx264 -pix_fmt yuv420p goodnight.mp4
+```
+
+האנימציה (`GoodnightView`) מצוירת מעל המסך הראשי עם נתוני הדמה. בלי `SHOT_VIDEO_GN` הבדיקה מדולגת.
+
 ## מה לדעת
 
 - זה רינדור של הקוד האמיתי (`MainActivity`) ולא צילום מהטאבלט: גופנים ופיקסלים יכולים להיות קצת שונים.

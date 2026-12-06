@@ -265,6 +265,38 @@ public class ShotTest {
         org.junit.Assert.assertTrue("vapour is cut at the edge of its view (alpha " + edge + ")", edge <= 8);
     }
 
+    /**
+     * The "good night" scene over the real dashboard: 150 frames (5 s at 30 fps) into SHOT_VIDEO_GN, plus stills.
+     * Runs only when SHOT_VIDEO_GN names the frame folder (see README); phone = SHOT_VIDEO_GN_PHONE=1.
+     */
+    @Test public void goodnightVideo() throws Exception {
+        String out = System.getenv("SHOT_VIDEO_GN");
+        org.junit.Assume.assumeTrue(out != null && !out.isEmpty());
+        boolean phone = "1".equals(System.getenv("SHOT_VIDEO_GN_PHONE"));
+        int w = phone ? 1176 : 1920, h = phone ? 2550 : 1040;
+        MainActivity a = sample(phone ? "iw-w392dp-h850dp-port-xxhdpi" : "iw-w960dp-h520dp-land-hdpi");
+        java.lang.reflect.Method sm = MainActivity.class.getDeclaredMethod("showMain", boolean.class);
+        sm.setAccessible(true); sm.invoke(a, false);
+        View root = (View) get(a, "root");
+        for (int pass = 0; pass < 5; pass++) {
+            root.measure(View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(h, View.MeasureSpec.EXACTLY));
+            root.layout(0, 0, w, h);
+            ShadowLooper.idleMainLooper();
+            fixHs(root);
+        }
+        Bitmap base = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
+        root.draw(new Canvas(base));
+        GoodnightView g = new GoodnightView(a);
+        new java.io.File(out).mkdirs();
+        Bitmap bm = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
+        for (int f = 0; f < 150; f++) {
+            Canvas c = new Canvas(bm);
+            c.drawBitmap(base, 0, 0, null);
+            g.drawScene(c, w, h, f / 149f);
+            try (FileOutputStream o = new FileOutputStream(String.format("%s/f%04d.png", out, f))) { bm.compress(Bitmap.CompressFormat.PNG, 100, o); }
+        }
+    }
+
     static void findAir(View v, List<AirflowView> out) {
         if (v instanceof AirflowView) out.add((AirflowView) v);
         if (v instanceof android.view.ViewGroup)

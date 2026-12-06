@@ -176,6 +176,8 @@ public class MainActivity extends Activity {
         ui.removeCallbacks(quietTick);
         stopPowerWatch();
         hideSaver(false);
+        hideGoodnight();
+        lockAfterGoodnight = false;
         super.onPause();
     }
 
@@ -360,23 +362,61 @@ public class MainActivity extends Activity {
         ui.removeCallbacks(quietTick);
         boolean was = quiet;
         quiet = inQuietHours();
-        if (tick && quiet && !was && canForceLock()) {
-            try {
-                // Right at the start of the window; the timeout below stays as the fallback.
-                ((android.app.admin.DevicePolicyManager) getSystemService(DEVICE_POLICY_SERVICE)).lockNow();
-            } catch (RuntimeException ignored) {
-            }
-        }
+        boolean goodnight = tick && quiet && !was && resumed;
         if (quiet || batterySleep()) {
             getWindow().clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
             hideSaver(false);
         } else {
             getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         }
+        if (goodnight) {
+            // The start of the window: the house goes to sleep first, then the screen is locked (device admin) or times out.
+            showGoodnight(true);
+        } else if (tick && quiet && !was && canForceLock()) {
+            lockScreenNow(); // not in front (no scene to show): lock right at the start of the window
+        }
         if (resumed && store.quietOn) {
             long next = QuietHours.nextChange(store.quietFrom, store.quietTo, System.currentTimeMillis());
             if (next > 0) ui.postDelayed(quietTick, Math.max(1000, next - System.currentTimeMillis() + 500));
         }
+    }
+
+    // ---------------- good-night scene: night mode and the start of the quiet hours ----------------
+
+    private GoodnightView goodnight;
+    /** Lock the screen (device admin) when the scene ends; kept here, not in a callback applyQuiet() could cancel. */
+    private boolean lockAfterGoodnight;
+
+    private void lockScreenNow() {
+        if (!canForceLock()) return;
+        try {
+            ((android.app.admin.DevicePolicyManager) getSystemService(DEVICE_POLICY_SERVICE)).lockNow();
+        } catch (RuntimeException ignored) {
+        }
+    }
+
+    /** 5 seconds "לילה טוב" over everything; the view holds the screen on while it plays. Never stacks. */
+    private void showGoodnight(boolean lockAtEnd) {
+        if (!resumed) return;
+        if (lockAtEnd) lockAfterGoodnight = true;
+        if (goodnight != null) return;
+        final GoodnightView g = new GoodnightView(this);
+        goodnight = g;
+        g.setOnDone(() -> {
+            hideGoodnight();
+            boolean lock = lockAfterGoodnight && inQuietHours();
+            lockAfterGoodnight = false;
+            if (lock) lockScreenNow();
+        });
+        ((ViewGroup) getWindow().getDecorView()).addView(g, new FrameLayout.LayoutParams(-1, -1));
+    }
+
+    private void hideGoodnight() {
+        GoodnightView g = goodnight;
+        goodnight = null;
+        if (g == null) return;
+        g.setOnDone(null);
+        ((ViewGroup) getWindow().getDecorView()).removeView(g);
     }
 
     private void bumpIdle() {
@@ -1214,7 +1254,7 @@ public class MainActivity extends Activity {
             boolean want = i == keep;
             if (t.sw.on != want) setSwitch(t, want, findHolder(content, t));
         }
-        showToast("מצב לילה. לילה טוב!");
+        showGoodnight(false);
     }
 
     private TileView findHolder(View v, Model.Tile t) {
