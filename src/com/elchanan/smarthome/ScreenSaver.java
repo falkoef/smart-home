@@ -230,8 +230,8 @@ final class ScreenSaver extends FrameLayout {
         float ratio = (b.getWidth() / (float) b.getHeight()) / (w / (float) h);
         boolean fit = !(ratio > 0.75f && ratio < 1.35f);
         v.setScaleType(fit ? ImageView.ScaleType.FIT_CENTER : ImageView.ScaleType.CENTER_CROP);
-        // Portrait photos (shown whole, with side bars) are zoomed to 125%: bigger, with a little cropped top and bottom.
-        float base = fit && b.getHeight() > b.getWidth() ? 1.25f : 1f;
+        // Portrait photos on a landscape screen (shown whole, with side bars) are zoomed to 125%: bigger, with a little cropped top and bottom.
+        float base = fit && w > h && b.getHeight() > b.getWidth() ? 1.25f : 1f;
         v.setImageBitmap(b);
         shown[in] = b;
         v.animate().cancel();

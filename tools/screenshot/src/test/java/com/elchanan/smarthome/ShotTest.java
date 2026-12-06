@@ -48,7 +48,7 @@ public class ShotTest {
     /** Half an hour after: "השבת יצאה" (Sat 2026-12-12 17:35 Tel Aviv). */
     @Test public void saverShabbatOutTablet() throws Exception { shabbat(17, 35); saver("iw-w960dp-h520dp-land-xhdpi", 1920, 1040, "saver_shabbat_out_tablet8"); }
     @Test public void saverShabbatOutPhone() throws Exception { shabbat(17, 35); saver("iw-w392dp-h850dp-port-xxhdpi", 1176, 2550, "saver_shabbat_out_phone"); }
-    @Test public void saverPortraitPhotoTablet8() throws Exception { portraitPhoto = true; saver("iw-w960dp-h520dp-land-xhdpi", 1920, 1040, "saver_portrait_photo_tablet8"); portraitPhoto = false; }
+    @Test public void saverPortraitPhotoTablet8() throws Exception { portraitPhoto = true; try { saver("iw-w960dp-h520dp-land-xhdpi", 1920, 1040, "saver_portrait_photo_tablet8"); } finally { portraitPhoto = false; } }
     static boolean portraitPhoto;
     static final java.util.TimeZone DEFAULT_TZ = java.util.TimeZone.getDefault();
     static void shabbat() { shabbat(15, 42); }
