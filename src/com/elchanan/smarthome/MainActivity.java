@@ -2358,10 +2358,10 @@ public class MainActivity extends Activity {
         c.addView(gap1, new LinearLayout.LayoutParams(1, 0, 1));
 
         LinearLayout facts = new LinearLayout(this);
-        facts.addView(fact("לחות", w.humidity >= 0 ? w.humidity + "%" : "—", pal.text, g), new LinearLayout.LayoutParams(0, -2, 1));
+        facts.addView(fact("לחות", w.humidity >= 0 ? w.humidity + "%" : "—", pal.text, g, true), new LinearLayout.LayoutParams(0, -2, 1));
         View sp = new View(this);
         facts.addView(sp, new LinearLayout.LayoutParams(dp(8), 1));
-        facts.addView(fact("איכות אוויר", Weather.aqiLabel(w.aqi), Weather.aqiColor(w.aqi), g), new LinearLayout.LayoutParams(0, -2, 1));
+        facts.addView(fact("איכות אוויר", Weather.aqiLabel(w.aqi), Weather.aqiColor(w.aqi), g, true), new LinearLayout.LayoutParams(0, -2, 1));
         c.addView(facts);
         View gap2 = new View(this);
         c.addView(gap2, new LinearLayout.LayoutParams(1, 0, 1));
@@ -2434,13 +2434,13 @@ public class MainActivity extends Activity {
     }
 
     private View fact(String label, String value, int valueColor) {
-        return fact(label, value, valueColor, 0f);
+        return fact(label, value, valueColor, 0f, false);
     }
 
     /** @param g 0..1: how much bigger to draw it (the weather card in a tall column). */
-    private View fact(String label, String value, int valueColor, float g) {
+    private View fact(String label, String value, int valueColor, float g, boolean compact) {
         LinearLayout f = column();
-        boolean sh = shortScreen();
+        boolean sh = compact && shortScreen();   // only the weather card is compacted, not the sensor cards
         f.setPadding(dp(12), dp(lerp(sh ? 4 : 6, 10, g)), dp(12), dp(lerp(sh ? 4 : 6, 10, g)));
         f.setBackground(Glass.chip(pal, dp(14), density()));
         TextView lb = Views.text(this, label, lerp(12, 14, g), pal.sub, false);
