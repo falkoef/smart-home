@@ -180,6 +180,18 @@ ICONS["kitchen"] = [
     P(rrect(11, 23, 4, 13, 2), HL, .45),
 ]
 
+ICONS["dining"] = [
+    P(rrect(8, 22, 4, 20, 2), lin(0, 22, 0, 42, (0, "#B97A3E"), (1, "#6E3F18"))),
+    P(rrect(36, 22, 4, 20, 2), lin(0, 22, 0, 42, (0, "#B97A3E"), (1, "#6E3F18"))),
+    P(rrect(3, 13, 7, 17, 3), lin(3, 0, 10, 0, (0, "#8F5A2B"), (1, "#C98A4B"))),
+    P(rrect(38, 13, 7, 17, 3), lin(38, 0, 45, 0, (0, "#C98A4B"), (1, "#8F5A2B"))),
+    P(rrect(5, 30, 10, 4, 2), "#6E3F18"), P(rrect(33, 30, 10, 4, 2), "#6E3F18"),
+    P(rrect(6, 17, 36, 7, 3.5), wood(17, 24)),
+    P(rrect(8, 18.5, 32, 1.8, 0.9), HL, .4),
+    P(ellipse(24, 14, 6, 2), white(18, 12, 30, 16)),
+    P(ellipse(24, 13.6, 3.6, 1), HL, .6),
+]
+
 ICONS["bath"] = [
     P("M10,24V11a4,4 0 0 1 8,0", "#FFFFFF", 0),
     S("M11,24V11a4,4 0 0 1 8,0v2", "#BFC5CC", 2.6),
@@ -324,7 +336,7 @@ ICONS["w_fog"] = [
     P(rrect(10, 41, 28, 3.5, 1.75), "#C3CCD8", .8),
 ]
 
-PICKER = ["bulb", "ceiling", "lamp", "switch", "bed", "sofa", "kitchen", "bath", "plant", "plug",
+PICKER = ["bulb", "ceiling", "lamp", "switch", "bed", "sofa", "kitchen", "dining", "bath", "plant", "plug",
           "clock", "heater", "ac", "fan", "curtain", "tv", "door", "lock", "camera", "sensor",
           "water", "power", "sun", "moon", "generic"]
 

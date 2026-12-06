@@ -73,6 +73,8 @@ public class ModelTest {
         check("heater".equals(call("Model", "defaultIcon", new Class[]{String.class, String.class}, "kg", "תנור אמבטיה")), "heater by name");
         check("clock".equals(call("Model", "defaultIcon", new Class[]{String.class, String.class}, "cz", "שעון שבת")), "plug named שבת -> clock");
         check("bed".equals(call("Model", "defaultIcon", new Class[]{String.class, String.class}, "kg", "יחידת הורים")), "parents -> bed");
+        check("dining".equals(call("Model", "defaultIcon", new Class[]{String.class, String.class}, "kg", "פינת אוכל")), "dining nook -> dining");
+        check("dining".equals(call("Model", "defaultIcon", new Class[]{String.class, String.class}, "kg", "חדר אוכל")), "dining room -> dining, not bed");
         check("plant".equals(call("Model", "defaultIcon", new Class[]{String.class, String.class}, "kg", "תאורה מרפסת")), "balcony -> plant");
         check("plug".equals(call("Model", "defaultIcon", new Class[]{String.class, String.class}, "cz", "משהו")), "socket category -> plug");
         check("bulb".equals(call("Model", "defaultIcon", new Class[]{String.class, String.class}, "dj", "x")), "dj -> bulb");

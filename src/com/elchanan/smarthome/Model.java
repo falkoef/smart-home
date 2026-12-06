@@ -148,7 +148,7 @@ final class Model {
 
     /** Icon ids (drawable ic_<id>) offered in the picker, in display order. */
     static final String[] PICKER_ICONS = {
-            "bulb", "ceiling", "lamp", "switch", "bed", "sofa", "kitchen", "bath", "plant", "plug",
+            "bulb", "ceiling", "lamp", "switch", "bed", "sofa", "kitchen", "dining", "bath", "plant", "plug",
             "clock", "heater", "ac", "fan", "curtain", "tv", "door", "lock", "camera", "sensor",
             "water", "power", "sun", "moon", "generic"
     };
@@ -160,6 +160,7 @@ final class Model {
             {"מזגן", "ac"}, {"מאוורר", "fan"}, {"וילון", "curtain"}, {"תריס", "curtain"},
             {"טלוויזיה", "tv"}, {"מצלמה", "camera"},
             {"אמבט", "bath"}, {"שירותים", "bath"}, {"מקלחת", "bath"},
+            {"פינת אוכל", "dining"}, {"חדר אוכל", "dining"}, {"שולחן אוכל", "dining"}, {"אוכל", "dining"},
             {"מטבח", "kitchen"},
             {"הורים", "bed"}, {"שינה", "bed"}, {"ילדים", "bed"}, {"חדר", "bed"},
             {"סלון", "sofa"}, {"מרפסת", "plant"}, {"גינה", "plant"},

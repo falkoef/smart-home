@@ -79,7 +79,7 @@ public class MainActivity extends Activity {
     private TuyaClient client;
     private List<Device> devices = new ArrayList<>();
     private TuyaClient.Rooms rooms = new TuyaClient.Rooms();
-    private boolean roomsFresh, loading, onMain, resumed, editMode;
+    private boolean roomsFresh, loading, onMain, resumed, editMode, inManage;
     private Weather.Report weather;
     private String weatherError;
     private boolean weatherLoading;
@@ -156,6 +156,8 @@ public class MainActivity extends Activity {
     public void onBackPressed() {
         if (editMode) {
             exitEdit();
+        } else if (inManage) {
+            showSettings(null);
         } else if (!onMain && client != null) {
             showMain(false);
             refresh();
@@ -354,7 +356,7 @@ public class MainActivity extends Activity {
         content.removeAllViews();
         onChip = null;
 
-        List<Model.Tile> tiles = visibleTiles(editMode);   // edit mode also lists hidden tiles, dimmed, so they can be restored
+        List<Model.Tile> tiles = visibleTiles(false);   // hidden tiles are restored from settings > device management
         shownTiles = tiles;
 
         if (wide()) {
@@ -475,8 +477,6 @@ public class MainActivity extends Activity {
     private static final class TileView {
         LinearLayout card;
         ImageView icon;
-        TextView sub, state;
-        ImageView chevron;
         TextView hideBtn;
         Model.Tile tile;
         boolean big;
@@ -505,39 +505,26 @@ public class MainActivity extends Activity {
         name.setEllipsize(android.text.TextUtils.TruncateAt.END);
         shadow(name);
         names.addView(name);
-        String roomName = t.device.room == null || NO_ROOM.equals(t.device.room) ? "" : t.device.room;
-        h.sub = Views.text(this, roomName, 12, pal.sub, true);
-        h.sub.setSingleLine(true);
-        h.sub.setVisibility(roomName.isEmpty() ? View.GONE : View.VISIBLE);
-        shadow(h.sub);
-        names.addView(h.sub);
         top.addView(names, stack ? new LinearLayout.LayoutParams(-1, -2) : new LinearLayout.LayoutParams(0, -2, 1));
         card.addView(top, new LinearLayout.LayoutParams(-1, -2));
 
         card.addView(new View(this), new LinearLayout.LayoutParams(1, 0, 1));
         LinearLayout bottom = new LinearLayout(this);
         bottom.setGravity(Gravity.CENTER_VERTICAL);
-        h.state = Views.text(this, "", 15, pal.text, true);
-        shadow(h.state);
-        bottom.addView(h.state, new LinearLayout.LayoutParams(0, -2, 1));
-        h.chevron = Views.icon(this, "chev_l", 15, pal.text);
-        h.chevron.setVisibility(editMode ? View.GONE : View.VISIBLE);
-        bottom.addView(h.chevron);
         if (editMode) {
-            boolean hid = store.hiddenTiles.contains(t.id());
-            h.hideBtn = Views.text(this, hid ? "הצג" : "הסתר", 13, 0xFFFFFFFF, true);
+            h.hideBtn = Views.text(this, "הסתר", 13, 0xFFFFFFFF, true);
             h.hideBtn.setGravity(Gravity.CENTER);
             h.hideBtn.setPadding(dp(10), dp(5), dp(10), dp(5));
             h.hideBtn.setBackground(Views.shape(0xCC000000, 0, 0, dp(14)));
             h.hideBtn.setOnClickListener(v -> {
-                if (!store.hiddenTiles.remove(t.id())) store.hiddenTiles.add(t.id());
+                store.hiddenTiles.add(t.id());
                 store.save();
                 editResize = true;
                 render();
             });
             bottom.addView(h.hideBtn);
         }
-        card.addView(bottom, new LinearLayout.LayoutParams(-1, -2));
+        if (editMode) card.addView(bottom, new LinearLayout.LayoutParams(-1, -2));
 
         // Bigger icon and text when there are few tiles (the grid makes the rows taller).
         h.big = tilesBig;
@@ -545,8 +532,6 @@ public class MainActivity extends Activity {
         h.icon.getLayoutParams().width = dp(s);
         h.icon.getLayoutParams().height = dp(s);
         name.setTextSize(TypedValue.COMPLEX_UNIT_SP, h.big ? 20 : 14);
-        h.sub.setTextSize(TypedValue.COMPLEX_UNIT_SP, h.big ? 15 : 12);
-        h.state.setTextSize(TypedValue.COMPLEX_UNIT_SP, h.big ? 20 : 15);
         int pad = h.big ? 20 : 12;
         card.setPadding(dp(pad), dp(pad), dp(pad), dp(pad));
 
@@ -569,9 +554,7 @@ public class MainActivity extends Activity {
         float r = dp(h.big ? 22 : 16);
         h.card.setBackground(on ? Glass.onCard(pal, r, density()) : Glass.card(pal, r, density()));
         h.icon.setColorFilter(on ? null : Glass.offFilter(pal.dark));
-        h.sub.setTextColor(on ? pal.onSub : pal.sub);
-        h.state.setText(on ? "דלוק" : "כבוי");
-        h.card.setAlpha(editMode && store.hiddenTiles.contains(h.tile.id()) ? 0.4f : h.tile.sw.pending ? 0.65f : 1f);
+        h.card.setAlpha(h.tile.sw.pending ? 0.65f : 1f);
         updateOnChip();
         h.card.setContentDescription(nameOf(h.tile) + ": " + (on ? "דלוק" : "כבוי")
                 + (editMode ? ". גררו לשינוי מיקום, הקישו לבחירת אייקון ושם" : ""));
@@ -868,26 +851,6 @@ public class MainActivity extends Activity {
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
             if (parent.getChildCount() > 0) lp.topMargin = dp(12);
             parent.addView(wrap, lp);
-        }
-        if (editMode) {
-            for (String id : store.widgetOrder) {
-                if (!store.hiddenWidgets.contains(id)) continue;
-                String label = UiStore.W_CLOCK.equals(id) ? "שעון" : UiStore.W_WEATHER.equals(id) ? "מזג אוויר" : null;
-                if (label == null) continue;
-                TextView add = Views.text(this, "+ החזר ווידג׳ט: " + label, 15, pal.text, true);
-                add.setGravity(Gravity.CENTER);
-                add.setPadding(dp(12), dp(14), dp(12), dp(14));
-                add.setBackground(Glass.card(pal, dp(20), density()));
-                add.setOnClickListener(v -> {
-                    store.hiddenWidgets.remove(id);
-                    store.save();
-                    editResize = true;
-                    render();
-                });
-                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
-                if (parent.getChildCount() > 0) lp.topMargin = dp(12);
-                parent.addView(add, lp);
-            }
         }
         if (wideColumn && !visibleTiles().isEmpty()) {
             parent.addView(new View(this), new LinearLayout.LayoutParams(1, 0, 1));
@@ -1223,6 +1186,7 @@ public class MainActivity extends Activity {
     // ---------------- settings ----------------
 
     private void showSettings(Palette bgFrom) {
+        inManage = false;
         onMain = false;
         editMode = false;
         content = null;
@@ -1430,6 +1394,17 @@ public class MainActivity extends Activity {
                 .show());
         c.addView(cust, cardLp());
 
+        // --- device management ---
+        LinearLayout mgmt = section("ניהול מכשירים");
+        mgmt.addView(Views.text(this, "מכשירים וווידג'טים שהסתרתם במצב עריכה לא מופיעים במסך הראשי. "
+                + "כאן אפשר להחזיר אותם או להסתיר אותם מחדש.", 13, pal.sub, false));
+        Button manage = primary("ניהול מכשירים");
+        LinearLayout.LayoutParams mlp = new LinearLayout.LayoutParams(-1, dp(48));
+        mlp.topMargin = dp(12);
+        mgmt.addView(manage, mlp);
+        manage.setOnClickListener(v -> showDevices());
+        c.addView(mgmt, cardLp());
+
         // --- app update ---
         LinearLayout upd = section("עדכון גרסה");
         upd.addView(Views.text(this, "הגרסה המותקנת: " + installedVersion(), 14, pal.text, false));
@@ -1470,6 +1445,91 @@ public class MainActivity extends Activity {
 
         setContentView(root);
         applyImmersive();
+    }
+
+    /** Settings > device management: every tile and widget with a show/hide switch. */
+    private void showDevices() {
+        inManage = true;
+        onMain = false;
+        editMode = false;
+        root = newRoot(pal);
+        ScrollView scroll = new ScrollView(this);
+        LinearLayout c = column();
+        c.setPadding(dp(16), dp(8), dp(16), dp(32));
+        scroll.addView(c);
+        root.addView(scroll, new FrameLayout.LayoutParams(-1, -1));
+
+        LinearLayout top = new LinearLayout(this);
+        top.setGravity(Gravity.CENTER_VERTICAL);
+        ImageView back = Views.icon(this, "back", 24, pal.text);
+        back.setPadding(dp(12), dp(12), dp(12), dp(12));
+        back.setContentDescription("חזרה");
+        back.setScaleX(-1f);
+        back.setOnClickListener(v -> showSettings(null));
+        top.addView(back, new LinearLayout.LayoutParams(dp(48), dp(48)));
+        TextView title = Views.text(this, "ניהול מכשירים", 22, pal.text, true);
+        title.setPadding(dp(8), 0, 0, 0);
+        top.addView(title);
+        c.addView(top);
+
+        LinearLayout wsec = section("ווידג'טים");
+        for (String id : store.widgetOrder) {
+            String label = UiStore.W_CLOCK.equals(id) ? "שעון" : UiStore.W_WEATHER.equals(id) ? "מזג אוויר" : null;
+            if (label == null) continue;
+            wsec.addView(manageRow(null, label, "", store.hiddenWidgets, id));
+        }
+        c.addView(wsec, cardLp());
+
+        LinearLayout dsec = section("מכשירים");
+        List<Model.Tile> all = allTiles();
+        if (all.isEmpty()) {
+            dsec.addView(Views.text(this, client == null ? "אין חיבור ל-Tuya Cloud." : (loading ? "טוען…"
+                    : "לא נמצאו מכשירים. חזרו למסך הראשי כדי לטעון אותם."), 14, pal.sub, false));
+        }
+        // Same order as the main screen; offline ones are included (they cannot be hidden by accident).
+        List<Model.Tile> ordered = new ArrayList<>();
+        java.util.Map<String, Model.Tile> byId = new java.util.HashMap<>();
+        for (Model.Tile t : all) byId.put(t.id(), t);
+        for (String id : store.tileOrder) {
+            Model.Tile t = byId.remove(id);
+            if (t != null) ordered.add(t);
+        }
+        for (Model.Tile t : all) if (byId.containsKey(t.id())) ordered.add(t);
+        for (Model.Tile t : ordered) {
+            dsec.addView(manageRow(iconOf(t), nameOf(t), t.device.online ? "" : "לא מחובר", store.hiddenTiles, t.id()));
+        }
+        c.addView(dsec, cardLp());
+        setContentView(root);
+        applyImmersive();
+    }
+
+    /** One row: optional icon, name, and a button that toggles `id` in the hidden set. */
+    private View manageRow(String icon, String name, String note, Set<String> hidden, String id) {
+        LinearLayout row = new LinearLayout(this);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(0, dp(6), 0, dp(6));
+        if (icon != null) {
+            ImageView iv = Views.icon3d(this, icon, 32);
+            iv.setPadding(0, 0, dp(10), 0);
+            row.addView(iv);
+        }
+        LinearLayout names = column();
+        names.addView(Views.text(this, name, 15, pal.text, true));
+        if (!note.isEmpty()) names.addView(Views.text(this, note, 12, pal.sub, false));
+        row.addView(names, new LinearLayout.LayoutParams(0, -2, 1));
+        Button b = segment("", !hidden.contains(id), () -> {});
+        b.setMinWidth(dp(96));
+        b.setText(hidden.contains(id) ? "מוסתר" : "מוצג");
+        b.setOnClickListener(v -> {
+            if (!hidden.remove(id)) hidden.add(id);
+            store.save();
+            boolean shown = !hidden.contains(id);
+            b.setText(shown ? "מוצג" : "מוסתר");
+            b.setTextColor(shown ? (pal.dark ? 0xFF0B1B3A : Color.WHITE) : pal.text);
+            b.setBackground(Views.shape(shown ? (pal.dark ? pal.on : pal.accent) : pal.track, 0, 0, dp(14)));
+        });
+        row.addView(b, new LinearLayout.LayoutParams(-2, dp(42)));
+        return row;
     }
 
     private void setTheme(String theme) {
