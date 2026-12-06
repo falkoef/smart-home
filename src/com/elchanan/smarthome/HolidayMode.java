@@ -15,6 +15,8 @@ import org.json.JSONObject;
  */
 public final class HolidayMode {
     public static final int TUESDAY = 2;
+    /** The background image from Tuya's own sample request for "Modify an automation" (the docs define no other value). */
+    public static final String SAMPLE_BACKGROUND = "https://images.tuyacn.com/smart/rule/cover/bedroom.png";
     private static final String[] DAYS = {"א", "ב", "ג", "ד", "ה", "ו", "ש"};
 
     private HolidayMode() {}
@@ -246,6 +248,39 @@ public final class HolidayMode {
         }
         p.body = body;
         return p;
+    }
+
+    /**
+     * A one-time copy of the automation's first timer on the given date and time ("yyyyMMdd", "HH:mm"), with the
+     * same actions: to check live that creating, expiring and deleting copies works. Null if it has no timer.
+     */
+    public static JSONObject testCopy(JSONObject detail, String ymd, String hhmm) throws Exception {
+        JSONArray conds = detail.optJSONArray("conditions");
+        JSONObject timer = null;
+        for (int i = 0; conds != null && i < conds.length(); i++) {
+            JSONObject c = conds.optJSONObject(i);
+            if (c != null && c.optInt("entity_type", -1) == 6 && c.optJSONObject("display") != null) {
+                timer = new JSONObject(c.toString());
+                break;
+            }
+        }
+        if (timer == null) return null;
+        JSONObject d = timer.getJSONObject("display");
+        d.put("date", ymd).put("loops", "0000000").put("time", hhmm);
+        timer.put("order_num", 1);
+        JSONObject body = copyBody(detail);
+        body.put("name", detail.optString("name") + " (בדיקת חג)");
+        body.put("conditions", new JSONArray().put(timer));
+        body.put("match_type", 1);
+        body.remove("condition_rule");
+        JSONArray pre = body.optJSONArray("preconditions");
+        for (int i = 0; pre != null && i < pre.length(); i++) {
+            JSONObject o = pre.optJSONObject(i);
+            if (o != null && "timeCheck".equals(o.optString("cond_type")) && o.optJSONObject("display") != null) {
+                o.getJSONObject("display").put("loops", "1111111");
+            }
+        }
+        return body;
     }
 
     /**

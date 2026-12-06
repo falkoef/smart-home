@@ -90,6 +90,11 @@ public final class YomTov {
         return res;
     }
 
+    /** Whole days from a to b ("yyyyMMdd"); negative if b is earlier. */
+    public static int daysBetween(String a, String b) {
+        return (int) Math.round((cal(b).getTimeInMillis() - cal(a).getTimeInMillis()) / 86400000.0);
+    }
+
     /** Calendar.SUNDAY..SATURDAY (1..7) of a "yyyyMMdd" date. */
     public static int weekday(String ymd) {
         return cal(ymd).get(Calendar.DAY_OF_WEEK);

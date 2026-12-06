@@ -456,6 +456,71 @@ public class ModelTest {
             check(HolidayMode.planCopy(dev, pesach, "20270301").body == null, "copy: non-timer condition is not supported");
         }
 
+
+        // ---- HolidayCopies with a fake Tuya ----
+        {
+            final java.util.Map<String, JSONObject> store = new java.util.LinkedHashMap<>();
+            final String[] mode = {""};   // "bg": reject empty background, "noid": create returns no id, "fail": create fails
+            final int[] seq = {0};
+            JSONObject src = new JSONObject("{\"automation_id\":\"s1\",\"enabled\":true,\"name\":\"הדלקת אורות שבת\",\"background\":null,\"match_type\":1,"
+                    + "\"conditions\":[{\"entity_id\":\"timer\",\"entity_type\":6,\"order_num\":1,\"display\":{\"date\":\"20260101\",\"loops\":\"0000010\",\"time\":\"16:30\"}}],"
+                    + "\"actions\":[{\"action_executor\":\"dpIssue\"}]}");
+            store.put("s1", src);
+            final java.util.List<String> enabled = new java.util.ArrayList<>();
+            HolidayCopies.Cloud cloud = new HolidayCopies.Cloud() {
+                public JSONObject get(long h, String id) throws Exception { return store.get(id); }
+                public String create(long h, JSONObject body) throws Exception {
+                    if ("fail".equals(mode[0])) throw new TuyaClient.ApiException("1100", "param is empty");
+                    if ("bg".equals(mode[0]) && body.optString("background").isEmpty()) throw new TuyaClient.ApiException("1102", "background param is null");
+                    String id = "c" + (++seq[0]);
+                    store.put(id, new JSONObject(body.toString()).put("name", body.getString("name")));
+                    return "noid".equals(mode[0]) ? "" : id;
+                }
+                public void enable(long h, String id, boolean on) { enabled.add(id); }
+                public void delete(long h, String id) throws Exception { if (store.remove(id) == null) throw new TuyaClient.ApiException("1100", "gone"); }
+                public String findByName(long h, String name) {
+                    for (java.util.Map.Entry<String, JSONObject> e : store.entrySet()) if (name.equals(e.getValue().optString("name"))) return e.getKey();
+                    return "";
+                }
+            };
+            HolidayCopies.Auto au = new HolidayCopies.Auto();
+            au.homeId = 1; au.id = "s1"; au.name = "הדלקת אורות שבת";
+            java.util.List<HolidayCopies.Auto> autos = java.util.Arrays.asList(au);
+            java.util.List<HolidayCopies.Copy> known = new java.util.ArrayList<>();
+
+            HolidayCopies.Result r1 = HolidayCopies.sync(cloud, autos, known, "20270415", 14);
+            known.addAll(r1.created);
+            check(r1.created.size() == 2 && !r1.failed && store.size() == 3 && enabled.contains("c1"), "copies: creates and enables a copy for each of Pesach I and VII");
+            check("20270422".equals(r1.created.get(0).lastDay) && "20270428".equals(r1.created.get(1).lastDay), "copies: lastDay is the last holiday day");
+            HolidayCopies.Result r2 = HolidayCopies.sync(cloud, autos, known, "20270416", 14);
+            check(r2.created.isEmpty() && store.size() == 3, "copies: a second run creates no duplicate");
+            HolidayCopies.Result r3 = HolidayCopies.sync(cloud, autos, known, "20270423", 3);
+            known.removeAll(r3.removed);
+            check(r3.removed.size() == 1 && store.size() == 2 && known.size() == 1, "copies: only the finished holiday copy is deleted");
+
+            mode[0] = "bg";
+            HolidayCopies.Result r4 = HolidayCopies.sync(cloud, autos, new java.util.ArrayList<HolidayCopies.Copy>(), "20270415", 14);
+            check(r4.created.size() == 2 && store.get(r4.created.get(0).id).optString("background").startsWith("https://"), "copies: background retried with the sample image");
+            mode[0] = "noid";
+            HolidayCopies.Result r5 = HolidayCopies.sync(cloud, autos, new java.util.ArrayList<HolidayCopies.Copy>(), "20270415", 14);
+            check(r5.created.size() == 2 && !r5.created.get(0).id.isEmpty(), "copies: id found by name when Tuya returns none");
+            mode[0] = "fail";
+            HolidayCopies.Result r6 = HolidayCopies.sync(cloud, autos, new java.util.ArrayList<HolidayCopies.Copy>(), "20270415", 14);
+            check(r6.failed && r6.created.isEmpty() && r6.details != null && r6.details.contains("1100"), "copies: failure is reported with details, nothing recorded");
+            mode[0] = "";
+            HolidayCopies.Result r7 = HolidayCopies.test(cloud, au, "20261206", "00:30");
+            check(r7.created.size() == 1 && "test".equals(r7.created.get(0).seg) && store.get(r7.created.get(0).id).getJSONArray("conditions").getJSONObject(0)
+                    .getJSONObject("display").getString("date").equals("20261206"), "copies: test copy is one-time for today");
+            HolidayCopies.Result r8 = HolidayCopies.deleteAll(cloud, r7.created);
+            check(r8.removed.size() == 1 && !r8.failed, "copies: delete all");
+
+            check(HolidayCopies.quietDay("20270423") && HolidayCopies.quietDay("20270421") && !HolidayCopies.quietDay("20270420"),
+                    "copies: quiet on Friday, erev and chag, not before");
+            check(HolidayCopies.parseCopies(HolidayCopies.copiesJson(r1.created)).size() == 2
+                    && HolidayCopies.parseAutos(HolidayCopies.autosJson(autos)).get(0).id.equals("s1"), "copies: prefs JSON round-trips");
+            check(HolidayCopies.nextHoliday("20270415", 14) != null && HolidayCopies.nextHoliday("20270501", 14) == null, "copies: next holiday within a window");
+        }
+
         System.out.println(failed == 0 ? "ALL PASSED" : failed + " FAILED");
         System.exit(failed == 0 ? 0 : 1);
     }

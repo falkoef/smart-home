@@ -65,6 +65,11 @@ final class UiStore {
      * weekdays were extended, with its full original definition. Empty = nothing to restore.
      */
     String holiday = "";
+    /**
+     * Holiday copies (optional keys, added in schema 1): JSON arrays. holidayAutos = the Shabbat automations the user
+     * picked [{homeId,id,name}]; holidayCopies = the temporary one-time copies created for a holiday and not yet deleted.
+     */
+    String holidayAutos = "[]", holidayCopies = "[]";
 
     UiStore(Context c) {
         p = c.getSharedPreferences("smarthome_ui", Context.MODE_PRIVATE);
@@ -122,6 +127,8 @@ final class UiStore {
             quietFrom = clampMinute(o.optInt("quietFrom", 23 * 60));
             quietTo = clampMinute(o.optInt("quietTo", 6 * 60));
             holiday = o.optString("holiday", "");
+            holidayAutos = o.optString("holidayAutos", "[]");
+            holidayCopies = o.optString("holidayCopies", "[]");
         } catch (Exception e) {
             // Damaged: keep the raw text so nothing is lost, start from defaults.
             p.edit().putString("ui_backup", raw).apply();
@@ -173,6 +180,8 @@ final class UiStore {
             o.put("quietFrom", quietFrom);
             o.put("quietTo", quietTo);
             o.put("holiday", holiday);
+            o.put("holidayAutos", holidayAutos);
+            o.put("holidayCopies", holidayCopies);
             p.edit().putString("ui", o.toString()).apply();
         } catch (Exception ignored) {
         }

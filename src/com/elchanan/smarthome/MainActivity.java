@@ -193,6 +193,7 @@ public class MainActivity extends Activity {
             scheduleTick();
             autoUpdate();
             maybeSyncAlbum();
+            holidayAutoSync();
         }
     };
 
@@ -1420,13 +1421,18 @@ public class MainActivity extends Activity {
         }
     }
 
-    // ---------------- holiday mode (spike) ----------------
+    // ---------------- holiday mode ----------------
+    // Before a holiday a temporary one-time copy of each chosen Shabbat automation is created in Tuya and deleted
+    // afterwards (HolidayCopies). The real automations are never edited.
 
     private static final String ENABLED_FIXED = "מצב ההפעלה השתנה בעדכון ותוקן";
     private static final String NOTHING_TO_RESTORE = "nothing-to-restore";
     /** Error text and the request that was sent, offered by the "copy details" button of the next dialog. */
     private String holidayDetails;
     private boolean holidayBusy;
+    private long holidayLastSync;
+    /** What the last holiday run did, shown by "current status". */
+    private String holidayLog = "";
 
     /** One automation found in the account, for the picker. */
     private static final class AutoEntry {
@@ -1436,27 +1442,33 @@ public class MainActivity extends Activity {
         org.json.JSONObject json;
     }
 
-    /** Compact switch for the quick-actions header: label + switch, no extra height. */
-    private View holidaySwitch() {
-        LinearLayout g = new LinearLayout(this);
-        g.setGravity(Gravity.CENTER_VERTICAL);
-        boolean on = !store.holiday.isEmpty();
-        TextView lb = Views.text(this, "מצב חג (ניסוי)", 13, pal.sub, false);
+    private static String todayYmd() {
+        java.util.Calendar c = java.util.Calendar.getInstance(Shabbat.TZ, Locale.US);
+        return String.format(Locale.US, "%04d%02d%02d", c.get(java.util.Calendar.YEAR), c.get(java.util.Calendar.MONTH) + 1,
+                c.get(java.util.Calendar.DAY_OF_MONTH));
+    }
+
+    /** The label in the quick-actions header: opens the holiday menu. */
+    private View holidayLabel() {
+        String text = "מצב חג";
+        if (!HolidayCopies.parseAutos(store.holidayAutos).isEmpty()) {
+            String today = todayYmd();
+            YomTov.Segment s = HolidayCopies.nextHoliday(today, 30);
+            if (s != null) {
+                int n = YomTov.daysBetween(today, s.days.get(0));
+                text = n <= 0 ? "חג: " + s.name : "חג: " + s.name + " בעוד " + n + (n == 1 ? " יום" : " ימים");
+            } else {
+                text = "חג: אין קרוב";
+            }
+        }
+        TextView lb = Views.text(this, text + " ›", 13, pal.sub, false);
         shadow(lb);
-        g.addView(lb);
-        android.widget.Switch sw = new android.widget.Switch(this);
-        sw.setChecked(on);
-        sw.setEnabled(!holidayBusy);
-        sw.setPadding(dp(8), 0, dp(8), 0);
-        sw.setContentDescription(on ? "מצב חג פעיל: " + holidayName() + ". כיבוי מחזיר את המקור"
-                : "מצב חג: מוסיף יום שלישי לאוטומציה שתבחרו");
-        sw.setOnClickListener(v -> {
-            sw.setChecked(on);   // the state changes only after the automation was really edited
-            if (editMode) return;
-            if (on) holidayRestoreAsk(); else holidayPick();
+        lb.setPadding(dp(8), dp(6), dp(8), dp(6));
+        lb.setContentDescription("מצב חג: הגדרות ועותקים לאוטומציות של שבת");
+        lb.setOnClickListener(v -> {
+            if (!editMode) holidayMenu();
         });
-        g.addView(sw);
-        return g;
+        return lb;
     }
 
     private String holidayName() {
@@ -1499,8 +1511,83 @@ public class MainActivity extends Activity {
         return describe(e);
     }
 
-    /** Step 1: list the account's automations and let the user choose which one to edit. */
-    private void holidayPick() {
+    private HolidayCopies.Cloud holidayCloud() {
+        final TuyaClient c = client;
+        return new HolidayCopies.Cloud() {
+            public org.json.JSONObject get(long home, String id) throws Exception {
+                return c.getAutomation(home, id);
+            }
+
+            public String create(long home, org.json.JSONObject body) throws Exception {
+                return c.createAutomation(home, body);
+            }
+
+            public void enable(long home, String id, boolean on) throws Exception {
+                c.setAutomationEnabled(home, id, on);
+            }
+
+            public void delete(long home, String id) throws Exception {
+                c.deleteAutomation(home, id);
+            }
+
+            public String findByName(long home, String name) throws Exception {
+                org.json.JSONArray a = c.listAutomations(home);
+                for (int i = 0; i < a.length(); i++) {
+                    org.json.JSONObject o = a.getJSONObject(i);
+                    if (name.equals(o.optString("name"))) return o.optString("automation_id", o.optString("id"));
+                }
+                return "";
+            }
+        };
+    }
+
+    private void holidayMenu() {
+        List<String> items = new ArrayList<>();
+        List<Runnable> acts = new ArrayList<>();
+        items.add("מצב נוכחי");
+        acts.add(this::holidayShowStatus);
+        items.add("בחירת האוטומציות של שבת");
+        acts.add(this::holidayPickAutos);
+        items.add("יצירת עותקים לחג הקרוב עכשיו");
+        acts.add(() -> holidaySyncNow(true));
+        items.add("בדיקת עותק (ניסוי)");
+        acts.add(this::holidayPickTest);
+        items.add("מחיקת כל העותקים");
+        acts.add(this::holidayDeleteAll);
+        if (!store.holiday.isEmpty()) {
+            items.add("החזרת אוטומציה שנערכה בניסוי הקודם: " + holidayName());
+            acts.add(this::holidayRestoreAsk);
+        }
+        new AlertDialog.Builder(this, android.R.style.Theme_Material_Light_Dialog_Alert)
+                .setTitle("מצב חג")
+                .setItems(items.toArray(new CharSequence[0]), (d, which) -> acts.get(which).run())
+                .setNegativeButton("סגירה", null)
+                .show();
+    }
+
+    private void holidayShowStatus() {
+        StringBuilder sb = new StringBuilder();
+        List<HolidayCopies.Auto> autos = HolidayCopies.parseAutos(store.holidayAutos);
+        sb.append("אוטומציות שנבחרו:\n");
+        if (autos.isEmpty()) sb.append("• אין. בחרו אוטומציות של שבת בתפריט.\n");
+        for (HolidayCopies.Auto a : autos) sb.append("• ").append(a.name).append('\n');
+        List<HolidayCopies.Copy> copies = HolidayCopies.parseCopies(store.holidayCopies);
+        sb.append("\nהעתקים קיימים:\n");
+        if (copies.isEmpty()) sb.append("• אין\n");
+        for (HolidayCopies.Copy c : copies) sb.append("• ").append(c.name).append(" (עד ").append(c.lastDay).append(")\n");
+        YomTov.Segment next = HolidayCopies.nextHoliday(todayYmd(), 60);
+        if (next != null) sb.append("\nהחג הבא: ").append(next.name).append(", ").append(next.days.get(0)).append('\n');
+        sb.append("\nהעתקים נוצרים אוטומטית עד 14 יום לפני חג, ונמחקים אחריו. האפליקציה לא כותבת ל-Tuya בשישי, בשבת, בערב חג ובחג.");
+        if (!holidayLog.isEmpty()) sb.append("\n\nהפעולה האחרונה:\n").append(holidayLog);
+        new AlertDialog.Builder(this, android.R.style.Theme_Material_Light_Dialog_Alert)
+                .setTitle("מצב חג")
+                .setMessage(sb.toString().trim())
+                .setPositiveButton("אישור", null)
+                .show();
+    }
+
+    /** Loads the account's automations (background thread) and hands them to {@code then} on the UI thread. */
+    private void holidayLoadAutomations(java.util.function.Consumer<List<AutoEntry>> then) {
         if (client == null) {
             holidayStatus("אין חיבור ל-Tuya Cloud.", false);
             return;
@@ -1526,20 +1613,8 @@ public class MainActivity extends Activity {
                 }
                 ui.post(() -> {
                     holidayStatus(null, false);
-                    if (found.isEmpty()) {
-                        holidayStatus("לא נמצאו אוטומציות בחשבון.", false);
-                        return;
-                    }
-                    CharSequence[] items = new CharSequence[found.size()];
-                    for (int i = 0; i < items.length; i++) {
-                        AutoEntry e = found.get(i);
-                        items[i] = e.name + "\n" + HolidayMode.summary(e.json) + (e.enabled ? "" : " · כבויה");
-                    }
-                    new AlertDialog.Builder(this, android.R.style.Theme_Material_Light_Dialog_Alert)
-                            .setTitle("איזו אוטומציה לערוך?")
-                            .setItems(items, (d, which) -> holidayPlan(found.get(which)))
-                            .setNegativeButton("ביטול", null)
-                            .show();
+                    if (found.isEmpty()) holidayStatus("לא נמצאו אוטומציות בחשבון.", false);
+                    else then.accept(found);
                 });
             } catch (Exception e) {
                 final String m = holidayError(e);
@@ -1548,88 +1623,163 @@ public class MainActivity extends Activity {
         });
     }
 
-    /** Step 2: fetch the full definition and show exactly what would change. */
-    private void holidayPlan(AutoEntry entry) {
-        holidayStatus("קורא את האוטומציה…", true);
-        cmd.execute(() -> {
-            try {
-                org.json.JSONObject detail = client.getAutomation(entry.homeId, entry.id);
-                // The list item sometimes has the background when the detail has none.
-                Object listBg = entry.json.opt("background");
-                if (HolidayMode.isBlank(detail.opt("background")) && !HolidayMode.isBlank(listBg)) {
-                    detail.put("background", listBg);
-                }
-                HolidayMode.Plan plan = HolidayMode.plan(detail, HolidayMode.TUESDAY);
-                ui.post(() -> {
-                    holidayStatus(null, false);
-                    StringBuilder sb = new StringBuilder();
-                    for (String n : plan.notes) sb.append("• ").append(n).append('\n');
-                    AlertDialog.Builder b = new AlertDialog.Builder(this, android.R.style.Theme_Material_Light_Dialog_Alert)
-                            .setTitle(entry.name)
-                            .setMessage(sb.toString().trim()
-                                    + (plan.body == null ? "\n\nאין מה לעדכן." : "\n\nהמקור יישמר ואפשר להחזיר אותו בכיבוי המתג."))
-                            .setNegativeButton("ביטול", null);
-                    if (plan.body != null) b.setPositiveButton("הוסף יום שלישי", (d, w) -> holidayApply(entry, detail, plan.body));
-                    b.show();
-                });
-            } catch (Exception e) {
-                final String m = holidayError(e);
-                ui.post(() -> holidayStatus(m, false));
+    private static String autoLabel(AutoEntry e) {
+        return e.name + "\n" + HolidayMode.summary(e.json) + (e.enabled ? "" : " · כבויה");
+    }
+
+    /** Multi-select of the Shabbat automations; those whose name has "שבת" are pre-selected the first time. */
+    private void holidayPickAutos() {
+        holidayLoadAutomations(found -> {
+            List<HolidayCopies.Auto> chosen = HolidayCopies.parseAutos(store.holidayAutos);
+            CharSequence[] items = new CharSequence[found.size()];
+            boolean[] on = new boolean[found.size()];
+            for (int i = 0; i < items.length; i++) {
+                AutoEntry e = found.get(i);
+                items[i] = autoLabel(e);
+                boolean was = false;
+                for (HolidayCopies.Auto a : chosen) if (a.id.equals(e.id)) was = true;
+                on[i] = chosen.isEmpty() ? e.name.contains("שבת") : was;
             }
+            new AlertDialog.Builder(this, android.R.style.Theme_Material_Light_Dialog_Alert)
+                    .setTitle("אילו אוטומציות להעתיק לחג?")
+                    .setMultiChoiceItems(items, on, (d, which, checked) -> on[which] = checked)
+                    .setPositiveButton("שמירה", (d, w) -> {
+                        List<HolidayCopies.Auto> out = new ArrayList<>();
+                        for (int i = 0; i < on.length; i++) {
+                            if (!on[i]) continue;
+                            HolidayCopies.Auto a = new HolidayCopies.Auto();
+                            a.homeId = found.get(i).homeId;
+                            a.id = found.get(i).id;
+                            a.name = found.get(i).name;
+                            out.add(a);
+                        }
+                        store.holidayAutos = HolidayCopies.autosJson(out);
+                        store.save();
+                        render();
+                        showToast(out.isEmpty() ? "לא נבחרו אוטומציות" : "נשמרו " + out.size() + " אוטומציות");
+                    })
+                    .setNegativeButton("ביטול", null)
+                    .show();
         });
     }
 
-    /** Step 3: save the original first, then write, read back and check. */
-    private void holidayApply(AutoEntry entry, org.json.JSONObject original, org.json.JSONObject body) {
-        try {
-            store.holiday = new org.json.JSONObject().put("homeId", entry.homeId).put("id", entry.id)
-                    .put("name", entry.name).put("original", original).toString();
-            store.save();
-        } catch (Exception e) {
-            holidayStatus(holidayError(e), false);
+    /** Applies what a run changed to the saved list of copies (UI thread). */
+    private void holidayApplyResult(HolidayCopies.Result r) {
+        List<HolidayCopies.Copy> copies = HolidayCopies.parseCopies(store.holidayCopies);
+        for (HolidayCopies.Copy gone : r.removed) {
+            for (int i = copies.size() - 1; i >= 0; i--) if (copies.get(i).id.equals(gone.id)) copies.remove(i);
+        }
+        copies.addAll(r.created);
+        store.holidayCopies = HolidayCopies.copiesJson(copies);
+        store.save();
+        StringBuilder sb = new StringBuilder();
+        for (String l : r.log) sb.append("• ").append(l).append('\n');
+        holidayLog = sb.toString().trim();
+        holidayDetails = r.details;
+    }
+
+    /** Creates the copies of the coming holidays and deletes finished ones, by hand or on the timer. */
+    private void holidaySyncNow(boolean manual) {
+        if (client == null) {
+            if (manual) holidayStatus("אין חיבור ל-Tuya Cloud.", false);
             return;
         }
-        holidayStatus("מעדכן…", true);
+        List<HolidayCopies.Auto> autos = HolidayCopies.parseAutos(store.holidayAutos);
+        if (autos.isEmpty()) {
+            if (manual) holidayStatus("עוד לא נבחרו אוטומציות. בחרו אותן בתפריט מצב חג.", false);
+            return;
+        }
+        List<HolidayCopies.Copy> copies = HolidayCopies.parseCopies(store.holidayCopies);
+        final String today = todayYmd();
+        holidayLastSync = System.currentTimeMillis();
+        holidayBusy = true;
+        if (manual) holidayStatus("יוצר עותקים…", true);
         cmd.execute(() -> {
-            String result;
-            Exception failure = null;
-            boolean dropBackup = false;
-            try {
-                holidayPut(entry.homeId, entry.id, body);
-                result = holidayCheck(entry.homeId, entry.id, body, original);
-                if (result == null) result = "הוסף יום שלישי ל„" + entry.name + "“.";
-            } catch (Exception e) {
-                failure = e;
-                if (holidayUnchanged(entry.homeId, entry.id, original)) {
-                    dropBackup = true;   // Tuya refused the write and nothing changed: no switch stuck on
-                    result = "העדכון נכשל והאוטומציה לא שונתה (" + holidayError(e) + ").";
-                } else {
-                    result = "העדכון נכשל (" + holidayError(e) + ") והאוטומציה אולי השתנתה. הגרסה המקורית שמורה: כיבוי המתג יחזיר אותה.";
-                }
-            }
-            final String m = result;
-            final boolean drop = dropBackup;
-            final String details = failure == null ? null
-                    : holidayError(failure) + "\n\nPUT /v1.0/homes/" + entry.homeId + "/automations/" + entry.id
-                    + "\n" + body + "\n\nGET detail:\n" + original;
+            HolidayCopies.Result r = HolidayCopies.sync(holidayCloud(), autos, copies, today, 14);
             ui.post(() -> {
-                holidayDetails = details;
-                if (drop) {
-                    store.holiday = "";
-                    store.save();
+                holidayApplyResult(r);
+                if (manual) {
+                    holidayStatus(r.log.isEmpty() ? "אין מה לעדכן: אין חג ב-14 הימים הקרובים, וכל ההעתקים קיימים." : holidayLog, false);
+                } else {   // on the timer: no dialog on the wall tablet, only a toast; details are in the menu
+                    holidayBusy = false;
+                    if (r.failed) showToast("מצב חג: שגיאה ביצירת העתקים. פרטים בתפריט מצב חג");
+                    else if (!r.created.isEmpty() || !r.removed.isEmpty()) {
+                        showToast("מצב חג: נוצרו " + r.created.size() + " עותקים, נמחקו " + r.removed.size());
+                    }
+                    if (!editMode) render();
                 }
-                holidayStatus(m, false);
             });
         });
     }
 
-    /** The background image from Tuya's own sample request for "Modify an automation" (the docs define no other value). */
-    private static final String SAMPLE_BACKGROUND = "https://images.tuyacn.com/smart/rule/cover/bedroom.png";
+    /** Called from the periodic tick: at most every three hours, never on Friday, Shabbat, erev chag or chag. */
+    private void holidayAutoSync() {
+        if (client == null || holidayBusy || editMode) return;
+        if (System.currentTimeMillis() - holidayLastSync < 3 * 3600_000L) return;
+        if (HolidayCopies.parseAutos(store.holidayAutos).isEmpty()) return;
+        if (HolidayCopies.quietDay(todayYmd())) return;
+        holidaySyncNow(false);
+    }
+
+    /** Live check of the whole cycle: a one-time copy a few minutes from now, to look at in Smart Life. */
+    private void holidayPickTest() {
+        holidayLoadAutomations(found -> {
+            CharSequence[] items = new CharSequence[found.size()];
+            for (int i = 0; i < items.length; i++) items[i] = autoLabel(found.get(i));
+            new AlertDialog.Builder(this, android.R.style.Theme_Material_Light_Dialog_Alert)
+                    .setTitle("עותק בדיקה: מאיזו אוטומציה?")
+                    .setItems(items, (d, which) -> holidayRunTest(found.get(which)))
+                    .setNegativeButton("ביטול", null)
+                    .show();
+        });
+    }
+
+    private void holidayRunTest(AutoEntry e) {
+        final HolidayCopies.Auto a = new HolidayCopies.Auto();
+        a.homeId = e.homeId;
+        a.id = e.id;
+        a.name = e.name;
+        java.util.Calendar c = java.util.Calendar.getInstance(Shabbat.TZ, Locale.US);
+        c.add(java.util.Calendar.MINUTE, 5);
+        final String today = String.format(Locale.US, "%04d%02d%02d", c.get(java.util.Calendar.YEAR), c.get(java.util.Calendar.MONTH) + 1,
+                c.get(java.util.Calendar.DAY_OF_MONTH));
+        final String hhmm = String.format(Locale.US, "%02d:%02d", c.get(java.util.Calendar.HOUR_OF_DAY), c.get(java.util.Calendar.MINUTE));
+        holidayStatus("יוצר עותק בדיקה…", true);
+        cmd.execute(() -> {
+            HolidayCopies.Result r = HolidayCopies.test(holidayCloud(), a, today, hhmm);
+            ui.post(() -> {
+                holidayApplyResult(r);
+                holidayStatus(holidayLog, false);
+            });
+        });
+    }
+
+    private void holidayDeleteAll() {
+        List<HolidayCopies.Copy> copies = HolidayCopies.parseCopies(store.holidayCopies);
+        if (copies.isEmpty()) {
+            holidayStatus("אין העתקים למחוק.", false);
+            return;
+        }
+        new AlertDialog.Builder(this, android.R.style.Theme_Material_Light_Dialog_Alert)
+                .setTitle("למחוק את כל העותקים?")
+                .setMessage(copies.size() + " עותקים זמניים יימחקו מ-Tuya. האוטומציות המקוריות לא ייפגעו.")
+                .setPositiveButton("מחיקה", (d, w) -> {
+                    holidayStatus("מוחק…", true);
+                    cmd.execute(() -> {
+                        HolidayCopies.Result r = HolidayCopies.deleteAll(holidayCloud(), copies);
+                        ui.post(() -> {
+                            holidayApplyResult(r);
+                            holidayStatus(holidayLog.isEmpty() ? "אין מה למחוק" : holidayLog, false);
+                        });
+                    });
+                })
+                .setNegativeButton("ביטול", null)
+                .show();
+    }
 
     /**
-     * Writes the automation. Tuya requires a background; an automation made in the app may have none, so an empty one
-     * is tried first, and if Tuya refuses it for that reason the documented sample image is used (it only sets the
-     * cover picture).
+     * Writes the automation (legacy restore of the earlier weekday experiment). Tuya requires a background; an empty
+     * one is tried first, and if Tuya refuses it for that reason the documented sample image is used.
      */
     private void holidayPut(long homeId, String id, org.json.JSONObject body) throws Exception {
         try {
@@ -1637,7 +1787,7 @@ public class MainActivity extends Activity {
         } catch (TuyaClient.ApiException e) {
             String msg = String.valueOf(e.getMessage()).toLowerCase(java.util.Locale.ROOT);
             if (!msg.contains("background") || !body.optString("background").isEmpty()) throw e;
-            body.put("background", SAMPLE_BACKGROUND);
+            body.put("background", HolidayMode.SAMPLE_BACKGROUND);
             client.updateAutomation(homeId, id, body);
         }
     }
@@ -2298,7 +2448,7 @@ public class MainActivity extends Activity {
         TextView t = Views.text(this, "פעולות מהירות", 15, pal.text, true);
         shadow(t);
         head.addView(t, new LinearLayout.LayoutParams(0, -2, 1));
-        head.addView(holidaySwitch());
+        head.addView(holidayLabel());
         TextView chip = Views.text(this, "", 12, pal.text, false);
         onChip = chip;
         updateOnChip();

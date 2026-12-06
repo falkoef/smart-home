@@ -176,6 +176,21 @@ public class TuyaClient {
         call("PUT", "/v1.0/homes/" + homeId + "/automations/" + id, body.toString());
     }
 
+    /** Creates an automation; returns its id ("" if Tuya answered with something that is not an id). */
+    public String createAutomation(long homeId, JSONObject body) throws Exception {
+        Object r = call("POST", "/v1.0/homes/" + homeId + "/automations", body.toString());
+        if (r instanceof JSONObject) {
+            JSONObject o = (JSONObject) r;
+            return o.optString("automation_id", o.optString("id", ""));
+        }
+        String id = r == null ? "" : String.valueOf(r);
+        return "true".equals(id) || "false".equals(id) || "null".equals(id) ? "" : id;
+    }
+
+    public void deleteAutomation(long homeId, String id) throws Exception {
+        call("DELETE", "/v1.0/homes/" + homeId + "/automations/" + id, null);
+    }
+
     public void setAutomationEnabled(long homeId, String id, boolean enabled) throws Exception {
         call("PUT", "/v1.0/homes/" + homeId + "/automations/" + id + "/actions/" + (enabled ? "enable" : "disable"), null);
     }
