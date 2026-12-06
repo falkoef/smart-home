@@ -131,9 +131,10 @@ final class ScreenSaver extends FrameLayout {
     }
 
     private void updateClock() {
-        clock.setText(new SimpleDateFormat("HH:mm", Locale.US).format(new Date()));
         long now = System.currentTimeMillis();
-        if (running) ui.postDelayed(this::updateClock, 60_000 - now % 60_000 + 50);
+        clock.setText(new SimpleDateFormat("HH:mm", Locale.US).format(new Date(now)));
+        ColonBlink.apply(clock, (now / 1000) % 2 == 0);
+        if (running) ui.postDelayed(this::updateClock, 1000 - now % 1000 + 5);
     }
 
     private final Runnable advance = this::next;
