@@ -2,59 +2,90 @@ package com.elchanan.smarthome;
 
 import android.animation.ValueAnimator;
 import android.content.Context;
+import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.Paint;
-import android.graphics.Path;
+import android.graphics.PorterDuff;
+import android.graphics.PorterDuffColorFilter;
+import android.graphics.RadialGradient;
+import android.graphics.RectF;
+import android.graphics.Shader;
 import android.os.Build;
 import android.os.SystemClock;
 import android.view.View;
 
 /**
- * Air coming out of the AC: wavy streams drifting down and fanning out from the outlet. The colour says what
- * kind of air (cold, hot, fan, dry, auto) and the number and speed of the streams say how strong (fan speed).
- * Draws nothing while the AC is off. The phase comes from the system clock, so re-rendering the card does not
- * restart the animation. Runs only while visible and when the system has animations on.
+ * Air coming out of the AC as soft vapour: puffs leave the outlet along the top edge, drift down, swell, spread
+ * out and fade. The colour says what kind of air (blue = cold, yellow = hot, white = fan / dry / auto) and the
+ * amount, opacity, speed and spread of the vapour say how strong (fan speed). Draws nothing while the AC is off.
+ * Every puff is a pure function of (clock, index), so re-rendering the card does not restart the animation.
+ * Runs only while visible and when the system has animations on.
  */
 final class AirflowView extends View {
 
-    private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
-    private final Path path = new Path();
+    private static final int SPRITE = 64;
+    /** One soft round puff (white, alpha falls off to the edge), tinted and scaled for every particle. */
+    private static Bitmap sprite;
+
+    private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
+    private final RectF dst = new RectF();
     private boolean on;
-    private int color;
-    private int streams = 6;
-    private float speed = 0.9f;
+    private int color = 0xFFFFFFFF;
+    private int count = 20;        // puffs alive at once
+    private float speed = 0.55f;   // life cycles per second
+    private float opacity = 0.5f;  // peak alpha of one puff
+    private float size = 1f;       // how big the puffs swell
+    private float spread = 0.3f;   // how far they fan out sideways
     private boolean running;
 
     AirflowView(Context c) {
         super(c);
-        paint.setStyle(Paint.Style.STROKE);
-        paint.setStrokeCap(Paint.Cap.ROUND);
-        paint.setStrokeJoin(Paint.Join.ROUND);
         setWillNotDraw(false);
+        if (sprite == null) sprite = makeSprite();
     }
 
-    /** Tuya mode (0 cool, 1 heat, 2 auto, 3 fan, 4 dry) and wind (0 auto, 1 low, 2 mid, 3 high). */
-    void set(boolean on, int mode, int wind) {
+    private static Bitmap makeSprite() {
+        Bitmap b = Bitmap.createBitmap(SPRITE, SPRITE, Bitmap.Config.ARGB_8888);
+        Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+        float r = SPRITE / 2f;
+        p.setShader(new RadialGradient(r, r, r,
+                new int[]{0xFFFFFFFF, 0xC8FFFFFF, 0x80FFFFFF, 0x3CFFFFFF, 0x10FFFFFF, 0x00FFFFFF},
+                new float[]{0f, 0.2f, 0.4f, 0.6f, 0.8f, 1f}, Shader.TileMode.CLAMP));
+        new Canvas(b).drawCircle(r, r, r, p);
+        return b;
+    }
+
+    /** Tuya mode (0 cool, 1 heat, 2 auto, 3 fan, 4 dry), wind (0 auto, 1 low, 2 mid, 3 high), and the theme. */
+    void set(boolean on, int mode, int wind, boolean dark) {
         this.on = on;
-        color = colorFor(mode);
+        color = colorFor(mode, dark);
         int level = wind == 1 ? 1 : wind == 3 ? 3 : 2;   // auto looks like medium
-        streams = 2 + level * 2;
-        speed = 0.45f + level * 0.3f;
+        count = level == 1 ? 9 : level == 2 ? 16 : 26;
+        speed = level == 1 ? 0.32f : level == 2 ? 0.5f : 0.75f;
+        opacity = level == 1 ? 0.45f : level == 2 ? 0.6f : 0.7f;
+        size = level == 1 ? 0.8f : level == 2 ? 1f : 1.25f;
+        spread = level == 1 ? 0.12f : level == 2 ? 0.28f : 0.45f;
+        paint.setColorFilter(new PorterDuffColorFilter(color, PorterDuff.Mode.SRC_IN));
         invalidate();
     }
 
-    static int colorFor(int mode) {
+    /** White vapour would vanish on the light theme's card, so there it is a pale cool grey. */
+    static int colorFor(int mode, boolean dark) {
         switch (mode) {
-            case 0: return 0xFF6EC3FF;   // cold
-            case 1: return 0xFFFF9A3C;   // hot
-            case 3: return 0xFFB8C4D4;   // fan: light grey-blue, still visible on a light card
-            case 4: return 0xFF5ED0B8;   // dry
-            default: return 0xFFA898F0;  // auto
+            case 0: return 0xFF5AB4FF;                        // cold: blue
+            case 1: return 0xFFFFD23C;                        // hot: yellow
+            default: return dark ? 0xFFFFFFFF : 0xFFB4C0CE;   // fan, dry, auto: white
         }
     }
 
     private static boolean animationsOn() {
         return Build.VERSION.SDK_INT < 26 || ValueAnimator.areAnimatorsEnabled();
+    }
+
+    /** A fixed pseudo-random number in [0, 1) for puff i and channel k. */
+    private static float rnd(int i, int k) {
+        double v = Math.sin(i * 12.9898 + k * 78.233) * 43758.5453;
+        return (float) (v - Math.floor(v));
     }
 
     @Override
@@ -79,31 +110,28 @@ final class AirflowView extends View {
     protected void onDraw(Canvas canvas) {
         float w = getWidth(), h = getHeight();
         if (!on || w == 0 || h == 0) return;
-        float d = getResources().getDisplayMetrics().density;
         float t = SystemClock.uptimeMillis() / 1000f;
-        paint.setStrokeWidth(2.2f * d);
-        float left = w * 0.12f, span = w * 0.76f, mid = w / 2f;
-        float seg = h * 0.8f;                      // length of one puff of air
-        for (int i = 0; i < streams; i++) {
-            float x0 = streams == 1 ? mid : left + span * i / (streams - 1);
-            for (int k = 0; k < 2; k++) {          // two puffs per stream, half a cycle apart
-                float p = ((t * speed + i * 0.37f + k * 0.5f) % 1f + 1f) % 1f;
-                float y0 = -seg + p * (h + seg);
-                int alpha = Math.round(255 * 0.85f * (float) Math.sin(Math.PI * p));
-                if (alpha <= 0) continue;
-                paint.setColor((color & 0x00FFFFFF) | (alpha << 24));
-                path.reset();
-                boolean first = true;
-                for (int j = 0; j <= 10; j++) {
-                    float y = y0 + seg * j / 10f;
-                    if (y < 0 || y > h) continue;
-                    float fan = (x0 - mid) * 0.22f * (y / h);       // streams spread out as they fall
-                    float x = x0 + fan + (float) Math.sin(y / h * Math.PI * 1.6 + i) * 2.8f * d;
-                    if (first) path.moveTo(x, y); else path.lineTo(x, y);
-                    first = false;
-                }
-                if (!first) canvas.drawPath(path, paint);
-            }
+        float mid = w / 2f, half = w * 0.30f;   // the outlet is the middle 60% of the top edge
+        for (int i = 0; i < count; i++) {
+            float sp = speed * (0.8f + 0.4f * rnd(i, 1));
+            float p = t * sp + rnd(i, 2);
+            p -= (float) Math.floor(p);                       // age of this puff, 0..1
+            float x0 = mid + (rnd(i, 3) * 2f - 1f) * half;    // where on the outlet it leaves
+            float ease = 1f - (1f - p) * (1f - p);            // fast out of the outlet, slows down
+            float r = h * (0.2f + 0.45f * ease) * size * (0.75f + 0.5f * rnd(i, 4));
+            // Keep the visible part of the puff inside the view, so it is never cut by a hard edge.
+            float top = r * 0.45f, bottom = h - r * 0.75f;
+            float y = top + Math.max(0f, bottom - top) * ease;
+            float x = x0 + (x0 - mid) * spread * ease
+                    + (float) Math.sin(t * 1.3f + i * 2.1f + p * 3f) * h * 0.06f * (0.3f + p);
+            x = Math.max(r * 0.6f, Math.min(w - r * 0.6f, x));   // no hard cut at the sides either
+            // Quick appearance at the outlet, long soft fade, gone before the bottom edge.
+            float env = Math.min(1f, p / 0.12f) * (1f - p) * (1f - p);
+            int a = Math.round(255 * opacity * env);
+            if (a <= 0) continue;
+            paint.setAlpha(a);
+            dst.set(x - r, y - r, x + r, y + r);
+            canvas.drawBitmap(sprite, null, dst, paint);
         }
         if (running) postInvalidateOnAnimation();
     }

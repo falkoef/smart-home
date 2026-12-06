@@ -1516,7 +1516,7 @@ public class MainActivity extends Activity {
         cap.setSingleLine(true);
         left.addView(cap, new LinearLayout.LayoutParams(-2, -2));
 
-        // The indoor unit, big, with the air coming out of it: colour = kind of air, streams = fan speed.
+        // The indoor unit, big, with vapour coming out of it: colour = kind of air, amount = fan speed.
         LinearLayout mid = column();
         mid.setGravity(Gravity.CENTER_HORIZONTAL);
         mid.setPadding(dp(wide ? 8 : 4), 0, dp(wide ? 8 : 4), 0);
@@ -1524,11 +1524,12 @@ public class MainActivity extends Activity {
         int unitH = wide ? (tight ? 70 : 88) : 52;
         mid.addView(unit, new LinearLayout.LayoutParams(-1, dp(unitH)));
         AirflowView air = new AirflowView(this);
-        air.set(acKnown && acPower && acError == null, acMode, acWind);
+        air.set(acKnown && acPower && acError == null, acMode, acWind, pal.dark);
         air.setContentDescription(!acKnown ? "טוען…" : !acPower ? "המזגן כבוי"
                 : "מצב " + Model.acModeName(acMode) + ", מהירות " + Model.acWindName(acWind));
-        LinearLayout.LayoutParams alp = new LinearLayout.LayoutParams(dp(unitH * 3 * 0.85f), dp(wide ? (tight ? 36 : 48) : 34));
+        LinearLayout.LayoutParams alp = new LinearLayout.LayoutParams(dp(unitH * 3 * 0.85f), dp(wide ? (tight ? 52 : 64) : 44));
         alp.gravity = Gravity.CENTER_HORIZONTAL;
+        alp.topMargin = -dp(wide ? 16 : 10);   // the vapour starts right at the unit's outlet
         mid.addView(air, alp);
 
         FrameLayout power = new FrameLayout(this);

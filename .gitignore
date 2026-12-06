@@ -7,3 +7,4 @@ dist/
 # Screenshot harness output (tools/screenshot)
 tools/screenshot/target/
 tools/screenshot/src/test/resources/
+out_media/
