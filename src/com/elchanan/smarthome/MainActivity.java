@@ -814,6 +814,7 @@ public class MainActivity extends Activity {
     private void buildWidgets(LinearLayout parent, boolean wideColumn) {
         for (int i = 0; i < store.widgetOrder.size(); i++) {
             String id = store.widgetOrder.get(i);
+            if (store.hiddenWidgets.contains(id)) continue;
             View card;
             if (UiStore.W_CLOCK.equals(id)) card = clockWidget();
             else if (UiStore.W_WEATHER.equals(id)) card = weatherWidget();
@@ -828,10 +829,45 @@ public class MainActivity extends Activity {
             wrap.setOnLongClickListener(lc);
             card.setOnLongClickListener(lc);
             Dragger.attach(card, "w:" + id, () -> editMode, this::onDrop);
-            if (editMode) wrap.setForeground(Views.shape(0, pal.dark ? 0x99FFFFFF : 0x80000000, dp(2), dp(20)));
+            if (editMode) {
+                wrap.setForeground(Views.shape(0, pal.dark ? 0x99FFFFFF : 0x80000000, dp(2), dp(20)));
+                TextView hide = Views.text(this, "הסתר", 13, 0xFFFFFFFF, true);
+                hide.setGravity(Gravity.CENTER);
+                hide.setPadding(dp(12), dp(6), dp(12), dp(6));
+                hide.setBackground(Views.shape(0xCC000000, 0, 0, dp(14)));
+                hide.setOnClickListener(v -> {
+                    store.hiddenWidgets.add(id);
+                    store.save();
+                    editResize = true;
+                    render();
+                });
+                FrameLayout.LayoutParams hp = new FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.START);
+                hp.setMargins(dp(8), dp(8), dp(8), dp(8));
+                wrap.addView(hide, hp);
+            }
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
             if (parent.getChildCount() > 0) lp.topMargin = dp(12);
             parent.addView(wrap, lp);
+        }
+        if (editMode) {
+            for (String id : store.widgetOrder) {
+                if (!store.hiddenWidgets.contains(id)) continue;
+                String label = UiStore.W_CLOCK.equals(id) ? "שעון" : UiStore.W_WEATHER.equals(id) ? "מזג אוויר" : null;
+                if (label == null) continue;
+                TextView add = Views.text(this, "+ החזר ווידג׳ט: " + label, 15, pal.text, true);
+                add.setGravity(Gravity.CENTER);
+                add.setPadding(dp(12), dp(14), dp(12), dp(14));
+                add.setBackground(Glass.card(pal, dp(20), density()));
+                add.setOnClickListener(v -> {
+                    store.hiddenWidgets.remove(id);
+                    store.save();
+                    editResize = true;
+                    render();
+                });
+                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
+                if (parent.getChildCount() > 0) lp.topMargin = dp(12);
+                parent.addView(add, lp);
+            }
         }
         if (wideColumn && !visibleTiles().isEmpty()) {
             parent.addView(new View(this), new LinearLayout.LayoutParams(1, 0, 1));

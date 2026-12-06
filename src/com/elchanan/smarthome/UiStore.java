@@ -37,6 +37,7 @@ final class UiStore {
     String place = "";
     final List<String> tileOrder = new ArrayList<>();
     final List<String> widgetOrder = new ArrayList<>(Arrays.asList(W_CLOCK, W_WEATHER));
+    final java.util.Set<String> hiddenWidgets = new java.util.HashSet<>();   // widget ids the user hid
     final Map<String, Override> overrides = new HashMap<>();
     final Map<String, String> gangNames = new HashMap<>();   // "deviceId/code" -> name from Tuya
     final Map<String, Boolean> gangNamesTried = new HashMap<>();
@@ -66,6 +67,9 @@ final class UiStore {
                 widgetOrder.addAll(w);
                 for (String id : new String[]{W_CLOCK, W_WEATHER}) if (!widgetOrder.contains(id)) widgetOrder.add(id);
             }
+            List<String> hw = new ArrayList<>();
+            strings(o.optJSONArray("hiddenWidgets"), hw);
+            hiddenWidgets.addAll(hw);
             JSONObject t = o.optJSONObject("tiles");
             if (t != null) for (Iterator<String> it = t.keys(); it.hasNext(); ) {
                 String id = it.next();
@@ -109,6 +113,7 @@ final class UiStore {
             o.put("place", place);
             o.put("tileOrder", new JSONArray(tileOrder));
             o.put("widgetOrder", new JSONArray(widgetOrder));
+            o.put("hiddenWidgets", new JSONArray(new ArrayList<>(hiddenWidgets)));
             JSONObject t = new JSONObject();
             for (Map.Entry<String, Override> e : overrides.entrySet()) {
                 Override ov = e.getValue();
