@@ -14,8 +14,9 @@ import android.view.MotionEvent;
 import android.view.View;
 
 /**
- * Full-screen "good night" scene, {@link #DURATION_MS} long: the lights of a little house go out, its window-eyes
- * close, it puts on a night cap and falls asleep under the moon while "לילה טוב" fades in. The drawing is a pure
+ * Full-screen "good night" scene in a flat motion-graphics style, {@link #DURATION_MS} long: the night opens in a
+ * circle, a little house builds itself with overshoot, its lights go out one by one, its window-eyes close and it
+ * breathes asleep under a crescent moon while "לילה טוב" rises in; at the end the circle closes back. The drawing is a pure
  * function of the progress (0..1), so the screenshot tool can render any frame; the clock only feeds it.
  * With the system's animations turned off the scene shows one still frame for the same time.
  */
@@ -70,10 +71,6 @@ final class GoodnightView extends View {
         return Math.max(0f, Math.min(1f, (t - a) / (b - a)));
     }
 
-    private static float ease(float x) {
-        return x * x * (3 - 2 * x);
-    }
-
     private static int mix(int a, int b, float f) {
         int ar = a >> 16 & 255, ag = a >> 8 & 255, ab = a & 255, br = b >> 16 & 255, bg = b >> 8 & 255, bb = b & 255;
         return 0xFF000000 | (int) (ar + (br - ar) * f) << 16 | (int) (ag + (bg - ag) * f) << 8 | (int) (ab + (bb - ab) * f);
@@ -96,168 +93,251 @@ final class GoodnightView extends View {
         if (running) postInvalidateOnAnimation();
     }
 
-    /** One frame of the scene at progress t (0..1). */
-    void drawScene(Canvas c, float w, float h, float t) {
-        float fade = Math.min(seg(t, 0f, 0.08f), 1f - seg(t, 0.94f, 1f));
-        c.saveLayerAlpha(0, 0, w, h, (int) (255 * fade));
+    private static float easeOutBack(float x) {
+        float c1 = 1.70158f, c3 = c1 + 1f, y = x - 1f;
+        return 1f + c3 * y * y * y + c1 * y * y;
+    }
 
-        // Sky: dusk blue turning to deep night.
-        float dark = ease(seg(t, 0.05f, 0.55f));
-        p.setShader(new LinearGradient(0, 0, 0, h, mix(0xFF2A3F6B, 0xFF0B1226, dark), mix(0xFF16233F, 0xFF04070F, dark), Shader.TileMode.CLAMP));
+    private static float easeInOutCubic(float x) {
+        return x < 0.5f ? 4 * x * x * x : 1 - (float) Math.pow(-2 * x + 2, 3) / 2;
+    }
+
+    private static float easeOutCubic(float x) {
+        float y = 1f - x;
+        return 1f - y * y * y;
+    }
+
+    private static final int SKY_TOP = 0xFF101A38, SKY_BOT = 0xFF04070F, WALL = 0xFF4B3B57, ROOF = 0xFF7A3E4D,
+            DARK = 0xFF2B2033, LIGHT = 0xFFFFD27A, GLASS_OFF = 0xFF1B2440, MOON = 0xFFFFE6A0, INK = 0xFFE9DFF2;
+
+    /** One frame of the scene at progress t (0..1). Timings below are fractions of the 5 seconds. */
+    void drawScene(Canvas c, float w, float h, float t) {
+        float u = Math.min(w, h * 1.1f) / 100f;        // scene unit
+        float cx = w / 2f, ground = h * 0.66f;
+
+        // Circle wipe: the night opens from the centre and closes back into it at the end.
+        float diag = (float) Math.hypot(w, h) / 2f;
+        float open = easeInOutCubic(seg(t, 0f, 0.12f)) * (1f - easeInOutCubic(seg(t, 0.93f, 1f)));
+        if (open <= 0f) return;
+        c.save();
+        path.reset();
+        path.addCircle(cx, h * 0.5f, diag * open + 1, Path.Direction.CW);
+        c.clipPath(path);
+        p.setShader(new LinearGradient(0, 0, 0, h, SKY_TOP, SKY_BOT, Shader.TileMode.CLAMP));
         c.drawRect(0, 0, w, h, p);
         p.setShader(null);
+        // On the way out everything shrinks a little towards the centre.
+        float out = easeInOutCubic(seg(t, 0.93f, 1f));
+        c.scale(1f - 0.12f * out, 1f - 0.12f * out, cx, h * 0.5f);
 
-        float u = Math.min(w, h * 1.1f) / 100f;        // scene unit
-        float cx = w / 2f, ground = h * 0.70f;
-
-        // Stars.
-        float starA = ease(seg(t, 0.12f, 0.5f));
-        for (int i = 0; i < 38; i++) {
+        // Stars: four-point sparkles popping in one after another, then twinkling.
+        for (int i = 0; i < 26; i++) {
             float sx = ((i * 37 + 11) % 100) / 100f * w;
-            float sy = ((i * 53 + 7) % 60) / 100f * h;
-            float tw = 0.55f + 0.45f * (float) Math.sin(t * 22f + i * 1.7f);
-            p.setColor(0xFFFFFFFF);
-            p.setAlpha((int) (200 * starA * tw));
-            c.drawCircle(sx, sy, (0.28f + (i % 3) * 0.16f) * u, p);
+            float sy = (0.04f + ((i * 53 + 7) % 52) / 100f) * h;
+            if (Math.abs(sx - cx) < 26 * u && sy > ground - 40 * u) continue; // keep the house area clear
+            if (Math.hypot(sx - (cx - 32 * u), sy - (ground - 30 * u)) < 17 * u) continue; // and the moon's rings
+            float pop = easeOutBack(seg(t, 0.14f + (i % 13) * 0.018f, 0.24f + (i % 13) * 0.018f));
+            if (pop <= 0f) continue;
+            float tw = 0.75f + 0.25f * (float) Math.sin(t * 26f + i * 1.9f);
+            sparkle(c, sx, sy, (0.5f + (i % 3) * 0.3f) * u * pop * tw, 0xFFFFFFFF, (int) (230 * Math.min(1f, pop)));
         }
 
-        // Moon (top left) rising, a crescent made by a sky-coloured disc.
-        float mr = ease(seg(t, 0.05f, 0.5f));
-        float mx = cx - 32 * u, my = ground - 30 * u + (1 - mr) * 14 * u, mrad = 6 * u;
-        p.setShader(new RadialGradient(mx, my, mrad * 2.6f, new int[]{(int) (70 * mr) << 24 | 0xFFE6A0, 0x00FFE6A0}, new float[]{0.35f, 1f}, Shader.TileMode.CLAMP));
-        c.drawCircle(mx, my, mrad * 2.6f, p);
-        p.setShader(null);
-        p.setColor(0xFFFFE6A0);
-        p.setAlpha((int) (255 * mr));
-        c.drawCircle(mx, my, mrad, p);
-        p.setColor(mix(0xFF2A3F6B, 0xFF0B1226, dark));
-        p.setAlpha((int) (255 * mr));
-        c.drawCircle(mx + 3.2f * u, my - 1.6f * u, mrad * 0.92f, p);
+        // Moon: a disc swings in, then a sky-coloured disc slides over it to cut the crescent; rings pulse out.
+        float mIn = seg(t, 0.12f, 0.3f), mCut = easeInOutCubic(seg(t, 0.3f, 0.44f));
+        float mx = cx - 32 * u, my = ground - 30 * u, mrad = 6 * u;
+        if (mIn > 0f) {
+            float a = easeOutCubic(mIn);
+            float px = mx - (1f - a) * 18 * u, py = my + (1f - a) * 16 * u;
+            float s = easeOutBack(mIn);
+            for (int k = 0; k < 2; k++) {
+                float rp = seg(t, 0.44f + k * 0.16f, 0.8f + k * 0.16f);
+                if (rp <= 0f || rp >= 1f) continue;
+                p.setStyle(Paint.Style.STROKE);
+                p.setStrokeWidth(0.5f * u);
+                p.setColor(MOON);
+                p.setAlpha((int) (120 * (1f - rp)));
+                c.drawCircle(px, py, mrad * (1.2f + rp * 1.6f), p);
+                p.setStyle(Paint.Style.FILL);
+            }
+            p.setColor(MOON);
+            c.drawCircle(px, py, mrad * s, p);
+            p.setColor(mix(SKY_TOP, SKY_BOT, py / h));
+            c.drawCircle(px + (3.4f + (1f - mCut) * 8f) * u, py - 2f * u * mCut, mrad * 0.92f * s, p);
+        }
 
-        // Ground.
+        // Ground line drawing out from the centre.
+        float gl = easeInOutCubic(seg(t, 0.06f, 0.2f));
         p.setColor(0xFF0A1020);
         c.drawRect(0, ground, w, h, p);
+        p.setStyle(Paint.Style.STROKE);
+        p.setStrokeCap(Paint.Cap.ROUND);
+        p.setStrokeWidth(0.6f * u);
+        p.setColor(0xFF3A4670);
+        if (gl > 0f) c.drawLine(cx - 40 * u * gl, ground, cx + 40 * u * gl, ground, p);
+        p.setStyle(Paint.Style.FILL);
 
-        // House: breathes once it sleeps.
-        float sleep = seg(t, 0.55f, 0.7f);
-        float breathe = 1f + 0.012f * sleep * (float) Math.sin((t - 0.55f) * 6.2832f * 4f);
+        // The house, breathing (squash and stretch) once it is asleep.
+        float breath = (float) Math.sin(Math.max(0f, t - 0.56f) * 6.2832f * 3f) * seg(t, 0.56f, 0.64f);
         c.save();
-        c.scale(breathe, breathe, cx, ground);
+        c.scale(1f - 0.015f * breath, 1f + 0.03f * breath, cx, ground);
         float bw = 34 * u, bh = 22 * u, bl = cx - bw / 2, bt = ground - bh;
-        // Warm glow around the lit house, going out with the lights.
-        float lit = 1f - ease(seg(t, 0.22f, 0.5f));
-        p.setShader(new RadialGradient(cx, bt + bh * 0.4f, 34 * u, new int[]{(int) (70 * lit) << 24 | 0xFFC66B, 0x00FFC66B}, null, Shader.TileMode.CLAMP));
-        c.drawCircle(cx, bt + bh * 0.4f, 34 * u, p);
-        p.setShader(null);
-        // Chimney.
-        p.setColor(0xFF3A2C3F);
-        r.set(cx + 8 * u, bt - 14 * u, cx + 13 * u, bt - 4 * u);
-        c.drawRect(r, p);
-        // Body.
-        p.setColor(0xFF4B3B57);
-        r.set(bl, bt, bl + bw, ground);
-        c.drawRoundRect(r, 1.2f * u, 1.2f * u, p);
-        // Roof.
-        p.setColor(0xFF7A3E4D);
-        path.reset();
-        path.moveTo(bl - 3.5f * u, bt + 0.5f * u);
-        path.lineTo(cx, bt - 15 * u);
-        path.lineTo(bl + bw + 3.5f * u, bt + 0.5f * u);
-        path.close();
-        c.drawPath(path, p);
-        // Door.
-        p.setColor(0xFF2B2033);
-        r.set(cx - 3.2f * u, ground - 10 * u, cx + 3.2f * u, ground);
-        c.drawRoundRect(r, 3.2f * u, 3.2f * u, p);
-        p.setColor(0xFFFFC66B);
-        p.setAlpha(200);
-        c.drawCircle(cx + 1.8f * u, ground - 4.5f * u, 0.5f * u, p);
 
-        // Window-eyes: lit, then the "eyelid" closes and only a sleeping arc is left.
-        float close = ease(seg(t, 0.28f, 0.5f));
-        float[] ex = {cx - 8.5f * u, cx + 8.5f * u};
+        float off1 = seg(t, 0.34f, 0.37f), off2 = seg(t, 0.4f, 0.43f);   // lights out: right window, then left
+        float lit = 1f - 0.5f * (off1 + off2);
+        if (lit > 0f && seg(t, 0.14f, 0.3f) > 0f) {
+            p.setShader(new RadialGradient(cx, bt + bh * 0.4f, 34 * u,
+                    new int[]{(int) (70 * lit * seg(t, 0.2f, 0.3f)) << 24 | 0xFFC66B, 0x00FFC66B}, null, Shader.TileMode.CLAMP));
+            c.drawCircle(cx, bt + bh * 0.4f, 34 * u, p);
+            p.setShader(null);
+        }
+
+        // Chimney pops up from behind the roof.
+        float ch = easeOutBack(seg(t, 0.22f, 0.32f));
+        if (ch > 0f) {
+            p.setColor(0xFF3A2C3F);
+            c.drawRect(cx + 8 * u, bt - 4 * u - 10 * u * ch, cx + 13 * u, bt - 4 * u, p);
+        }
+        // Walls grow up out of the ground.
+        float body = easeOutBack(seg(t, 0.1f, 0.22f));
+        if (body > 0f) {
+            p.setColor(WALL);
+            r.set(bl, ground - bh * body, bl + bw, ground);
+            c.drawRoundRect(r, 1.2f * u, 1.2f * u, p);
+        }
+        // Roof drops in and lands with a bounce.
+        float roof = seg(t, 0.15f, 0.28f);
+        if (roof > 0f) {
+            float dy = (1f - easeOutBack(roof)) * -24 * u;
+            p.setColor(ROOF);
+            p.setAlpha((int) (255 * Math.min(1f, roof * 3f)));
+            path.reset();
+            path.moveTo(bl - 3.5f * u, bt + 0.5f * u + dy);
+            path.lineTo(cx, bt - 15 * u + dy);
+            path.lineTo(bl + bw + 3.5f * u, bt + 0.5f * u + dy);
+            path.close();
+            c.drawPath(path, p);
+            p.setAlpha(255);
+        }
+        // Door.
+        float door = easeOutBack(seg(t, 0.22f, 0.32f));
+        if (door > 0f) {
+            p.setColor(DARK);
+            float dw = 3.2f * u * door, dh = 10 * u * door;
+            r.set(cx - dw, ground - dh, cx + dw, ground);
+            c.drawRoundRect(r, dw, dw, p);
+            p.setColor(0xFFFFC66B);
+            c.drawCircle(cx + 1.8f * u, ground - 4.5f * u, 0.5f * u * door, p);
+        }
+
+        // Windows pop in lit, switch off one by one with a flash ring, then close like eyes.
+        float close = easeInOutCubic(seg(t, 0.46f, 0.56f));
         float ey = bt + 6.5f * u, ew = 8 * u, eh = 8 * u;
-        for (float x : ex) {
-            float vis = 1f - close;
-            // frame
-            p.setColor(0xFF2B2033);
+        for (int k = 0; k < 2; k++) {
+            float x = k == 0 ? cx + 8.5f * u : cx - 8.5f * u;   // right window first (RTL reading order)
+            float pop = easeOutBack(seg(t, 0.2f + k * 0.04f, 0.3f + k * 0.04f));
+            if (pop <= 0f) continue;
+            float off = k == 0 ? off1 : off2;
+            c.save();
+            c.scale(pop, pop, x, ey + eh / 2);
+            p.setColor(DARK);
             r.set(x - ew / 2 - 0.9f * u, ey - 0.9f * u, x + ew / 2 + 0.9f * u, ey + eh + 0.9f * u);
             c.drawRoundRect(r, 1.4f * u, 1.4f * u, p);
-            // glass: warm while lit, cooling to the night colour as the light goes out
-            p.setColor(mix(0xFFFFD27A, 0xFF1B2440, ease(seg(t, 0.22f, 0.5f))));
+            p.setColor(mix(LIGHT, GLASS_OFF, off));
             r.set(x - ew / 2, ey, x + ew / 2, ey + eh);
             c.drawRoundRect(r, 1f * u, 1f * u, p);
-            // eyelid coming down
-            p.setColor(0xFF4B3B57);
-            r.set(x - ew / 2 - 0.2f * u, ey - 0.2f * u, x + ew / 2 + 0.2f * u, ey + eh * close);
-            c.drawRect(r, p);
-            // sleeping arc
-            if (close > 0.7f) {
+            if (off < 1f) {
+                p.setColor(DARK);
+                p.setAlpha((int) (200 * (1f - off)));
+                c.drawRect(x - 0.3f * u, ey, x + 0.3f * u, ey + eh, p);
+                c.drawRect(x - ew / 2, ey + eh / 2 - 0.3f * u, x + ew / 2, ey + eh / 2 + 0.3f * u, p);
+                p.setAlpha(255);
+            }
+            // eyelid sliding down, then the sleeping arc
+            p.setColor(WALL);
+            c.drawRect(x - ew / 2 - 0.2f * u, ey - 0.2f * u, x + ew / 2 + 0.2f * u, ey + eh * close, p);
+            if (close > 0.6f) {
                 p.setStyle(Paint.Style.STROKE);
                 p.setStrokeCap(Paint.Cap.ROUND);
                 p.setStrokeWidth(0.9f * u);
-                p.setColor(0xFFE9DFF2);
-                p.setAlpha((int) (255 * seg(close, 0.7f, 1f)));
+                p.setColor(INK);
                 r.set(x - ew / 2 + 1f * u, ey + eh * 0.2f, x + ew / 2 - 1f * u, ey + eh * 0.9f);
-                c.drawArc(r, 20, 140, false, p);
+                c.drawArc(r, 20, 140f * seg(close, 0.6f, 1f), false, p);
                 p.setStyle(Paint.Style.FILL);
             }
-            if (vis > 0.01f) { // window cross bars while still lit
-                p.setColor(0xFF2B2033);
-                p.setAlpha((int) (200 * vis));
-                c.drawRect(x - 0.3f * u, ey, x + 0.3f * u, ey + eh * (1f - close * 0.5f), p);
+            c.restore();
+            // flash ring at the moment the light goes out
+            float ring = seg(t, (k == 0 ? 0.34f : 0.4f), (k == 0 ? 0.34f : 0.4f) + 0.1f);
+            if (ring > 0f && ring < 1f) {
+                p.setStyle(Paint.Style.STROKE);
+                p.setStrokeWidth(0.6f * u);
+                p.setColor(LIGHT);
+                p.setAlpha((int) (200 * (1f - ring)));
+                c.drawCircle(x, ey + eh / 2, (4 + 9 * easeOutCubic(ring)) * u, p);
+                p.setStyle(Paint.Style.FILL);
+                p.setAlpha(255);
             }
-        }
-        // Night cap dropping onto the roof, with a pom-pom that swings.
-        float cap = ease(seg(t, 0.45f, 0.62f));
-        if (cap > 0f) {
-            float dy = (1f - cap) * -20 * u;
-            p.setColor(0xFF5B8DEF);
-            p.setAlpha((int) (255 * cap));
-            path.reset();
-            path.moveTo(cx - 8 * u, bt - 9.5f * u + dy);
-            path.quadTo(cx - 2 * u, bt - 22 * u + dy, cx + 9 * u, bt - 17 * u + dy);
-            path.lineTo(cx + 9 * u, bt - 11.5f * u + dy);
-            path.lineTo(cx - 9.5f * u, bt - 7.5f * u + dy);
-            path.close();
-            c.drawPath(path, p);
-            p.setColor(0xFFF2F4FF);
-            p.setAlpha((int) (255 * cap));
-            float sw = (float) Math.sin(t * 25f) * 0.6f * u * sleep;
-            c.drawCircle(cx + 10.2f * u + sw, bt - 15.5f * u, 1.7f * u, p);
         }
         c.restore();
 
-        // Smoke from the chimney, drifting up slowly.
-        for (int i = 0; i < 3; i++) {
-            float k = ((t * 1.6f + i / 3f) % 1f);
-            p.setColor(0xFFCBD3E6);
-            p.setAlpha((int) (70 * (1f - k) * ease(seg(t, 0.4f, 0.6f))));
-            c.drawCircle(cx + 11 * u + (float) Math.sin(k * 5f + i) * 1.4f * u, bt - 16 * u - k * 14 * u, (1.2f + k * 1.8f) * u, p);
-        }
-
-        // Z z Z floating up and away.
+        // Z z Z: each pops in with an overshoot and floats up to the right.
         p.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
         p.setTextAlign(Paint.Align.CENTER);
         for (int i = 0; i < 3; i++) {
-            float z = seg(t, 0.6f + i * 0.08f, 0.95f);
-            if (z <= 0f) continue;
-            float k = (z * 1.4f) % 1f;
+            float life = seg(t, 0.56f + i * 0.1f, 0.56f + i * 0.1f + 0.34f);
+            if (life <= 0f || life >= 1f) continue;
+            float s = easeOutBack(seg(life, 0f, 0.3f));
+            float fly = easeOutCubic(life);
+            c.save();
+            float zx = cx + (15 + fly * 12) * u, zy = bt - 6 * u - fly * 18 * u;
+            c.rotate(-12 + 24 * fly, zx, zy);
+            c.scale(s, s, zx, zy);
             p.setColor(0xFFE9EEFF);
-            p.setAlpha((int) (230 * Math.sin(k * Math.PI)));
-            p.setTextSize((3.2f + i * 1.6f) * u);
-            c.drawText("Z", cx + (16 + i * 5 + k * 6) * u, bt - 4 * u - (k + i * 0.18f) * 14 * u, p);
+            p.setAlpha((int) (255 * (1f - seg(life, 0.65f, 1f))));
+            p.setTextSize((3.4f + i * 1.4f) * u);
+            c.drawText("Z", zx, zy, p);
+            c.restore();
         }
-
-        // The words.
-        float ta = ease(seg(t, 0.15f, 0.4f));
-        p.setTextSize(9 * u);
-        p.setColor(0xFFFFE6A0);
-        p.setAlpha((int) (255 * ta));
-        p.setShadowLayer(1.2f * u, 0, 0.3f * u, 0x99000000);
-        c.drawText("לילה טוב", cx, ground + (h - ground) * 0.55f + 3 * u * (1f - ta), p);
-        p.clearShadowLayer();
         p.setAlpha(255);
+
+        // "לילה טוב": each word rises out of a mask, right word first, then an underline draws right to left.
+        p.setTextAlign(Paint.Align.LEFT);
+        p.setTextSize(9 * u);
+        String w1 = "לילה", w2 = "טוב";
+        float a1 = p.measureText(w1), a2 = p.measureText(w2), gap = p.measureText(" ");
+        float total = a1 + gap + a2, base = ground + (h - ground) * 0.5f + 3 * u;
+        float right = cx + total / 2, left = cx - total / 2;
+        c.save();
+        c.clipRect(left - 4 * u, base - 12 * u, right + 4 * u, base + 3.2f * u);
+        p.setColor(MOON);
+        float s1 = easeOutBack(seg(t, 0.12f, 0.22f)), s2 = easeOutBack(seg(t, 0.16f, 0.26f));
+        if (s1 > 0f) c.drawText(w1, right - a1, base + (1f - s1) * 12 * u, p);
+        if (s2 > 0f) c.drawText(w2, left, base + (1f - s2) * 12 * u, p);
         c.restore();
+        float ul = easeInOutCubic(seg(t, 0.22f, 0.32f));
+        if (ul > 0f) {
+            p.setStyle(Paint.Style.STROKE);
+            p.setStrokeCap(Paint.Cap.ROUND);
+            p.setStrokeWidth(0.7f * u);
+            p.setColor(0xFF5B8DEF);
+            c.drawLine(right, base + 3f * u, right - total * ul, base + 3f * u, p);
+            p.setStyle(Paint.Style.FILL);
+        }
+        c.restore();
+    }
+
+    /** A four-point star of radius rad. */
+    private void sparkle(Canvas c, float x, float y, float rad, int color, int alpha) {
+        float q = rad * 0.28f;
+        path.reset();
+        path.moveTo(x, y - rad);
+        path.quadTo(x + q * 0.3f, y - q * 0.3f, x + rad, y);
+        path.quadTo(x + q * 0.3f, y + q * 0.3f, x, y + rad);
+        path.quadTo(x - q * 0.3f, y + q * 0.3f, x - rad, y);
+        path.quadTo(x - q * 0.3f, y - q * 0.3f, x, y - rad);
+        path.close();
+        p.setColor(color);
+        p.setAlpha(alpha);
+        c.drawPath(path, p);
+        p.setAlpha(255);
     }
 }
