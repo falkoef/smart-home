@@ -174,6 +174,12 @@ public class ModelTest {
         check((Integer) call("Model", "acNextMode", I, 4) == 0 && (Integer) call("Model", "acNextMode", I, 0) == 1, "ac mode cycles cool>heat>...>dry>cool");
         check((Integer) call("Model", "acNextWind", I, 3) == 0 && (Integer) call("Model", "acNextWind", I, 1) == 2, "ac wind cycles");
         check((Integer) call("Model", "acNextMode", I, 9) == 0, "ac unknown mode restarts the cycle");
+        check((Integer) call("Model", "acNextBarMode", I, 0) == 1 && (Integer) call("Model", "acNextBarMode", I, 1) == 4
+                && (Integer) call("Model", "acNextBarMode", I, 4) == 3 && (Integer) call("Model", "acNextBarMode", I, 3) == 0,
+                "ac mode button cycles cool>heat>dry>fan>cool");
+        check((Integer) call("Model", "acNextBarMode", I, 2) == 0 && (Integer) call("Model", "acNextBarMode", I, -1) == 0,
+                "ac mode button: auto or unknown goes to cool");
+        check("snowflake".equals(call("Model", "acModeIcon", I, 0)) && "generic".equals(call("Model", "acModeIcon", I, 9)), "ac mode icons");
         check((Integer) call("Model", "acClampTemp", I, 10) == 16 && (Integer) call("Model", "acClampTemp", I, 40) == 30
                 && (Integer) call("Model", "acClampTemp", I, 24) == 24, "ac temperature clamped to 16..30");
         check("חימום".equals(call("Model", "acModeName", I, 1)) && "?".equals(call("Model", "acModeName", I, 7)), "ac mode names");

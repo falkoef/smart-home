@@ -1062,48 +1062,91 @@ public class MainActivity extends Activity {
         });
     }
 
-    /** Mode order in the bar (Tuya enum values: 0 cool, 1 heat, 4 dry, 3 fan, 2 auto) and each one's icon and highlight. */
-    private static final int[] AC_BAR_MODES = {0, 1, 4, 3};
-    private static final String[] AC_BAR_ICONS = {"snowflake", "sun", "drop", "fan"};
-    private static final int[] AC_BAR_COLORS = {0xFF3D8FD8, 0xFFDB8E2A, 0xFF3E9C8E, 0xFF7C8596};
+    /** Highlight of the mode button per Tuya mode value (0 cool, 1 heat, 2 auto, 3 fan, 4 dry). */
+    private static final int[] AC_MODE_COLORS = {0xFF3D8FD8, 0xFFDB8E2A, 0xFF7C6FD0, 0xFF7C8596, 0xFF3E9C8E};
 
-    /** Segmented bar: all the modes at once, the current one lit. White line icons as in the Smart Life panel. */
-    private View acModeBar(boolean tight) {
+    /**
+     * Control bar, left to right: − (lower temperature), mode (tap for the next one), fan speed (tap for the next
+     * one), + (raise temperature). The mode button is lit in the mode's colour.
+     */
+    private View acControlBar(boolean tight) {
         LinearLayout bar = new LinearLayout(this);
         bar.setLayoutDirection(View.LAYOUT_DIRECTION_LTR);
+        bar.setBaselineAligned(false);
         bar.setBackground(Glass.chip(pal, dp(18), density()));
         bar.setPadding(dp(4), dp(4), dp(4), dp(4));
         int fg = pal.dark ? Color.WHITE : 0xFF2A2F38;
-        for (int i = 0; i < AC_BAR_MODES.length; i++) {
-            final int m = AC_BAR_MODES[i];
-            boolean sel = acKnown && acPower && acMode == m;
-            LinearLayout cell = column();
-            cell.setGravity(Gravity.CENTER);
-            cell.setPadding(0, dp(tight ? 5 : 7), 0, dp(tight ? 5 : 7));
-            if (sel) {
-                int c = AC_BAR_COLORS[i];
-                GradientDrawable g = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
-                        new int[]{lighten(c, 0.25f), c});
-                g.setCornerRadius(dp(14));
-                g.setStroke(dp(1.5f), lighten(c, 0.5f));
-                cell.setBackground(g);
-            }
-            int ic = tight ? 22 : 26;
-            ImageView icon = Views.icon(this, AC_BAR_ICONS[i], ic, sel ? Color.WHITE : fg);
-            cell.addView(icon, new LinearLayout.LayoutParams(dp(ic), dp(ic)));
-            TextView t = Views.text(this, Model.acModeName(m), 12, sel ? Color.WHITE : fg, true);
+        int ic = tight ? 22 : 26;
+        boolean live = acKnown && acPower;
+
+        View minus = acBarCell(null, "−", null, fg, 0, tight);
+        minus.setContentDescription("הורדת טמפרטורה, עכשיו " + acTemp + " מעלות");
+        minus.setOnClickListener(v -> acStepTemp(-1));
+
+        int mc = acMode >= 0 && acMode < AC_MODE_COLORS.length ? AC_MODE_COLORS[acMode] : AC_MODE_COLORS[0];
+        ImageView mi = Views.icon(this, Model.acModeIcon(acMode), ic, live ? Color.WHITE : fg);
+        View mode = acBarCell(mi, null, Model.acModeName(acMode), live ? Color.WHITE : fg, live ? mc : 0, tight);
+        mode.setContentDescription("מצב: " + Model.acModeName(acMode) + ". לחיצה עוברת למצב הבא");
+        mode.setOnClickListener(v -> {
+            if (!editMode && acPower) acChange(() -> acMode = Model.acNextBarMode(acMode), AC_DEBOUNCE_MS);
+        });
+
+        ImageView wi = Views.icon(this, "wind", ic, fg);
+        View speed = acBarCell(wi, null, "מהירות " + Model.acWindName(acWind), fg, 0, tight);
+        speed.setContentDescription("מהירות: " + Model.acWindName(acWind) + ". לחיצה עוברת למהירות הבאה");
+        speed.setOnClickListener(v -> {
+            if (!editMode && acPower) acChange(() -> acWind = Model.acNextWind(acWind), AC_DEBOUNCE_MS);
+        });
+
+        View plus = acBarCell(null, "+", null, fg, 0, tight);
+        plus.setContentDescription("העלאת טמפרטורה, עכשיו " + acTemp + " מעלות");
+        plus.setOnClickListener(v -> acStepTemp(1));
+
+        bar.addView(minus, new LinearLayout.LayoutParams(0, -1, 0.8f));
+        LinearLayout.LayoutParams mlp = new LinearLayout.LayoutParams(0, -1, 1.2f);
+        mlp.setMargins(dp(4), 0, dp(4), 0);
+        bar.addView(mode, mlp);
+        LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(0, -1, 1.2f);
+        slp.setMarginEnd(dp(4));
+        bar.addView(speed, slp);
+        bar.addView(plus, new LinearLayout.LayoutParams(0, -1, 0.8f));
+        return bar;
+    }
+
+    /** One cell of the control bar: an icon (or a big − / + glyph) over a label, on a lit background when `fill` != 0. */
+    private View acBarCell(ImageView icon, String glyph, String label, int fg, int fill, boolean tight) {
+        LinearLayout cell = column();
+        cell.setGravity(Gravity.CENTER);
+        cell.setPadding(dp(4), dp(tight ? 5 : 7), dp(4), dp(tight ? 5 : 7));
+        if (fill != 0) {
+            GradientDrawable g = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, new int[]{lighten(fill, 0.25f), fill});
+            g.setCornerRadius(dp(14));
+            g.setStroke(dp(1.5f), lighten(fill, 0.5f));
+            cell.setBackground(g);
+        } else {
+            cell.setBackground(Views.shape(pal.dark ? 0x14FFFFFF : 0x0D000000, 0, 0, dp(14)));
+        }
+        if (icon != null) {
+            int s = icon.getLayoutParams().width;
+            cell.addView(icon, new LinearLayout.LayoutParams(s, s));
+        }
+        if (glyph != null) {
+            TextView g = Views.text(this, glyph, tight ? 30 : 34, fg, false);
+            g.setIncludeFontPadding(false);
+            g.setTextDirection(View.TEXT_DIRECTION_LTR);
+            g.setGravity(Gravity.CENTER);
+            cell.addView(g, new LinearLayout.LayoutParams(-2, -2));
+        }
+        if (label != null) {
+            TextView t = Views.text(this, label, 12, fg, true);
             t.setSingleLine(true);
+            t.setEllipsize(android.text.TextUtils.TruncateAt.END);
             t.setGravity(Gravity.CENTER);
             LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(-2, -2);
             tlp.topMargin = dp(2);
             cell.addView(t, tlp);
-            cell.setContentDescription("מצב: " + Model.acModeName(m));
-            cell.setOnClickListener(v -> {
-                if (!editMode && acPower) acChange(() -> acMode = m, AC_DEBOUNCE_MS);
-            });
-            bar.addView(cell, new LinearLayout.LayoutParams(0, -2, 1));
         }
-        return bar;
+        return cell;
     }
 
     private static int lighten(int c, float f) {
@@ -1114,22 +1157,12 @@ public class MainActivity extends Activity {
         return 0xFF000000 | (r << 16) | (g << 8) | b;
     }
 
-    /** Small round glass button with a − or + for the set temperature. */
-    private TextView acStep(String sign, String desc, int delta) {
-        TextView b = Views.text(this, sign, 22, pal.text, false);
-        b.setIncludeFontPadding(false);
-        b.setGravity(Gravity.CENTER);
-        b.setTextDirection(View.TEXT_DIRECTION_LTR);
-        b.setBackground(Glass.chip(pal, dp(AC_STEP_DP / 2f), density()));
-        b.setContentDescription(desc);
-        b.setOnClickListener(v -> {
-            int t = Model.acClampTemp(acTemp + delta);
-            if (!editMode && acPower && t != acTemp) acChange(() -> acTemp = t, AC_DEBOUNCE_MS);
-        });
-        return b;
+    /** −/+ in the bar: one degree, kept within the remote's range. */
+    private void acStepTemp(int delta) {
+        int t = Model.acClampTemp(acTemp + delta);
+        if (!editMode && acPower && t != acTemp) acChange(() -> acTemp = t, AC_DEBOUNCE_MS);
     }
 
-    private static final int AC_STEP_DP = 34;
 
     /**
      * Air-conditioner card, laid out like the Smart Life panel: name, model and the big set temperature on the
@@ -1158,7 +1191,7 @@ public class MainActivity extends Activity {
             left.addView(sub, new LinearLayout.LayoutParams(-1, -2));
         }
 
-        // Set temperature: "24" with a small degree sign on top and ".0" under it, then round −/+ buttons.
+        // Set temperature: "24" with a small degree sign on top and ".0" under it (−/+ are in the bar below).
         LinearLayout temps = new LinearLayout(this);
         temps.setGravity(Gravity.CENTER_VERTICAL);
         temps.setLayoutDirection(View.LAYOUT_DIRECTION_LTR);
@@ -1181,42 +1214,28 @@ public class MainActivity extends Activity {
         sup.addView(dec, new LinearLayout.LayoutParams(-2, -2));
         temps.addView(temp);
         temps.addView(sup, new LinearLayout.LayoutParams(-2, -2));
-        TextView minus = acStep("−", "הורדת טמפרטורה", -1);
-        TextView plus = acStep("+", "העלאת טמפרטורה", 1);
-        LinearLayout.LayoutParams mlp = new LinearLayout.LayoutParams(dp(AC_STEP_DP), dp(AC_STEP_DP));
-        mlp.setMarginStart(dp(14));
-        temps.addView(minus, mlp);
-        LinearLayout.LayoutParams plp = new LinearLayout.LayoutParams(dp(AC_STEP_DP), dp(AC_STEP_DP));
-        plp.setMarginStart(dp(8));
-        temps.addView(plus, plp);
         LinearLayout.LayoutParams tmlp = new LinearLayout.LayoutParams(-2, -2);
         tmlp.topMargin = dp(tight ? 2 : 6);
         left.addView(temps, tmlp);
         TextView cap = Views.text(this, "טמפרטורה מוגדרת", 12, pal.sub, false);
         cap.setTextAlignment(View.TEXT_ALIGNMENT_VIEW_START);
-        left.addView(cap, new LinearLayout.LayoutParams(-1, -2));
+        cap.setSingleLine(true);
+        left.addView(cap, new LinearLayout.LayoutParams(-2, -2));
 
-        // The indoor unit, big, with the state line under it.
-        String st = acError != null ? "לא זמין" : !acKnown ? "טוען…" : !acPower ? "כבוי"
-                : "מצב: " + Model.acModeName(acMode) + " | מהירות: " + Model.acWindName(acWind) + " | כיוון: אוטומטי";
-        TextView stv = Views.text(this, st, 12, acError != null ? 0xFFE5534B : pal.text, false);
-        stv.setMaxLines(wide ? 1 : 2);
-        stv.setEllipsize(android.text.TextUtils.TruncateAt.END);
-        stv.setContentDescription(st + ". לחיצה משנה מהירות");
-        stv.setOnClickListener(v -> {
-            if (!editMode && acPower) acChange(() -> acWind = Model.acNextWind(acWind), AC_DEBOUNCE_MS);
-        });
-        stv.setTextAlignment(View.TEXT_ALIGNMENT_CENTER);
-        shadow(stv);
+        // The indoor unit, big, with the air coming out of it: colour = kind of air, streams = fan speed.
         LinearLayout mid = column();
         mid.setGravity(Gravity.CENTER_HORIZONTAL);
         mid.setPadding(dp(wide ? 8 : 4), 0, dp(wide ? 8 : 4), 0);
         ImageView unit = Views.icon3d(this, "ac_unit", 10);
-        int unitH = wide ? (tight ? 74 : 88) : 52;
+        int unitH = wide ? (tight ? 70 : 88) : 52;
         mid.addView(unit, new LinearLayout.LayoutParams(-1, dp(unitH)));
-        LinearLayout.LayoutParams sl = new LinearLayout.LayoutParams(-1, -2);
-        sl.topMargin = dp(tight ? 4 : 8);
-        mid.addView(stv, sl);
+        AirflowView air = new AirflowView(this);
+        air.set(acKnown && acPower && acError == null, acMode, acWind);
+        air.setContentDescription(!acKnown ? "טוען…" : !acPower ? "המזגן כבוי"
+                : "מצב " + Model.acModeName(acMode) + ", מהירות " + Model.acWindName(acWind));
+        LinearLayout.LayoutParams alp = new LinearLayout.LayoutParams(dp(unitH * 3 * 0.85f), dp(wide ? (tight ? 36 : 48) : 34));
+        alp.gravity = Gravity.CENTER_HORIZONTAL;
+        mid.addView(air, alp);
 
         FrameLayout power = new FrameLayout(this);
         int pw = wide ? 52 : 46;
@@ -1250,7 +1269,7 @@ public class MainActivity extends Activity {
         top.addView(power, pwLp);
         card.addView(top, new LinearLayout.LayoutParams(-1, -2));
 
-        View bar = acModeBar(tight);
+        View bar = acControlBar(tight);
         LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(-1, -2);
         blp.topMargin = dp(shortScreen() ? 4 : 8);
         card.addView(bar, blp);
@@ -1260,7 +1279,7 @@ public class MainActivity extends Activity {
             card.addView(err);
         }
         float dim = acPower || !acKnown ? 1f : 0.55f;
-        for (View v : new View[]{left, bar, stv}) v.setAlpha(dim);
+        for (View v : new View[]{left, bar}) v.setAlpha(dim);
 
         FrameLayout wrap = new FrameLayout(this);
         wrap.addView(card, new FrameLayout.LayoutParams(-1, -2));

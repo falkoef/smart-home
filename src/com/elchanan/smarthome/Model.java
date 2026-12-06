@@ -136,6 +136,16 @@ final class Model {
         return m < 0 || m >= AC_MODE_NAMES.length - 1 ? 0 : m + 1;
     }
 
+    /** The mode button's cycle: cool > heat > dry > fan > cool. Auto (set from the physical remote) or unknown goes to cool. */
+    static int acNextBarMode(int m) {
+        switch (m) {
+            case 0: return 1;
+            case 1: return 4;
+            case 4: return 3;
+            default: return 0;
+        }
+    }
+
     static int acNextWind(int w) {
         return w < 0 || w >= AC_WIND_NAMES.length - 1 ? 0 : w + 1;
     }
@@ -152,13 +162,14 @@ final class Model {
         return w >= 0 && w < AC_WIND_NAMES.length ? AC_WIND_NAMES[w] : "?";
     }
 
-    /** Icon drawn on the mode button. */
+    /** Line icon (ic_*) drawn on the mode button. */
     static String acModeIcon(int m) {
         switch (m) {
-            case 0: return "ac";
+            case 0: return "snowflake";
             case 1: return "sun";
+            case 2: return "ac";
             case 3: return "fan";
-            case 4: return "water";
+            case 4: return "drop";
             default: return "generic";
         }
     }
