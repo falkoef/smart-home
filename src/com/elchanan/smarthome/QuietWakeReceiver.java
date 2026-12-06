@@ -9,8 +9,8 @@ import android.os.PowerManager;
 
 /**
  * Wakes the tablet at the end of the quiet hours. The alarm is an "alarm clock" (setAlarmClock): the system
- * fires it on time even in Doze and needs no special permission. On firing, a short wake lock turns the screen on
- * and the dashboard is brought back to the front. The next day's alarm is set right away; reboots and
+ * fires it on time even in Doze. On firing, a short wake lock turns the screen on and the dashboard is brought
+ * back to the front with {@link #EXTRA_WAKE}, so its window also turns the screen on and shows over the lock screen. The next day's alarm is set right away; reboots and
  * updates are covered by {@link RelaunchReceiver}, a settings change and every start by {@link #schedule}.
  */
 public class QuietWakeReceiver extends BroadcastReceiver {
@@ -18,6 +18,10 @@ public class QuietWakeReceiver extends BroadcastReceiver {
     private static final String EXTRA_TEST = "test";
     /** Delay of the "wake-up test" in settings. */
     static final long TEST_MS = 2 * 60_000;
+    /** On the activity intent: this start is the wake-up, so the window turns the screen on and shows over the lock screen. */
+    static final String EXTRA_WAKE = "quiet_wake";
+    /** Plain "smarthome" prefs (not the UiStore schema): when the alarm last fired, for the settings card. */
+    static final String PREF_LAST = "quiet_last_fire";
 
     /** (Re)sets the daily wake-up from the saved settings, or cancels it when quiet hours are off. */
     static void schedule(Context ctx) {
@@ -79,8 +83,13 @@ public class QuietWakeReceiver extends BroadcastReceiver {
         boolean test = intent.getBooleanExtra(EXTRA_TEST, false);
         if (!test) schedule(ctx); // tomorrow's alarm first, so a failure below never loses it
         try {
+            ctx.getSharedPreferences("smarthome", Context.MODE_PRIVATE).edit()
+                    .putLong(PREF_LAST, System.currentTimeMillis()).apply();
+        } catch (RuntimeException ignored) {
+        }
+        try {
             PowerManager pm = (PowerManager) ctx.getSystemService(Context.POWER_SERVICE);
-            // The only way for a background app to turn the screen on; held briefly, the window then keeps it on.
+            // Turns the screen on from the background (newer Android may ignore it: the activity also asks, see EXTRA_WAKE).
             pm.newWakeLock(PowerManager.SCREEN_BRIGHT_WAKE_LOCK | PowerManager.ACQUIRE_CAUSES_WAKEUP
                     | PowerManager.ON_AFTER_RELEASE, "smarthome:quietWake").acquire(15_000);
         } catch (RuntimeException ignored) {
@@ -89,6 +98,7 @@ public class QuietWakeReceiver extends BroadcastReceiver {
             ctx.startActivity(new Intent(ctx, MainActivity.class)
                     .setAction(Intent.ACTION_MAIN)
                     .addCategory(Intent.CATEGORY_LAUNCHER)
+                    .putExtra(EXTRA_WAKE, true)
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED));
         } catch (RuntimeException ignored) {
             // Blocked from the background: the screen is on anyway and the app is usually still in front.
