@@ -379,6 +379,7 @@ public class MainActivity extends Activity {
             int rows = n == 0 ? 0 : (n + cols - 1) / cols;
             tileW = (Math.round(getResources().getConfiguration().screenWidthDp * density())
                     - dp(28 + 340 + 14) - grid.gap * (cols - 1)) / Math.max(1, cols);
+            if (tileW > 0 && tileW < dp(190)) grid.minRow = Math.max(grid.minRow, dp(146)); // stacked tiles need more height
             tilesBig = tilesAvailH > 0 && Model.rowHeight(tilesAvailH, rows, grid.gap, grid.minRow, grid.maxRow) >= dp(196);
             buildTiles(grid, tiles);
             ts.addView(grid);
