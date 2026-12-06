@@ -245,6 +245,11 @@ public class MainActivity extends Activity {
     private void handleWake(Intent i) {
         if (i == null || !i.getBooleanExtra(QuietWakeReceiver.EXTRA_WAKE, false)) return;
         i.removeExtra(QuietWakeReceiver.EXTRA_WAKE);
+        try { // prefs field is not set yet when this runs from onCreate
+            getSharedPreferences("smarthome", MODE_PRIVATE).edit()
+                    .putLong(QuietWakeReceiver.PREF_WAKE_UI, System.currentTimeMillis()).apply();
+        } catch (RuntimeException ignored) {
+        }
         try {
             android.app.KeyguardManager km = (android.app.KeyguardManager) getSystemService(KEYGUARD_SERVICE);
             if (km == null || km.isKeyguardSecure()) return;
@@ -2430,8 +2435,8 @@ public class MainActivity extends Activity {
     /** Settings > quiet hours: a daily window in which the app lets the tablet's screen sleep, with a wake-up at its end. */
     private void fillQuietSection(LinearLayout box) {
         box.removeAllViews();
-        box.addView(Views.text(this, "בטווח השעות שנבחר האפליקציה מפסיקה להחזיק את המסך דלוק ושומר המסך לא מופיע, "
-                + "והטאבלט נכבה לבד לפי זמן הכיבוי של המערכת. בסוף הטווח המסך נדלק מעצמו והדשבורד חוזר.", 13, pal.sub, false));
+        box.addView(Views.text(this, "בטווח השעות שנבחר המסך כבוי ושומר המסך לא מופיע: בתחילת הטווח המסך נכבה (מיד, עם אישור כיבוי מסך מיידי, "
+                + "אחרת לפי זמן הכיבוי של המערכת). בסוף הטווח המסך נדלק מעצמו והדשבורד חוזר.", 13, pal.sub, false));
         LinearLayout seg = new LinearLayout(this);
         seg.addView(segment("מופעל", store.quietOn, () -> {
             store.quietOn = true;
@@ -2512,6 +2517,10 @@ public class MainActivity extends Activity {
         diag.append("האלארם הופעל לאחרונה: ").append(last > 0 ? df.format(new java.util.Date(last)) : "עוד לא");
         long lastTest = prefs.getLong(QuietWakeReceiver.PREF_LAST_TEST, 0);
         if (lastTest > 0) diag.append("\nבדיקה אחרונה הופעלה: ").append(df.format(new java.util.Date(lastTest)));
+        long wakeUi = prefs.getLong(QuietWakeReceiver.PREF_WAKE_UI, 0);
+        if (wakeUi > 0) diag.append("\nהדשבורד קיבל את ההדלקה: ").append(df.format(new java.util.Date(wakeUi)));
+        String startErr = prefs.getString(QuietWakeReceiver.PREF_START_ERR, "");
+        if (!startErr.isEmpty()) diag.append("\nפתיחת הדשבורד נחסמה: ").append(startErr);
         try {
             android.app.AlarmManager am = (android.app.AlarmManager) getSystemService(ALARM_SERVICE);
             android.app.AlarmManager.AlarmClockInfo ac = am == null ? null : am.getNextAlarmClock();
