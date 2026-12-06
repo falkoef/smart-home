@@ -93,6 +93,8 @@ public class MainActivity extends Activity {
     private Weather.Report weather;
     private String weatherError;
     private boolean weatherLoading;
+    /** Wide-column weather card: its height with no spare space (px, -1 = not measured yet), and the spare it was last built for. */
+    private int wxBaseH = -1, wxBuiltSpare;
 
     private FrameLayout root;
     private LinearLayout content;           // swapped by render()
@@ -1273,7 +1275,7 @@ public class MainActivity extends Activity {
             if (store.hiddenWidgets.contains(id)) continue;
             View card;
             if (UiStore.W_CLOCK.equals(id)) card = clockWidget();
-            else if (UiStore.W_WEATHER.equals(id)) card = weatherWidget();
+            else if (UiStore.W_WEATHER.equals(id)) card = weatherWidget(wideColumn);
             else if (id.startsWith(UiStore.SENSOR_PREFIX)) {
                 Device sd = sensorDevice(id);
                 if (sd == null) continue;
@@ -1725,7 +1727,11 @@ public class MainActivity extends Activity {
         return c;
     }
 
-    private View weatherWidget() {
+    /**
+     * @param fill the card fills the wide column's leftover height. Spare height then goes to the content
+     *             (bigger current icon and temperature, taller forecast chips) instead of blank gaps.
+     */
+    private View weatherWidget(boolean fill) {
         LinearLayout c = glassCard();
         if (store.city.isEmpty() || store.lat == 0 && store.lon == 0) {
             TextView hint = Views.text(this, "הגדירו עיר בהגדרות כדי לראות מזג אוויר", 15, pal.sub, false);
@@ -1747,6 +1753,12 @@ public class MainActivity extends Activity {
         // and the spacers below share it out, so the forecast chips keep their own (equal) height.
         frame.addView(c, new FrameLayout.LayoutParams(-1, -1));
 
+        // How much of the spare height to spend on the content: 0 = the compact sizes, 1 = full size.
+        // Measured from the last layout (see below); about 150dp of spare grows everything fully, the rest stays as gaps.
+        int spare = fill && wxBaseH > 0 ? wxBuiltSpare : 0;
+        float g = Math.max(0f, Math.min(1f, spare / (float) dp(150)));
+        boolean sh = shortScreen();
+
         LinearLayout head = new LinearLayout(this);
         head.setGravity(Gravity.CENTER_VERTICAL);
         TextView title = Views.text(this, store.place.isEmpty() ? "מזג אוויר" : "מזג אוויר · " + store.place, 15, pal.text, true);
@@ -1756,12 +1768,13 @@ public class MainActivity extends Activity {
 
         LinearLayout now = new LinearLayout(this);
         now.setGravity(Gravity.CENTER_VERTICAL);
-        now.setPadding(0, dp(shortScreen() ? 2 : 8), 0, dp(shortScreen() ? 2 : 8));
-        ImageView big = Views.icon3d(this, Weather.icon3d(w.code), shortScreen() ? 44 : 76);
+        int nowPad = lerp(sh ? 2 : 8, 12, g);
+        now.setPadding(0, dp(nowPad), 0, dp(nowPad));
+        ImageView big = Views.icon3d(this, Weather.icon3d(w.code), lerp(sh ? 44 : 76, 104, g));
         now.addView(big);
         LinearLayout tcol = column();
         tcol.setPadding(dp(12), 0, 0, 0);
-        TextView temp = Views.text(this, Math.round(w.temp) + "°", shortScreen() ? 34 : 46, pal.text, false);
+        TextView temp = Views.text(this, Math.round(w.temp) + "°", lerp(sh ? 34 : 46, 62, g), pal.text, false);
         temp.setTypeface(android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL));
         temp.setIncludeFontPadding(false);
         temp.setTextAlignment(View.TEXT_ALIGNMENT_VIEW_START);
@@ -1769,55 +1782,81 @@ public class MainActivity extends Activity {
         tcol.addView(temp, new LinearLayout.LayoutParams(-1, -2));
         String label = Weather.label(w.code);
         if (!label.isEmpty()) {
-            TextView cond = Views.text(this, label, 17, pal.text, true);
+            TextView cond = Views.text(this, label, lerp(17, 20, g), pal.text, true);
             cond.setTextAlignment(View.TEXT_ALIGNMENT_VIEW_START);
             shadow(cond);
             tcol.addView(cond, new LinearLayout.LayoutParams(-1, -2));
         }
         now.addView(tcol, new LinearLayout.LayoutParams(0, -2, 1));
         c.addView(now);
-        c.addView(new View(this), new LinearLayout.LayoutParams(1, 0, 1));
+        View gap1 = new View(this);
+        c.addView(gap1, new LinearLayout.LayoutParams(1, 0, 1));
 
         LinearLayout facts = new LinearLayout(this);
-        facts.addView(fact("לחות", w.humidity >= 0 ? w.humidity + "%" : "—", pal.text), new LinearLayout.LayoutParams(0, -2, 1));
+        facts.addView(fact("לחות", w.humidity >= 0 ? w.humidity + "%" : "—", pal.text, g), new LinearLayout.LayoutParams(0, -2, 1));
         View sp = new View(this);
         facts.addView(sp, new LinearLayout.LayoutParams(dp(8), 1));
-        facts.addView(fact("איכות אוויר", Weather.aqiLabel(w.aqi), Weather.aqiColor(w.aqi)), new LinearLayout.LayoutParams(0, -2, 1));
+        facts.addView(fact("איכות אוויר", Weather.aqiLabel(w.aqi), Weather.aqiColor(w.aqi), g), new LinearLayout.LayoutParams(0, -2, 1));
         c.addView(facts);
-        c.addView(new View(this), new LinearLayout.LayoutParams(1, 0, 1));
+        View gap2 = new View(this);
+        c.addView(gap2, new LinearLayout.LayoutParams(1, 0, 1));
 
         if (w.days.length > 0) {
             LinearLayout strip = new LinearLayout(this);
             strip.setBaselineAligned(false);
-            strip.setPadding(0, dp(shortScreen() ? 6 : 8), 0, 0);
+            strip.setPadding(0, dp(sh ? 6 : 8), 0, 0);
             for (int i = 0; i < w.days.length; i++) {
                 Weather.Day d = w.days[i];
                 LinearLayout col = column();
                 col.setGravity(Gravity.CENTER_HORIZONTAL);
-                col.setPadding(dp(4), dp(shortScreen() ? 3 : 6), dp(4), dp(shortScreen() ? 3 : 6));
+                int cpad = lerp(sh ? 3 : 6, 12, g);
+                col.setPadding(dp(4), dp(cpad), dp(4), dp(cpad));
                 FrameLayout chipFrame = new FrameLayout(this);
                 chipFrame.setBackground(Glass.chip(pal, dp(14), density()));
                 chipFrame.setClipToOutline(true);
                 if (Weather.isRain(d.code)) chipFrame.addView(new RainView(this, 7, 0.55f), new FrameLayout.LayoutParams(-1, -1));
                 chipFrame.addView(col, new FrameLayout.LayoutParams(-1, -2));
-                TextView dl = centered(Views.text(this, i == 0 ? "היום" : dayLetter(d.date), 13, pal.text, true));
+                TextView dl = centered(Views.text(this, i == 0 ? "היום" : dayLetter(d.date), lerp(13, 15, g), pal.text, true));
                 shadow(dl);
                 col.addView(dl);
-                int icSize = shortScreen() ? 26 : 30;
+                int icSize = lerp(sh ? 26 : 30, 46, g);
                 ImageView ic = Views.icon3d(this, Weather.icon3d(d.code), icSize);
                 LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(dp(icSize), dp(icSize));
-                ilp.topMargin = dp(3);
-                ilp.bottomMargin = dp(3);
+                ilp.topMargin = dp(lerp(3, 6, g));
+                ilp.bottomMargin = dp(lerp(3, 6, g));
                 col.addView(ic, ilp);
-                col.addView(centered(Views.text(this, Math.round(d.max) + "°", 15, pal.text, true)));
-                col.addView(centered(Views.text(this, Math.round(d.min) + "°", 12, pal.sub, false)));
+                col.addView(centered(Views.text(this, Math.round(d.max) + "°", lerp(15, 18, g), pal.text, true)));
+                col.addView(centered(Views.text(this, Math.round(d.min) + "°", lerp(12, 14, g), pal.sub, false)));
                 LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(0, -2, 1);
                 if (i > 0) clp.setMarginStart(dp(5));
                 strip.addView(chipFrame, clp);
             }
             c.addView(strip);
         }
+        if (fill) {
+            // After layout: the two gaps show what is spare. Built at the compact sizes (g == 0) they give the card's
+            // natural height; from then on the spare is the card's height minus that. Rebuild only when it really
+            // changed, so the second layout settles and nothing loops.
+            final boolean compact = g == 0f;
+            frame.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
+                int h = b - t;
+                if (h <= 0) return;
+                if (compact) {
+                    int base = h - gap1.getHeight() - gap2.getHeight();
+                    if (wxBaseH < 0 || Math.abs(base - wxBaseH) > dp(4)) wxBaseH = base;
+                }
+                int want = Math.max(0, h - wxBaseH);
+                if (want < dp(6)) want = 0;
+                int built = compact ? 0 : wxBuiltSpare;
+                wxBuiltSpare = want;
+                if (Math.abs(want - built) > dp(6)) ui.post(this::render);
+            });
+        }
         return frame;
+    }
+
+    private static int lerp(int a, int b, float t) {
+        return Math.round(a + (b - a) * t);
     }
 
     /** Full-width, centred text: stops digit-only strings drifting to one edge of a chip in an RTL layout. */
@@ -1830,13 +1869,18 @@ public class MainActivity extends Activity {
     }
 
     private View fact(String label, String value, int valueColor) {
+        return fact(label, value, valueColor, 0f);
+    }
+
+    /** @param g 0..1: how much bigger to draw it (the weather card in a tall column). */
+    private View fact(String label, String value, int valueColor, float g) {
         LinearLayout f = column();
-        f.setPadding(dp(12), dp(6), dp(12), dp(6));
+        f.setPadding(dp(12), dp(lerp(6, 10, g)), dp(12), dp(lerp(6, 10, g)));
         f.setBackground(Glass.chip(pal, dp(14), density()));
-        TextView lb = Views.text(this, label, 12, pal.sub, false);
+        TextView lb = Views.text(this, label, lerp(12, 14, g), pal.sub, false);
         lb.setTextAlignment(View.TEXT_ALIGNMENT_VIEW_START);
         f.addView(lb, new LinearLayout.LayoutParams(-1, -2));
-        TextView v = Views.text(this, value, 17, valueColor, true);
+        TextView v = Views.text(this, value, lerp(17, 20, g), valueColor, true);
         v.setTextAlignment(View.TEXT_ALIGNMENT_VIEW_START);
         shadow(v);
         f.addView(v, new LinearLayout.LayoutParams(-1, -2));
@@ -1934,6 +1978,7 @@ public class MainActivity extends Activity {
                     }
                     weatherLoading = false;
                     weather = r;
+                    wxBaseH = -1; // new data can change the card's natural height: measure again
                     weatherError = null;
                     try { store.weatherJson = Weather.toJson(r); } catch (Exception ignored) { }
                     store.weatherAt = r.fetchedAt;
