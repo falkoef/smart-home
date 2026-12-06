@@ -60,6 +60,11 @@ final class UiStore {
     /** Quiet hours (added in schema 1 as optional keys, default off): the screen is allowed to sleep and wakes at the end. Minutes since midnight. */
     boolean quietOn = false;
     int quietFrom = 23 * 60, quietTo = 6 * 60;
+    /**
+     * Holiday-mode spike (optional key, added in schema 1): JSON {homeId, id, name, original} of the automation whose
+     * weekdays were extended, with its full original definition. Empty = nothing to restore.
+     */
+    String holiday = "";
 
     UiStore(Context c) {
         p = c.getSharedPreferences("smarthome_ui", Context.MODE_PRIVATE);
@@ -116,6 +121,7 @@ final class UiStore {
             quietOn = o.optBoolean("quietOn", false);
             quietFrom = clampMinute(o.optInt("quietFrom", 23 * 60));
             quietTo = clampMinute(o.optInt("quietTo", 6 * 60));
+            holiday = o.optString("holiday", "");
         } catch (Exception e) {
             // Damaged: keep the raw text so nothing is lost, start from defaults.
             p.edit().putString("ui_backup", raw).apply();
@@ -166,6 +172,7 @@ final class UiStore {
             o.put("quietOn", quietOn);
             o.put("quietFrom", quietFrom);
             o.put("quietTo", quietTo);
+            o.put("holiday", holiday);
             p.edit().putString("ui", o.toString()).apply();
         } catch (Exception ignored) {
         }

@@ -378,6 +378,43 @@ public class ModelTest {
         check(!(Boolean) call("AdminPin", "valid", new Class[]{String.class}, "12a4"), "admin pin: only digits");
         check(!h.contains("1234"), "admin pin: stored as a hash");
 
+
+        // ---- HolidayMode (spike): add Tuesday to Tuya automation timers ----
+        {
+            JSONObject auto = new JSONObject("{\"automation_id\":\"a1\",\"enabled\":true,\"status\":\"1\",\"name\":\"הדלקת אורות שבת\","
+                    + "\"background\":\"x.png\",\"match_type\":1,"
+                    + "\"conditions\":[{\"entity_id\":\"timer\",\"entity_type\":6,\"order_num\":1,\"display\":{\"date\":\"20260101\",\"loops\":\"0000011\",\"time\":\"16:30\",\"timezone_id\":\"Asia/Jerusalem\"}},"
+                    + "{\"entity_id\":\"d1\",\"entity_type\":1,\"display\":{\"code\":\"switch_1\",\"operator\":\"==\",\"value\":true}}],"
+                    + "\"preconditions\":[{\"cond_type\":\"timeCheck\",\"display\":{\"start\":\"00:00\",\"end\":\"23:59\",\"loops\":\"0000011\",\"timezone_id\":\"Asia/Jerusalem\"}}],"
+                    + "\"actions\":[{\"action_executor\":\"dpIssue\",\"entity_id\":\"d2\"},{\"action_executor\":\"delay\"}]}");
+            HolidayMode.Plan p = HolidayMode.plan(auto, HolidayMode.TUESDAY);
+            check(p.changed == 2 && p.body != null, "holiday: timer and timeCheck both get Tuesday");
+            check("0010011".equals(p.body.getJSONArray("conditions").getJSONObject(0).getJSONObject("display").getString("loops")),
+                    "holiday: timer loops 0000011 -> 0010011");
+            check("0010011".equals(p.body.getJSONArray("preconditions").getJSONObject(0).getJSONObject("display").getString("loops")),
+                    "holiday: precondition loops updated too");
+            check("0000011".equals(auto.getJSONArray("conditions").getJSONObject(0).getJSONObject("display").getString("loops")),
+                    "holiday: original detail is not mutated");
+            check(!p.body.has("automation_id") && !p.body.has("enabled") && !p.body.has("status"), "holiday: body has no id/enabled/status");
+            check(p.body.getJSONArray("actions").length() == 2 && p.body.getJSONArray("conditions").length() == 2
+                    && "x.png".equals(p.body.getString("background")) && p.body.getInt("match_type") == 1, "holiday: other fields copied verbatim");
+            check(!p.body.has("condition_rule"), "holiday: no condition_rule unless match_type 3");
+            check(HolidayMode.verify(p.body, p.body) == null, "holiday: verify passes on identical");
+            check(HolidayMode.verify(p.body, HolidayMode.copyBody(auto)) != null, "holiday: verify catches wrong loops");
+            check("ו, ש".equals(HolidayMode.daysLabel("0000011")) && "חד-פעמי".equals(HolidayMode.daysLabel("0000000")), "holiday: days label");
+            check("ו, ש".equals(HolidayMode.summary(auto)), "holiday: summary dedups equal loops");
+
+            JSONObject again = HolidayMode.plan(new JSONObject(p.body.toString()), HolidayMode.TUESDAY).body == null ? p.body : null;
+            check(again == p.body, "holiday: already has Tuesday -> no PUT");
+
+            JSONObject once = new JSONObject("{\"name\":\"n\",\"match_type\":1,\"conditions\":[{\"entity_type\":6,\"display\":{\"loops\":\"0000000\",\"time\":\"10:00\"}}],\"actions\":[]}");
+            check(HolidayMode.plan(once, HolidayMode.TUESDAY).body == null, "holiday: one-time timer is skipped");
+            JSONObject rule3 = new JSONObject("{\"name\":\"n\",\"match_type\":3,\"condition_rule\":\"1&&2\",\"conditions\":[{\"entity_type\":6,\"display\":{\"loops\":\"0000010\"}}],\"actions\":[]}");
+            check("1&&2".equals(HolidayMode.plan(rule3, 2).body.optString("condition_rule")), "holiday: condition_rule kept for match_type 3");
+            JSONObject none = new JSONObject("{\"name\":\"n\",\"match_type\":1,\"conditions\":[{\"entity_type\":1,\"display\":{}}],\"actions\":[]}");
+            check(HolidayMode.plan(none, 2).body == null && !HolidayMode.plan(none, 2).notes.isEmpty(), "holiday: no timer -> nothing to do, with a note");
+        }
+
         System.out.println(failed == 0 ? "ALL PASSED" : failed + " FAILED");
         System.exit(failed == 0 ? 0 : 1);
     }

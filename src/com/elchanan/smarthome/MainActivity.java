@@ -1420,6 +1420,230 @@ public class MainActivity extends Activity {
         }
     }
 
+    // ---------------- holiday mode (spike) ----------------
+
+    private static final String ENABLED_FIXED = "מצב ההפעלה השתנה בעדכון ותוקן";
+    private boolean holidayBusy;
+
+    /** One automation found in the account, for the picker. */
+    private static final class AutoEntry {
+        long homeId;
+        String id, name;
+        boolean enabled;
+        org.json.JSONObject json;
+    }
+
+    /** Compact switch for the quick-actions header: label + switch, no extra height. */
+    private View holidaySwitch() {
+        LinearLayout g = new LinearLayout(this);
+        g.setGravity(Gravity.CENTER_VERTICAL);
+        boolean on = !store.holiday.isEmpty();
+        TextView lb = Views.text(this, "מצב חג (ניסוי)", 13, pal.sub, false);
+        shadow(lb);
+        g.addView(lb);
+        android.widget.Switch sw = new android.widget.Switch(this);
+        sw.setChecked(on);
+        sw.setEnabled(!holidayBusy);
+        sw.setPadding(dp(8), 0, dp(8), 0);
+        sw.setContentDescription(on ? "מצב חג פעיל: " + holidayName() + ". כיבוי מחזיר את המקור"
+                : "מצב חג: מוסיף יום שלישי לאוטומציה שתבחרו");
+        sw.setOnClickListener(v -> {
+            sw.setChecked(on);   // the state changes only after the automation was really edited
+            if (editMode) return;
+            if (on) holidayRestoreAsk(); else holidayPick();
+        });
+        g.addView(sw);
+        return g;
+    }
+
+    private String holidayName() {
+        try {
+            return new org.json.JSONObject(store.holiday).optString("name");
+        } catch (Exception e) {
+            return "";
+        }
+    }
+
+    /** Progress goes to a toast, results and errors to a dialog (the header has no room for text); the switch is locked while busy. */
+    private void holidayStatus(String msg, boolean busy) {
+        holidayBusy = busy;
+        if (!editMode) render();
+        if (msg == null) return;
+        if (busy) showToast(msg);
+        else new AlertDialog.Builder(this, android.R.style.Theme_Material_Light_Dialog_Alert)   // results and errors stay until read
+                .setTitle("מצב חג")
+                .setMessage(msg)
+                .setPositiveButton("אישור", null)
+                .show();
+    }
+
+    /** Tuya's own code and message, so a missing API service shows up as it is. */
+    private static String holidayError(Exception e) {
+        if (e instanceof TuyaClient.ApiException) {
+            return "Tuya " + ((TuyaClient.ApiException) e).code + ": " + e.getMessage();
+        }
+        return describe(e);
+    }
+
+    /** Step 1: list the account's automations and let the user choose which one to edit. */
+    private void holidayPick() {
+        if (client == null) {
+            holidayStatus("אין חיבור ל-Tuya Cloud.", false);
+            return;
+        }
+        holidayStatus("טוען אוטומציות…", true);
+        Set<String> uids = new HashSet<>();
+        for (Device d : devices) uids.add(d.uid);
+        cmd.execute(() -> {
+            try {
+                List<AutoEntry> found = new ArrayList<>();
+                for (long home : client.homeIds(uids)) {
+                    org.json.JSONArray a = client.listAutomations(home);
+                    for (int i = 0; i < a.length(); i++) {
+                        org.json.JSONObject o = a.getJSONObject(i);
+                        AutoEntry e = new AutoEntry();
+                        e.homeId = home;
+                        e.id = o.optString("automation_id", o.optString("id"));
+                        e.name = o.optString("name");
+                        e.enabled = o.optBoolean("enabled", true);
+                        e.json = o;
+                        if (!e.id.isEmpty()) found.add(e);
+                    }
+                }
+                ui.post(() -> {
+                    holidayStatus(null, false);
+                    if (found.isEmpty()) {
+                        holidayStatus("לא נמצאו אוטומציות בחשבון.", false);
+                        return;
+                    }
+                    CharSequence[] items = new CharSequence[found.size()];
+                    for (int i = 0; i < items.length; i++) {
+                        AutoEntry e = found.get(i);
+                        items[i] = e.name + "\n" + HolidayMode.summary(e.json) + (e.enabled ? "" : " · כבויה");
+                    }
+                    new AlertDialog.Builder(this, android.R.style.Theme_Material_Light_Dialog_Alert)
+                            .setTitle("איזו אוטומציה לערוך?")
+                            .setItems(items, (d, which) -> holidayPlan(found.get(which)))
+                            .setNegativeButton("ביטול", null)
+                            .show();
+                });
+            } catch (Exception e) {
+                final String m = holidayError(e);
+                ui.post(() -> holidayStatus(m, false));
+            }
+        });
+    }
+
+    /** Step 2: fetch the full definition and show exactly what would change. */
+    private void holidayPlan(AutoEntry entry) {
+        holidayStatus("קורא את האוטומציה…", true);
+        cmd.execute(() -> {
+            try {
+                org.json.JSONObject detail = client.getAutomation(entry.homeId, entry.id);
+                HolidayMode.Plan plan = HolidayMode.plan(detail, HolidayMode.TUESDAY);
+                ui.post(() -> {
+                    holidayStatus(null, false);
+                    StringBuilder sb = new StringBuilder();
+                    for (String n : plan.notes) sb.append("• ").append(n).append('\n');
+                    AlertDialog.Builder b = new AlertDialog.Builder(this, android.R.style.Theme_Material_Light_Dialog_Alert)
+                            .setTitle(entry.name)
+                            .setMessage(sb.toString().trim()
+                                    + (plan.body == null ? "\n\nאין מה לעדכן." : "\n\nהמקור יישמר ואפשר להחזיר אותו בכיבוי המתג."))
+                            .setNegativeButton("ביטול", null);
+                    if (plan.body != null) b.setPositiveButton("הוסף יום שלישי", (d, w) -> holidayApply(entry, detail, plan.body));
+                    b.show();
+                });
+            } catch (Exception e) {
+                final String m = holidayError(e);
+                ui.post(() -> holidayStatus(m, false));
+            }
+        });
+    }
+
+    /** Step 3: save the original first, then write, read back and check. */
+    private void holidayApply(AutoEntry entry, org.json.JSONObject original, org.json.JSONObject body) {
+        try {
+            store.holiday = new org.json.JSONObject().put("homeId", entry.homeId).put("id", entry.id)
+                    .put("name", entry.name).put("original", original).toString();
+            store.save();
+        } catch (Exception e) {
+            holidayStatus(holidayError(e), false);
+            return;
+        }
+        holidayStatus("מעדכן…", true);
+        cmd.execute(() -> {
+            String result;
+            try {
+                client.updateAutomation(entry.homeId, entry.id, body);
+                result = holidayCheck(entry.homeId, entry.id, body, original);
+                if (result == null) result = "הוסף יום שלישי ל„" + entry.name + "“.";
+            } catch (Exception e) {
+                result = "העדכון נכשל (" + holidayError(e) + "). הגרסה המקורית שמורה: כיבוי המתג יחזיר אותה.";
+            }
+            final String m = result;
+            ui.post(() -> holidayStatus(m, false));
+        });
+    }
+
+    /** Reads the automation back; fixes the enabled flag if the write flipped it. Returns a problem text or null. */
+    private String holidayCheck(long homeId, String id, org.json.JSONObject sent, org.json.JSONObject original) throws Exception {
+        org.json.JSONObject after = client.getAutomation(homeId, id);
+        String problem = HolidayMode.verify(sent, after);
+        boolean was = original.optBoolean("enabled", true);
+        if (after.has("enabled") && after.optBoolean("enabled") != was) {
+            client.setAutomationEnabled(homeId, id, was);
+            problem = problem == null ? ENABLED_FIXED : problem + "; מצב ההפעלה תוקן";
+        }
+        return problem;
+    }
+
+    private void holidayRestoreAsk() {
+        new AlertDialog.Builder(this, android.R.style.Theme_Material_Light_Dialog_Alert)
+                .setTitle("להחזיר למצב הרגיל?")
+                .setMessage("„" + holidayName() + "“ תחזור להגדרות המקוריות שלה.")
+                .setPositiveButton("החזר", (d, w) -> holidayRestore())
+                .setNegativeButton("ביטול", null)
+                .show();
+    }
+
+    private void holidayRestore() {
+        final org.json.JSONObject saved;
+        try {
+            saved = new org.json.JSONObject(store.holiday);
+        } catch (Exception e) {
+            store.holiday = "";
+            store.save();
+            holidayStatus(null, false);
+            return;
+        }
+        if (client == null) {
+            holidayStatus("אין חיבור ל-Tuya Cloud.", false);
+            return;
+        }
+        holidayStatus("מחזיר…", true);
+        cmd.execute(() -> {
+            try {
+                long home = saved.getLong("homeId");
+                String id = saved.getString("id");
+                org.json.JSONObject original = saved.getJSONObject("original");
+                org.json.JSONObject body = HolidayMode.copyBody(original);
+                client.updateAutomation(home, id, body);
+                String problem = holidayCheck(home, id, body, original);
+                final boolean ok = problem == null || problem.equals(ENABLED_FIXED);
+                ui.post(() -> {
+                    if (ok) {   // verified: drop the backup. Otherwise keep it so the user can try again.
+                        store.holiday = "";
+                        store.save();
+                    }
+                    holidayStatus(ok ? "הוחזר למצב המקורי." : "ההחזרה לא אומתה (" + problem + "). המקור עדיין שמור.", false);
+                });
+            } catch (Exception e) {
+                final String m = holidayError(e);
+                ui.post(() -> holidayStatus("ההחזרה נכשלה (" + m + "). המקור עדיין שמור, נסו שוב.", false));
+            }
+        });
+    }
+
     // ---------------- IR air conditioner ----------------
 
     /** The AC remote Tuya lists for the account (category infrared_ac), or null. */
@@ -2002,6 +2226,7 @@ public class MainActivity extends Activity {
         TextView t = Views.text(this, "פעולות מהירות", 15, pal.text, true);
         shadow(t);
         head.addView(t, new LinearLayout.LayoutParams(0, -2, 1));
+        head.addView(holidaySwitch());
         TextView chip = Views.text(this, "", 12, pal.text, false);
         onChip = chip;
         updateOnChip();

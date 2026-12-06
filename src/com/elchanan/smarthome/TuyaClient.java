@@ -146,6 +146,40 @@ public class TuyaClient {
         return out;
     }
 
+    // ---- automations (spike; Tuya "Scene Automation" API, v1.x paths) ----
+
+    /** Home ids of the given app-account uids. */
+    public List<Long> homeIds(Set<String> uids) throws Exception {
+        List<Long> out = new ArrayList<>();
+        for (String uid : uids) {
+            if (uid == null || uid.isEmpty()) continue;
+            JSONArray homes = asArray(call("GET", "/v1.0/users/" + uid + "/homes", null), "homes");
+            for (int h = 0; h < homes.length(); h++) {
+                long id = homes.getJSONObject(h).optLong("home_id");
+                if (id != 0 && !out.contains(id)) out.add(id);
+            }
+        }
+        return out;
+    }
+
+    /** The home's automations (id, name, enabled, ...). Tap-to-run scenes are a separate list. */
+    public JSONArray listAutomations(long homeId) throws Exception {
+        return asArray(call("GET", "/v1.1/homes/" + homeId + "/automations", null), "automations");
+    }
+
+    public JSONObject getAutomation(long homeId, String id) throws Exception {
+        return (JSONObject) call("GET", "/v1.0/homes/" + homeId + "/automations/" + id, null);
+    }
+
+    /** Replaces the automation with the given body (name, background, conditions, actions, match_type, ...). */
+    public void updateAutomation(long homeId, String id, JSONObject body) throws Exception {
+        call("PUT", "/v1.0/homes/" + homeId + "/automations/" + id, body.toString());
+    }
+
+    public void setAutomationEnabled(long homeId, String id, boolean enabled) throws Exception {
+        call("PUT", "/v1.0/homes/" + homeId + "/automations/" + id + "/actions/" + (enabled ? "enable" : "disable"), null);
+    }
+
     /** Homes -> rooms -> devices, for the given app-account uids. */
     public Rooms loadRooms(Set<String> uids) throws Exception {
         Rooms rooms = new Rooms();
