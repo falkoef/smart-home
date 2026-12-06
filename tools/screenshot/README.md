@@ -41,6 +41,7 @@ ffmpeg -framerate 30 -i /tmp/gn/f%04d.png -vf scale=1280:-2 -c:v libx264 -pix_fm
 ```
 
 האנימציה (`GoodnightView`) מצוירת מעל המסך הראשי עם נתוני הדמה. בלי `SHOT_VIDEO_GN` הבדיקה מדולגת.
+חומרי הגלם של הגרסה הנוכחית (סרטונים ומאסטר ללא אובדן) שמורים ב-`media/goodnight/`.
 
 ## מה לדעת
 
