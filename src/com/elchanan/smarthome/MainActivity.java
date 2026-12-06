@@ -373,6 +373,11 @@ public class MainActivity extends Activity {
         return getResources().getConfiguration().screenWidthDp >= 700;
     }
 
+    /** A short landscape screen: the side column (clock, weather, quick actions) is drawn tighter so it fits without scrolling. */
+    private boolean shortScreen() {
+        return wide() && getResources().getConfiguration().screenHeightDp < 640;
+    }
+
     private float density() {
         return getResources().getDisplayMetrics().density;
     }
@@ -400,7 +405,7 @@ public class MainActivity extends Activity {
             left.addView(wcol, new LinearLayout.LayoutParams(-1, 0, 1));
             if (!tiles.isEmpty()) {
                 LinearLayout.LayoutParams elp = new LinearLayout.LayoutParams(-1, -2);
-                elp.topMargin = dp(12);
+                elp.topMargin = dp(shortScreen() ? 8 : 12);
                 left.addView(exitCard(), elp);
             }
             row.addView(left, new LinearLayout.LayoutParams(dp(340), -1));
@@ -916,7 +921,7 @@ public class MainActivity extends Activity {
                 wrap.addView(hide, hp);
             }
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
-            if (parent.getChildCount() > 0) lp.topMargin = dp(12);
+            if (parent.getChildCount() > 0) lp.topMargin = dp(shortScreen() ? 8 : 12);
             parent.addView(wrap, lp);
         }
     }
@@ -1206,11 +1211,11 @@ public class MainActivity extends Activity {
     private View clockWidget() {
         LinearLayout c = glassCard();
         c.setGravity(Gravity.CENTER_HORIZONTAL);
-        c.setPadding(dp(16), dp(14), dp(16), dp(14));
+        c.setPadding(dp(16), dp(shortScreen() ? 6 : 14), dp(16), dp(shortScreen() ? 6 : 14));
         TextClock time = new TextClock(this);
         time.setFormat24Hour("HH:mm");
         time.setFormat12Hour("HH:mm");
-        time.setTextSize(TypedValue.COMPLEX_UNIT_SP, 58);
+        time.setTextSize(TypedValue.COMPLEX_UNIT_SP, shortScreen() ? 40 : 58);
         time.setTextColor(pal.text);
         time.setTypeface(android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL));
         time.setIncludeFontPadding(false);
@@ -1223,7 +1228,7 @@ public class MainActivity extends Activity {
         date.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
         date.setTextColor(pal.sub);
         date.setGravity(Gravity.CENTER);
-        date.setPadding(0, dp(4), 0, 0);
+        date.setPadding(0, dp(shortScreen() ? 0 : 4), 0, 0);
         shadow(date);
         c.addView(date, new LinearLayout.LayoutParams(-1, -2));
         return c;
@@ -1258,12 +1263,12 @@ public class MainActivity extends Activity {
 
         LinearLayout now = new LinearLayout(this);
         now.setGravity(Gravity.CENTER_VERTICAL);
-        now.setPadding(0, dp(8), 0, dp(8));
-        ImageView big = Views.icon3d(this, Weather.icon3d(w.code), 76);
+        now.setPadding(0, dp(shortScreen() ? 2 : 8), 0, dp(shortScreen() ? 2 : 8));
+        ImageView big = Views.icon3d(this, Weather.icon3d(w.code), shortScreen() ? 44 : 76);
         now.addView(big);
         LinearLayout tcol = column();
         tcol.setPadding(dp(12), 0, 0, 0);
-        TextView temp = Views.text(this, Math.round(w.temp) + "°", 46, pal.text, false);
+        TextView temp = Views.text(this, Math.round(w.temp) + "°", shortScreen() ? 34 : 46, pal.text, false);
         temp.setTypeface(android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL));
         temp.setIncludeFontPadding(false);
         temp.setTextAlignment(View.TEXT_ALIGNMENT_VIEW_START);
@@ -1288,12 +1293,12 @@ public class MainActivity extends Activity {
 
         if (w.days.length > 0) {
             LinearLayout strip = new LinearLayout(this);
-            strip.setPadding(0, dp(8), 0, 0);
+            strip.setPadding(0, dp(shortScreen() ? 6 : 8), 0, 0);
             for (int i = 0; i < w.days.length; i++) {
                 Weather.Day d = w.days[i];
                 LinearLayout col = column();
                 col.setGravity(Gravity.CENTER_HORIZONTAL);
-                col.setPadding(dp(4), dp(6), dp(4), dp(6));
+                col.setPadding(dp(4), dp(shortScreen() ? 3 : 6), dp(4), dp(shortScreen() ? 3 : 6));
                 FrameLayout chipFrame = new FrameLayout(this);
                 chipFrame.setBackground(Glass.chip(pal, dp(14), density()));
                 chipFrame.setClipToOutline(true);
@@ -1302,8 +1307,9 @@ public class MainActivity extends Activity {
                 TextView dl = centered(Views.text(this, i == 0 ? "היום" : dayLetter(d.date), 13, pal.text, true));
                 shadow(dl);
                 col.addView(dl);
-                ImageView ic = Views.icon3d(this, Weather.icon3d(d.code), 30);
-                LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(dp(30), dp(30));
+                int icSize = shortScreen() ? 26 : 30;
+                ImageView ic = Views.icon3d(this, Weather.icon3d(d.code), icSize);
+                LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(dp(icSize), dp(icSize));
                 ilp.topMargin = dp(3);
                 ilp.bottomMargin = dp(3);
                 col.addView(ic, ilp);
@@ -1344,6 +1350,7 @@ public class MainActivity extends Activity {
     /** "Quick actions": how many are on, and the red "turn everything off" pill. */
     private View exitCard() {
         LinearLayout c = glassCard();
+        if (shortScreen()) c.setPadding(dp(16), dp(8), dp(16), dp(8));
         LinearLayout head = new LinearLayout(this);
         head.setGravity(Gravity.CENTER_VERTICAL);
         TextView t = Views.text(this, "פעולות מהירות", 15, pal.text, true);
@@ -1368,8 +1375,8 @@ public class MainActivity extends Activity {
         off.addView(label, new FrameLayout.LayoutParams(-2, -2, Gravity.CENTER));
         off.setContentDescription("מצב לילה, משאיר את שולחן המטבח דולק ומכבה את השאר");
         off.setOnClickListener(v -> { if (!editMode) nightMode(); });
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, dp(52));
-        lp.topMargin = dp(10);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, dp(shortScreen() ? 44 : 52));
+        lp.topMargin = dp(shortScreen() ? 6 : 10);
         c.addView(off, lp);
         return c;
     }
