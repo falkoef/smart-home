@@ -140,7 +140,10 @@ public class MainActivity extends Activity {
         if (battery != null) battery.start();
         bumpIdle();
         applyQuiet();
-        QuietWakeReceiver.schedule(this);
+        try {
+            QuietWakeReceiver.schedule(this);
+        } catch (RuntimeException ignored) {
+        }
         lockKiosk();
         gangSynced.clear(); // coming back to the app counts as opening it: re-read Smart Life switch names
         if (onMain) {
@@ -2318,7 +2321,10 @@ public class MainActivity extends Activity {
     private void quietChanged(LinearLayout box) {
         store.save();
         applyQuiet();
-        QuietWakeReceiver.schedule(this);
+        try {
+            QuietWakeReceiver.schedule(this);
+        } catch (RuntimeException ignored) {
+        }
         fillQuietSection(box);
     }
 
@@ -2378,6 +2384,7 @@ public class MainActivity extends Activity {
             if (timeout < 0 || timeout > 30 * 60_000) warn.append("זמן כיבוי המסך של המערכת ארוך מדי (הגדרות, תצוגה, זמן קצוב למסך). ");
         } catch (RuntimeException ignored) {
         }
+        if (!QuietWakeReceiver.exactAllowed(this)) warn.append("אין הרשאה להתראות מדויקות (הגדרות, אפליקציות, גישה מיוחדת, התראות ותזכורות), ההדלקה עלולה להתעכב כמה דקות. ");
         if (warn.length() > 0) {
             TextView w = Views.text(this, warn.toString().trim(), 13, pal.error, false);
             w.setPadding(0, dp(8), 0, 0);

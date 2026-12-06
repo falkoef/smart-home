@@ -16,7 +16,11 @@ public class RelaunchReceiver extends BroadcastReceiver {
         boolean boot = Intent.ACTION_BOOT_COMPLETED.equals(action);
         if (!boot && !Intent.ACTION_MY_PACKAGE_REPLACED.equals(action)) return;
         // Alarms are lost on reboot and on update: set the quiet-hours wake-up again first.
-        QuietWakeReceiver.schedule(ctx);
+        try {
+            QuietWakeReceiver.schedule(ctx);
+        } catch (RuntimeException ignored) {
+            // Must never keep the dashboard from reopening.
+        }
         // After a reboot only a locked (admin code set) tablet reopens by itself: a restart must not be a way out.
         if (boot && ctx.getSharedPreferences("smarthome", Context.MODE_PRIVATE).getString("admin_pin", "").isEmpty()) return;
         Intent open = new Intent(ctx, MainActivity.class)

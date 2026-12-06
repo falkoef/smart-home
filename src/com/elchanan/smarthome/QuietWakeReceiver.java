@@ -42,11 +42,30 @@ public class QuietWakeReceiver extends BroadcastReceiver {
         return at;
     }
 
+    /** True when the system lets this app set exact alarms (always before Android 12). */
+    static boolean exactAllowed(Context ctx) {
+        if (android.os.Build.VERSION.SDK_INT < 31) return true;
+        AlarmManager am = (AlarmManager) ctx.getSystemService(Context.ALARM_SERVICE);
+        return am != null && am.canScheduleExactAlarms();
+    }
+
+    /** Never throws: without the exact-alarm permission it falls back to an inexact alarm (may come a few minutes late). */
     private static void set(Context app, AlarmManager am, long at, PendingIntent pi) {
-        // The "show" intent is what the system opens from its alarm UI; it just opens the dashboard.
-        PendingIntent show = PendingIntent.getActivity(app, 0, new Intent(app, MainActivity.class),
-                PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
-        am.setAlarmClock(new AlarmManager.AlarmClockInfo(at, show), pi);
+        try {
+            if (exactAllowed(app)) {
+                // The "show" intent is what the system opens from its alarm UI; it just opens the dashboard.
+                PendingIntent show = PendingIntent.getActivity(app, 0, new Intent(app, MainActivity.class),
+                        PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+                am.setAlarmClock(new AlarmManager.AlarmClockInfo(at, show), pi);
+                return;
+            }
+        } catch (RuntimeException ignored) {
+            // SecurityException on some builds: fall through to the inexact alarm.
+        }
+        try {
+            am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pi);
+        } catch (RuntimeException ignored) {
+        }
     }
 
     private static PendingIntent alarmIntent(Context app, int req, boolean test) {
