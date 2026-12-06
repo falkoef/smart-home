@@ -64,6 +64,7 @@ public class ShotTest {
         RuntimeEnvironment.setQualifiers("iw-w960dp-h520dp-land-xhdpi");
         RuntimeEnvironment.setFontScale(1f);
         MainActivity a = Robolectric.buildActivity(MainActivity.class).create().get();
+        UiStore st = (UiStore) get(a, "store"); st.quietOn = true; // show the quiet-hours card with its time buttons
         java.lang.reflect.Method sm = MainActivity.class.getDeclaredMethod("showSettings", Palette.class);
         sm.setAccessible(true); sm.invoke(a, (Object) null);
         View root = (View) get(a, "root");
@@ -80,6 +81,8 @@ public class ShotTest {
         snap(root, w, h, "settings_lock");
         sv.scrollTo(0, col.getChildAt(5).getTop() - 40);
         snap(root, w, h, "settings_saver");
+        sv.scrollTo(0, col.getChildAt(6).getTop() - 40); // 6 quiet hours
+        snap(root, w, h, "settings_quiet");
     }
 
     static void battery() {
