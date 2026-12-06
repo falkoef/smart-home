@@ -325,16 +325,10 @@ public class MainActivity extends Activity {
         };
         page.setOnLongClickListener(editLc);
 
-        status = Views.text(this, "", 12, pal.sub, false);
-        status.setPadding(dp(6), dp(4), dp(96), dp(2)); // right side: keep clear of the battery chip
-        status.setMaxLines(3);
-        status.setOnLongClickListener(editLc);
-        page.addView(status);
-
         content = new LinearLayout(this);
         content.setOrientation(LinearLayout.VERTICAL);
         LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(-1, 0, 1);
-        clp.topMargin = dp(6);
+        clp.topMargin = dp(30);   // the battery chip and the status line sit in the top strip
         page.addView(content, clp);
 
         toast = Views.text(this, "", 16, pal.text, true);
@@ -352,6 +346,17 @@ public class MainActivity extends Activity {
         blp2.topMargin = dp(8);
         blp2.rightMargin = dp(12);
         root.addView(battery, blp2);
+
+        // Status ("updated at ...") in the same strip, right after (to the left of) the battery chip.
+        status = Views.text(this, "", 12, pal.sub, false);
+        status.setGravity(Gravity.CENTER_VERTICAL);
+        status.setMaxLines(2);
+        status.setOnLongClickListener(editLc);
+        FrameLayout.LayoutParams slp = new FrameLayout.LayoutParams(-2, dp(30), Gravity.TOP | Gravity.RIGHT);
+        slp.topMargin = dp(8);
+        slp.rightMargin = dp(12 + 86 + 8);
+        slp.leftMargin = dp(14);
+        root.addView(status, slp);
         if (resumed) battery.start();
 
         setContentView(root);
@@ -740,6 +745,7 @@ public class MainActivity extends Activity {
         editMode = true;
         editResize = true;   // the header takes height from the tiles; no drag can be running yet
         if (headerBar != null) headerBar.setVisibility(View.VISIBLE);
+        if (status != null) status.setVisibility(View.GONE);
         if (battery != null) battery.setVisibility(View.GONE);   // the header's "done" button takes that corner
         render();
     }
@@ -748,6 +754,7 @@ public class MainActivity extends Activity {
         editMode = false;
         editResize = false;
         if (headerBar != null) headerBar.setVisibility(View.GONE);
+        if (status != null) status.setVisibility(View.VISIBLE);
         if (battery != null) battery.setVisibility(View.VISIBLE);
         render();
         refresh();
