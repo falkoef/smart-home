@@ -1431,6 +1431,8 @@ public class MainActivity extends Activity {
     private String holidayDetails;
     private boolean holidayBusy;
     private long holidayLastSync;
+    /** After a failed automatic run nothing runs by itself until the next launch or a manual run (no toast every 3 hours). */
+    private boolean holidayPaused;
     /** What the last holiday run did, shown by "current status". */
     private String holidayLog = "";
 
@@ -1692,6 +1694,7 @@ public class MainActivity extends Activity {
         List<HolidayCopies.Copy> copies = HolidayCopies.parseCopies(store.holidayCopies);
         final String today = todayYmd();
         holidayLastSync = System.currentTimeMillis();
+        if (manual) holidayPaused = false;
         holidayBusy = true;
         if (manual) holidayStatus("יוצר עותקים…", true);
         cmd.execute(() -> {
@@ -1702,6 +1705,7 @@ public class MainActivity extends Activity {
                     holidayStatus(r.log.isEmpty() ? "אין מה לעדכן: אין חג ב-14 הימים הקרובים, וכל ההעתקים קיימים." : holidayLog, false);
                 } else {   // on the timer: no dialog on the wall tablet, only a toast; details are in the menu
                     holidayBusy = false;
+                    if (r.failed) holidayPaused = true;
                     if (r.failed) showToast("מצב חג: שגיאה ביצירת העתקים. פרטים בתפריט מצב חג");
                     else if (!r.created.isEmpty() || !r.removed.isEmpty()) {
                         showToast("מצב חג: נוצרו " + r.created.size() + " עותקים, נמחקו " + r.removed.size());
@@ -1714,7 +1718,7 @@ public class MainActivity extends Activity {
 
     /** Called from the periodic tick: at most every three hours, never on Friday, Shabbat, erev chag or chag. */
     private void holidayAutoSync() {
-        if (client == null || holidayBusy || editMode) return;
+        if (client == null || holidayBusy || holidayPaused || editMode) return;
         if (System.currentTimeMillis() - holidayLastSync < 3 * 3600_000L) return;
         if (HolidayCopies.parseAutos(store.holidayAutos).isEmpty()) return;
         if (HolidayCopies.quietDay(todayYmd())) return;

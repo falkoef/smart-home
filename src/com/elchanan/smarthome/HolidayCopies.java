@@ -49,6 +49,8 @@ public final class HolidayCopies {
         /** The last failure with the request that caused it, for the "copy details" button. */
         public String details;
         public boolean failed;
+        /** A copy was created in Tuya but could not be tracked (no id): the caller must stop creating more. */
+        public boolean unresolved;
     }
 
     // ---- persistence (JSON in the prefs) ----
@@ -146,14 +148,7 @@ public final class HolidayCopies {
         List<Copy> alive = new ArrayList<>(existing);
         for (Copy c : existing) {
             if (c.lastDay.isEmpty() || c.lastDay.compareTo(today) >= 0) continue;
-            try {
-                cloud.delete(c.homeId, c.id);
-                r.removed.add(c);
-                alive.remove(c);
-                r.log.add("נמחק העתק: " + c.name);
-            } catch (Exception e) {
-                fail(r, "מחיקת העתק „" + c.name + "“ נכשלה", e, "DELETE " + c.id);
-            }
+            if (remove(cloud, c, r)) alive.remove(c);
         }
         List<YomTov.Segment> segs = YomTov.segments(today, YomTov.addDays(today, horizonDays));
         for (Auto a : autos) {
@@ -162,6 +157,7 @@ public final class HolidayCopies {
                 if (has(alive, a.id, key)) continue;
                 if (seg.days.get(seg.days.size() - 1).compareTo(today) < 0) continue;
                 createFor(cloud, a, seg, key, today, alive, r);
+                if (r.unresolved) return r;   // never create more while one copy may be untracked
             }
         }
         return r;
@@ -193,20 +189,25 @@ public final class HolidayCopies {
             c.sourceId = a.id;
             c.seg = key;
             c.lastDay = seg.days.get(seg.days.size() - 1);
-            c.id = write(cloud, a.homeId, body);
-            alive.add(c);
+            c.id = create(cloud, a.homeId, body);
+            if (c.id.isEmpty()) {
+                untracked(r, c.name, body);
+                return;
+            }
+            alive.add(c);   // tracked from the moment it has an id, whatever happens next
             r.created.add(c);
             r.log.add("נוצר העתק: " + c.name + " (" + join(plan.firings) + ")");
+            enableQuietly(cloud, c, r);
         } catch (Exception e) {
             fail(r, "יצירת העתק ל„" + a.name + "“ (" + seg.name + ") נכשלה", e, "POST /automations\n" + body);
         }
     }
 
     /**
-     * Creates the automation, makes sure it is enabled and reads it back. An empty background is tried first and, if
-     * Tuya refuses it for that reason, the documented sample image.
+     * Creates the automation and returns its id, or "" if Tuya returned none and none was found by name. An empty
+     * background is tried first and, if Tuya refuses it for that reason, the documented sample image.
      */
-    private static String write(Cloud cloud, long home, JSONObject body) throws Exception {
+    private static String create(Cloud cloud, long home, JSONObject body) throws Exception {
         String id;
         try {
             id = cloud.create(home, body);
@@ -217,9 +218,23 @@ public final class HolidayCopies {
             id = cloud.create(home, body);
         }
         if (id == null || id.isEmpty()) id = cloud.findByName(home, body.getString("name"));
-        if (id == null || id.isEmpty()) throw new IllegalStateException("Tuya לא החזירה מזהה להעתק החדש");
-        cloud.enable(home, id, true);
-        return id;
+        return id == null ? "" : id;
+    }
+
+    /** A failed enable only means the copy might be off; it is already tracked, so it is just a warning. */
+    private static void enableQuietly(Cloud cloud, Copy c, Result r) {
+        try {
+            cloud.enable(c.homeId, c.id, true);
+        } catch (Exception e) {
+            r.log.add("אזהרה: לא ניתן היה להפעיל את „" + c.name + "“ (" + e.getMessage() + "). בדקו שהיא פעילה ב-Smart Life.");
+        }
+    }
+
+    private static void untracked(Result r, String name, JSONObject body) {
+        r.failed = true;
+        r.unresolved = true;
+        r.log.add("ההעתק „" + name + "“ נוצר אבל Tuya לא החזירה מזהה ולא נמצא לפי שם. בדקו ב-Smart Life ומחקו אותו ידנית אם הוא שם.");
+        r.details = "untracked copy\n" + body;
     }
 
     /** Creates a one-time copy of the automation's first timer a few minutes from now, to check the whole cycle live. */
@@ -240,8 +255,13 @@ public final class HolidayCopies {
             c.sourceId = a.id;
             c.seg = "test";
             c.lastDay = today;
-            c.id = write(cloud, a.homeId, body);
+            c.id = create(cloud, a.homeId, body);
+            if (c.id.isEmpty()) {
+                untracked(r, c.name, body);
+                return r;
+            }
             r.created.add(c);
+            enableQuietly(cloud, c, r);
             r.log.add("נוצר העתק בדיקה: " + c.name + ", חד-פעמי ב-" + hhmm + ". בדקו ב-Smart Life שהוא מופיע כחד-פעמי להיום.");
         } catch (Exception e) {
             fail(r, "יצירת העתק הבדיקה נכשלה", e, "POST /automations\n" + body);
@@ -252,16 +272,35 @@ public final class HolidayCopies {
     /** Deletes the given copies (all of them, whatever their date). Those that fail stay in the list the caller keeps. */
     public static Result deleteAll(Cloud cloud, List<Copy> copies) {
         Result r = new Result();
-        for (Copy c : copies) {
-            try {
-                cloud.delete(c.homeId, c.id);
-                r.removed.add(c);
-                r.log.add("נמחק העתק: " + c.name);
-            } catch (Exception e) {
-                fail(r, "מחיקת העתק „" + c.name + "“ נכשלה", e, "DELETE " + c.id);
-            }
-        }
+        for (Copy c : copies) remove(cloud, c, r);
         return r;
+    }
+
+    /**
+     * Deletes one copy. If Tuya refuses because the copy is already gone (the user deleted it in Smart Life), it counts
+     * as removed, so it does not stay in the list and fail on every run.
+     */
+    private static boolean remove(Cloud cloud, Copy c, Result r) {
+        try {
+            cloud.delete(c.homeId, c.id);
+            r.removed.add(c);
+            r.log.add("נמחק העתק: " + c.name);
+            return true;
+        } catch (Exception e) {
+            boolean gone;
+            try {
+                gone = cloud.findByName(c.homeId, c.name).isEmpty();
+            } catch (Exception ignored) {
+                gone = false;
+            }
+            if (gone) {
+                r.removed.add(c);
+                r.log.add("ההעתק „" + c.name + "“ כבר נמחק");
+                return true;
+            }
+            fail(r, "מחיקת העתק „" + c.name + "“ נכשלה", e, "DELETE " + c.id);
+            return false;
+        }
     }
 
     private static void fail(Result r, String what, Exception e, String request) {

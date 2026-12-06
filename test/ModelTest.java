@@ -472,11 +472,15 @@ public class ModelTest {
                 public String create(long h, JSONObject body) throws Exception {
                     if ("fail".equals(mode[0])) throw new TuyaClient.ApiException("1100", "param is empty");
                     if ("bg".equals(mode[0]) && body.optString("background").isEmpty()) throw new TuyaClient.ApiException("1102", "background param is null");
+                    if ("lost".equals(mode[0])) return "";   // created, but no id and nothing to find by name
                     String id = "c" + (++seq[0]);
                     store.put(id, new JSONObject(body.toString()).put("name", body.getString("name")));
                     return "noid".equals(mode[0]) ? "" : id;
                 }
-                public void enable(long h, String id, boolean on) { enabled.add(id); }
+                public void enable(long h, String id, boolean on) throws Exception {
+                    if ("enablefail".equals(mode[0])) throw new TuyaClient.ApiException("1100", "cannot enable");
+                    enabled.add(id);
+                }
                 public void delete(long h, String id) throws Exception { if (store.remove(id) == null) throw new TuyaClient.ApiException("1100", "gone"); }
                 public String findByName(long h, String name) {
                     for (java.util.Map.Entry<String, JSONObject> e : store.entrySet()) if (name.equals(e.getValue().optString("name"))) return e.getKey();
@@ -507,7 +511,22 @@ public class ModelTest {
             mode[0] = "fail";
             HolidayCopies.Result r6 = HolidayCopies.sync(cloud, autos, new java.util.ArrayList<HolidayCopies.Copy>(), "20270415", 14);
             check(r6.failed && r6.created.isEmpty() && r6.details != null && r6.details.contains("1100"), "copies: failure is reported with details, nothing recorded");
+            mode[0] = "enablefail";
+            java.util.List<HolidayCopies.Copy> kn2 = new java.util.ArrayList<>();
+            HolidayCopies.Result r6b = HolidayCopies.sync(cloud, autos, kn2, "20270415", 14);
+            kn2.addAll(r6b.created);
+            check(r6b.created.size() == 2 && !r6b.failed, "copies: a failed enable keeps the copy tracked (warning only)");
+            check(HolidayCopies.sync(cloud, autos, kn2, "20270416", 14).created.isEmpty(), "copies: no duplicate after a failed enable");
+            mode[0] = "lost";
+            store.keySet().removeIf(k -> k.startsWith("c"));   // no earlier copy with the same name to be found
+            int before = store.size();
+            HolidayCopies.Result r6c = HolidayCopies.sync(cloud, autos, new java.util.ArrayList<HolidayCopies.Copy>(), "20270415", 14);
+            check(r6c.failed && r6c.unresolved && r6c.created.isEmpty() && store.size() == before, "copies: an untracked copy stops the run and is reported");
             mode[0] = "";
+            HolidayCopies.Copy ghost = new HolidayCopies.Copy();
+            ghost.homeId = 1; ghost.id = "deleted-by-hand"; ghost.name = "no such copy"; ghost.sourceId = "s1"; ghost.seg = "x"; ghost.lastDay = "20270101";
+            HolidayCopies.Result r6d = HolidayCopies.sync(cloud, new java.util.ArrayList<HolidayCopies.Auto>(), java.util.Arrays.asList(ghost), "20270415", 14);
+            check(r6d.removed.size() == 1 && !r6d.failed, "copies: a copy already deleted in Smart Life leaves the list");
             HolidayCopies.Result r7 = HolidayCopies.test(cloud, au, "20261206", "00:30");
             check(r7.created.size() == 1 && "test".equals(r7.created.get(0).seg) && store.get(r7.created.get(0).id).getJSONArray("conditions").getJSONObject(0)
                     .getJSONObject("display").getString("date").equals("20261206"), "copies: test copy is one-time for today");
