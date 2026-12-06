@@ -349,6 +349,11 @@ public class MainActivity extends Activity {
         return !prefs.getString(PREF_PIN, "").isEmpty();
     }
 
+    /** Settings from the main screen: behind the admin code when one is set. */
+    private void openSettings() {
+        askPin("כניסה להגדרות", () -> showSettings(null));
+    }
+
     private boolean deviceOwner() {
         android.app.admin.DevicePolicyManager dpm = (android.app.admin.DevicePolicyManager) getSystemService(DEVICE_POLICY_SERVICE);
         return dpm != null && dpm.isDeviceOwnerApp(getPackageName());
@@ -648,7 +653,7 @@ public class MainActivity extends Activity {
         ImageView gi = Views.icon(this, "gear", 24, pal.text);
         gear.addView(gi, new FrameLayout.LayoutParams(dp(24), dp(24), Gravity.CENTER));
         gear.setContentDescription("הגדרות");
-        gear.setOnClickListener(v -> showSettings(null));
+        gear.setOnClickListener(v -> openSettings());
         LinearLayout.LayoutParams glp = new LinearLayout.LayoutParams(dp(52), dp(52));
         glp.setMarginStart(dp(10));
         bar.addView(gear, glp);
@@ -1737,7 +1742,7 @@ public class MainActivity extends Activity {
         if (store.city.isEmpty() || store.lat == 0 && store.lon == 0) {
             TextView hint = Views.text(this, "הגדירו עיר בהגדרות כדי לראות מזג אוויר", 15, pal.sub, false);
             c.addView(hint);
-            c.setOnClickListener(v -> { if (!editMode) showSettings(null); });
+            c.setOnClickListener(v -> { if (!editMode) openSettings(); });
             return c;
         }
         if (weather == null) {
