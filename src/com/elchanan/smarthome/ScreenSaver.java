@@ -17,7 +17,6 @@ import android.widget.TextView;
 import java.io.File;
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
-import java.util.Collections;
 import java.util.Date;
 import java.util.List;
 import java.util.Locale;
@@ -42,23 +41,32 @@ final class ScreenSaver extends FrameLayout {
     private final BatteryChip battery;
     /** Read and replaced only on the decoder thread: re-read from disk at the end of each round. */
     private List<File> photos;
+    /** The photo last put on screen (decoder thread), so a new round does not start with it. */
+    private File lastFile;
     /** Told about each photo when it comes on screen (on the UI thread). */
     interface OnShown {
         void shown(File photo);
     }
 
     private OnShown onShown;
+
+    /** The names of the photos already shown, for the order (a copy; called on the decoder thread). */
+    interface ShownNames {
+        java.util.Set<String> get();
+    }
+
+    private final ShownNames shownNames;
     private int active = -1, index = -1;
     private boolean running;
     private int generation;
 
-    ScreenSaver(Context c, List<File> files) {
+    ScreenSaver(Context c, List<File> files, ShownNames shownNames) {
         super(c);
         setLayoutDirection(View.LAYOUT_DIRECTION_LTR);
         setBackgroundColor(Color.BLACK);
         setClickable(true);
-        photos = new ArrayList<>(files);
-        Collections.shuffle(photos);
+        this.shownNames = shownNames;
+        photos = order(files, null);
         photoBox = new FrameLayout(c);
         addView(photoBox, new LayoutParams(-1, -1));
         for (int i = 0; i < 2; i++) {
@@ -144,10 +152,7 @@ final class ScreenSaver extends FrameLayout {
                     if (index + 1 >= photos.size()) {
                         // End of the round: a new batch may have arrived meanwhile (and the old one been deleted).
                         List<File> fresh = PhotoFrame.photos(getContext());
-                        if (!fresh.isEmpty()) {
-                            Collections.shuffle(fresh);
-                            photos = fresh;
-                        }
+                        if (!fresh.isEmpty()) photos = order(fresh, lastFile);
                         index = -1;
                     }
                     if (photos.isEmpty()) break;
@@ -158,6 +163,7 @@ final class ScreenSaver extends FrameLayout {
                         continue;
                     }
                     bm = decode(f, w, h);
+                    if (bm != null) lastFile = f;
                 }
                 final Bitmap b = bm;
                 final File shownFile = f;
@@ -174,6 +180,17 @@ final class ScreenSaver extends FrameLayout {
         } catch (java.util.concurrent.RejectedExecutionException ignored) {
             // stopped
         }
+    }
+
+    /** Not-yet-shown photos first (see {@link SharedAlbum#playOrder}); {@code last} is not put first. */
+    private List<File> order(List<File> files, File last) {
+        java.util.Map<String, File> byName = new java.util.LinkedHashMap<>();
+        for (File f : files) byName.put(f.getName(), f);
+        List<String> names = SharedAlbum.playOrder(new ArrayList<>(byName.keySet()), shownNames.get(),
+                last == null ? null : last.getName(), new java.util.Random());
+        List<File> out = new ArrayList<>();
+        for (String n : names) out.add(byName.get(n));
+        return out;
     }
 
     private void show(Bitmap b, int w, int h) {

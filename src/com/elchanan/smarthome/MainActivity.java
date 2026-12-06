@@ -214,7 +214,8 @@ public class MainActivity extends Activity {
         if (saver != null) return;
         List<java.io.File> photos = PhotoFrame.photos(this);
         if (photos.isEmpty()) return;
-        saver = new ScreenSaver(this, photos);
+        saver = new ScreenSaver(this, photos, () -> PhotoFrame.albumLink(prefs).isEmpty()
+                ? new java.util.HashSet<String>() : PhotoFrame.shownCopy(prefs));
         saver.setOnShown(f -> {
             // Album photos only: the history decides which photos the next batch may bring.
             if (PhotoFrame.albumLink(prefs).isEmpty()) return;

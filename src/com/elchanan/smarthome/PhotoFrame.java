@@ -270,6 +270,11 @@ final class PhotoFrame {
         return shownCache;
     }
 
+    /** A copy of {@link #shown}, safe to read on another thread. */
+    static synchronized java.util.Set<String> shownCopy(SharedPreferences prefs) {
+        return new java.util.HashSet<>(shown(prefs));
+    }
+
     /** The screen saver has put this photo on screen. Only photos from the album are recorded. */
     static synchronized void markShown(SharedPreferences prefs, String name) {
         if (shown(prefs).add(name)) {
@@ -285,10 +290,14 @@ final class PhotoFrame {
 
     /**
      * Time for the next batch: an album is set, and either there are no photos here yet or every photo of the
-     * current batch has been shown. Not more often than {@link #ALBUM_RETRY_MS}.
+     * current batch has been shown. After a failed try, not again before {@link #ALBUM_RETRY_MS}; after a
+     * good one at once, or the same batch would go round again until the wait is over.
      */
     static boolean albumSyncDue(Context c, SharedPreferences prefs) {
-        if (busy || System.currentTimeMillis() - prefs.getLong(PREF_ALBUM_TRIED, 0) < ALBUM_RETRY_MS) return false;
+        if (busy) return false;
+        long tried = prefs.getLong(PREF_ALBUM_TRIED, 0);
+        boolean failed = prefs.getLong(PREF_ALBUM_SYNCED, 0) < tried;
+        if (failed && System.currentTimeMillis() - tried < ALBUM_RETRY_MS) return false;
         if (albumLink(prefs).isEmpty()) return false;
         String[] names = dir(c).list((d, n) -> n.endsWith(".jpg"));
         if (names == null || names.length == 0) return true;
@@ -322,10 +331,7 @@ final class PhotoFrame {
 
                 java.util.Map<String, SharedAlbum.Item> byName = new java.util.LinkedHashMap<>();
                 for (SharedAlbum.Item it : album.items) byName.put(SharedAlbum.fileName(it.id), it);
-                java.util.Set<String> seenNow;
-                synchronized (PhotoFrame.class) {
-                    seenNow = new java.util.HashSet<>(shown(prefs));
-                }
+                java.util.Set<String> seenNow = shownCopy(prefs);
                 SharedAlbum.Batch batch = SharedAlbum.pickBatch(new ArrayList<>(byName.keySet()), seenNow,
                         ALBUM_BATCH, new SecureRandom());
 

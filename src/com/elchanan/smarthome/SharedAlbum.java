@@ -176,6 +176,23 @@ final class SharedAlbum {
         return b;
     }
 
+    /**
+     * The order in which the screen saver shows the photos it has: those not shown yet first, then those
+     * already shown, each part shuffled. So a screen saver that starts again (after every touch) goes on with
+     * new photos instead of starting the whole batch over. {@code last}, the photo now on screen, never comes
+     * first, so it is not shown twice in a row.
+     */
+    static List<String> playOrder(List<String> names, java.util.Set<String> shown, String last, java.util.Random rnd) {
+        List<String> fresh = new ArrayList<>(), seen = new ArrayList<>();
+        for (String name : names) (shown.contains(name) ? seen : fresh).add(name);
+        java.util.Collections.shuffle(fresh, rnd);
+        java.util.Collections.shuffle(seen, rnd);
+        List<String> out = new ArrayList<>(fresh);
+        out.addAll(seen);
+        if (out.size() > 1 && out.get(0).equals(last)) java.util.Collections.swap(out, 0, 1);
+        return out;
+    }
+
     /** A file name for an item: its id, limited to safe characters. */
     static String fileName(String id) {
         return id.replaceAll("[^A-Za-z0-9_-]", "_") + ".jpg";

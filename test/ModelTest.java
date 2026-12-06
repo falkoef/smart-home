@@ -271,6 +271,22 @@ public class ModelTest {
         Object b5 = pick.invoke(null, Arrays.asList("a.jpg", "b.jpg", "a.jpg"), new HashSet<String>(), 20, new Random(5));
         check(((List<?>) fChosen.get(b5)).size() == 2 && !(Boolean) fReset.get(b5), "album batch: small album, no duplicates");
 
+        // Screen saver order: photos not shown yet come first, so a restart does not repeat the batch.
+        Method playOrder = sa.getDeclaredMethod("playOrder", List.class, Set.class, String.class, Random.class);
+        playOrder.setAccessible(true);
+        List<String> batchNames = albumNames.subList(0, 20);
+        Set<String> shownSome = new HashSet<>(batchNames.subList(0, 7));
+        for (int r = 0; r < 20; r++) {
+            List<String> o = (List<String>) playOrder.invoke(null, batchNames, shownSome, null, new Random(r));
+            check(o.size() == 20 && new HashSet<>(o).size() == 20
+                    && Collections.disjoint(o.subList(0, 13), shownSome) && shownSome.containsAll(o.subList(13, 20)),
+                    "saver order: the 13 not shown first, then the 7 shown (seed " + r + ")");
+        }
+        for (int r = 0; r < 20; r++) {
+            List<String> o = (List<String>) playOrder.invoke(null, batchNames, new HashSet<>(batchNames), "p3.jpg", new Random(r));
+            check(o.size() == 20 && !"p3.jpg".equals(o.get(0)), "saver order: the photo on screen is not next (seed " + r + ")");
+        }
+
         System.out.println(failed == 0 ? "ALL PASSED" : failed + " FAILED");
         System.exit(failed == 0 ? 0 : 1);
     }
