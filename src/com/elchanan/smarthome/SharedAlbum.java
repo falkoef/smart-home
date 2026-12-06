@@ -102,9 +102,15 @@ final class SharedAlbum {
             if (id.isEmpty() || media == null) continue;
             String url = media.optString(0, "");
             if (!url.startsWith("https://lh3.googleusercontent.com/")) continue;
+            if (isVideo(it)) continue; // photos only: a video would only give its still frame
             a.items.add(new Item(id, url, media.optInt(1), media.optInt(2)));
         }
         return a;
+    }
+
+    /** Google marks a video item with the extra key "76647426" (its duration and streams) in the item's data. */
+    private static boolean isVideo(JSONArray item) {
+        return item.toString().contains("\"76647426\"");
     }
 
     private static String clean(String s) {

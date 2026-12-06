@@ -194,7 +194,8 @@ public class ModelTest {
                 + "<script>AF_initDataCallback({key: 'ds:1', hash: '2', data:[null,["
                 + "[\"AF1QipAAA_1\",[\"https://lh3.googleusercontent.com/pw/AAA\",4000,3000,null,[null,null,1]],1700000000000,\"x\"],"
                 + "[\"AF1QipBBB-2\",[\"https://lh3.googleusercontent.com/pw/BBB\",1080,1920],1700000001000],"
-                + "[\"AF1QipCCC\",[\"https://evil.example/x\",1,1]]"
+                + "[\"AF1QipCCC\",[\"https://evil.example/x\",1,1]],"
+                + "[\"AF1QipVID\",[\"https://lh3.googleusercontent.com/pw/VID\",1920,1080],1700000002000,null,null,null,null,null,null,{\"76647426\":[10000]}]"
                 + "],\"\",[\"AF1QipALBUM\",\"טיול \\\"צפון\\\"\",[1,2]],null,3], sideChannel: {}});</script>";
         Class<?> sa = Class.forName("com.elchanan.smarthome.SharedAlbum");
         Method albumParse = sa.getDeclaredMethod("parse", String.class);
