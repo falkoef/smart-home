@@ -3,7 +3,14 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 JSON="${JSON_JAR:-/tmp/json-java.jar}"
-[ -f "$JSON" ] || curl -fsSL -o "$JSON" https://repo1.maven.org/maven2/org/json/json/20240303/json-20240303.jar
+# Maven Central sometimes answers 429 to shared CI runners, so retry and fall back to a mirror.
+if [ ! -f "$JSON" ]; then
+  P=org/json/json/20240303/json-20240303.jar
+  for base in https://repo1.maven.org/maven2 https://maven-central.storage-download.googleapis.com/maven2 https://repo.maven.apache.org/maven2; do
+    curl -fsSL --retry 3 --retry-delay 5 --retry-all-errors -o "$JSON.part" "$base/$P" && mv "$JSON.part" "$JSON" && break
+  done
+  [ -f "$JSON" ] || { echo "could not download org.json" >&2; exit 1; }
+fi
 OUT="$(mktemp -d)"
 javac -d "$OUT" -cp "$JSON" src/com/elchanan/smarthome/{Device,Model,Weather}.java test/ModelTest.java
 java -cp "$OUT:$JSON" ModelTest
