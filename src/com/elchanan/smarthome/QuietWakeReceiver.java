@@ -1,0 +1,78 @@
+package com.elchanan.smarthome;
+
+import android.app.AlarmManager;
+import android.app.PendingIntent;
+import android.content.BroadcastReceiver;
+import android.content.Context;
+import android.content.Intent;
+import android.os.PowerManager;
+
+/**
+ * Wakes the tablet at the end of the quiet hours. The alarm is an "alarm clock" (setAlarmClock): the system
+ * fires it on time even in Doze and needs no special permission. On firing, a short wake lock turns the screen on
+ * and the dashboard is brought back to the front. The next day's alarm is set right away; reboots and
+ * updates are covered by {@link RelaunchReceiver}, a settings change and every start by {@link #schedule}.
+ */
+public class QuietWakeReceiver extends BroadcastReceiver {
+    private static final int REQ_DAILY = 71, REQ_TEST = 72;
+    private static final String EXTRA_TEST = "test";
+    /** Delay of the "wake-up test" in settings. */
+    static final long TEST_MS = 2 * 60_000;
+
+    /** (Re)sets the daily wake-up from the saved settings, or cancels it when quiet hours are off. */
+    static void schedule(Context ctx) {
+        Context app = ctx.getApplicationContext();
+        UiStore st = new UiStore(app);
+        AlarmManager am = (AlarmManager) app.getSystemService(Context.ALARM_SERVICE);
+        if (am == null) return;
+        PendingIntent pi = alarmIntent(app, REQ_DAILY, false);
+        if (!st.quietOn || st.quietFrom == st.quietTo) {
+            am.cancel(pi);
+            return;
+        }
+        set(app, am, QuietHours.next(st.quietTo, System.currentTimeMillis()), pi);
+    }
+
+    /** One wake-up in {@link #TEST_MS}, to try it with the screen off. Returns the planned time. */
+    static long scheduleTest(Context ctx) {
+        Context app = ctx.getApplicationContext();
+        AlarmManager am = (AlarmManager) app.getSystemService(Context.ALARM_SERVICE);
+        long at = System.currentTimeMillis() + TEST_MS;
+        if (am != null) set(app, am, at, alarmIntent(app, REQ_TEST, true));
+        return at;
+    }
+
+    private static void set(Context app, AlarmManager am, long at, PendingIntent pi) {
+        // The "show" intent is what the system opens from its alarm UI; it just opens the dashboard.
+        PendingIntent show = PendingIntent.getActivity(app, 0, new Intent(app, MainActivity.class),
+                PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+        am.setAlarmClock(new AlarmManager.AlarmClockInfo(at, show), pi);
+    }
+
+    private static PendingIntent alarmIntent(Context app, int req, boolean test) {
+        Intent i = new Intent(app, QuietWakeReceiver.class).putExtra(EXTRA_TEST, test);
+        return PendingIntent.getBroadcast(app, req, i, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+    }
+
+    @SuppressWarnings("deprecation")
+    @Override
+    public void onReceive(Context ctx, Intent intent) {
+        boolean test = intent.getBooleanExtra(EXTRA_TEST, false);
+        if (!test) schedule(ctx); // tomorrow's alarm first, so a failure below never loses it
+        try {
+            PowerManager pm = (PowerManager) ctx.getSystemService(Context.POWER_SERVICE);
+            // The only way for a background app to turn the screen on; held briefly, the window then keeps it on.
+            pm.newWakeLock(PowerManager.SCREEN_BRIGHT_WAKE_LOCK | PowerManager.ACQUIRE_CAUSES_WAKEUP
+                    | PowerManager.ON_AFTER_RELEASE, "smarthome:quietWake").acquire(15_000);
+        } catch (RuntimeException ignored) {
+        }
+        try {
+            ctx.startActivity(new Intent(ctx, MainActivity.class)
+                    .setAction(Intent.ACTION_MAIN)
+                    .addCategory(Intent.CATEGORY_LAUNCHER)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED));
+        } catch (RuntimeException ignored) {
+            // Blocked from the background: the screen is on anyway and the app is usually still in front.
+        }
+    }
+}

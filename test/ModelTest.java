@@ -21,6 +21,13 @@ public class ModelTest {
         return m.invoke(null, args);
     }
 
+    static long at(int y, int m0, int d, int h, int mi) {
+        Calendar c = Calendar.getInstance();
+        c.clear();
+        c.set(y, m0, d, h, mi, 0);
+        return c.getTimeInMillis();
+    }
+
     static Device dev(String id, String name, String cat, boolean online, String... codes) throws Exception {
         JSONObject o = new JSONObject().put("id", id).put("name", name).put("category", cat).put("online", online);
         JSONArray st = new JSONArray();
@@ -33,6 +40,25 @@ public class ModelTest {
 
     @SuppressWarnings("unchecked")
     public static void main(String[] a) throws Exception {
+        // Quiet hours: window wrapping midnight, empty window, DST day (Israel: clocks forward 2027-03-26 at 02:00).
+        TimeZone.setDefault(TimeZone.getTimeZone("Asia/Jerusalem"));
+        long t2330 = at(2026, 11, 6, 23, 30), t0300 = at(2026, 11, 7, 3, 0), t1200 = at(2026, 11, 7, 12, 0);
+        Class<?>[] qi = {int.class, int.class, long.class};
+        check((Boolean) call("QuietHours", "isQuiet", qi, 23 * 60, 6 * 60, t2330), "quiet: 23:30 inside 23:00-06:00");
+        check((Boolean) call("QuietHours", "isQuiet", qi, 23 * 60, 6 * 60, t0300), "quiet: 03:00 inside 23:00-06:00");
+        check(!(Boolean) call("QuietHours", "isQuiet", qi, 23 * 60, 6 * 60, t1200), "quiet: 12:00 outside 23:00-06:00");
+        check(!(Boolean) call("QuietHours", "isQuiet", qi, 6 * 60, 6 * 60, t0300), "quiet: from == to is never quiet");
+        check((Boolean) call("QuietHours", "isQuiet", qi, 1 * 60, 5 * 60, t0300), "quiet: 03:00 inside 01:00-05:00");
+        check((Long) call("QuietHours", "next", new Class[]{int.class, long.class}, 6 * 60, t1200) == at(2026, 11, 8, 6, 0), "next 06:00 from 12:00 is tomorrow");
+        check((Long) call("QuietHours", "next", new Class[]{int.class, long.class}, 6 * 60, at(2026, 11, 7, 6, 0)) == at(2026, 11, 8, 6, 0), "next is strictly after now");
+        check((Long) call("QuietHours", "nextChange", qi, 23 * 60, 6 * 60, t1200) == at(2026, 11, 7, 23, 0), "nextChange from noon is the window start");
+        check((Long) call("QuietHours", "nextChange", qi, 23 * 60, 6 * 60, t2330) == at(2026, 11, 7, 6, 0), "nextChange inside is the window end");
+        check((Long) call("QuietHours", "nextChange", qi, 5, 5, t1200) == -1L, "nextChange empty window is -1");
+        check((Long) call("QuietHours", "next", new Class[]{int.class, long.class}, 6 * 60, at(2027, 2, 25, 12, 0)) == at(2027, 2, 26, 6, 0), "DST day: 06:00 stays 06:00 on the clock");
+        check((Long) call("QuietHours", "next", new Class[]{int.class, long.class}, 2 * 60 + 30, at(2027, 2, 25, 12, 0)) > at(2027, 2, 25, 12, 0), "DST gap: 02:30 does not loop");
+        check("06:05".equals(call("QuietHours", "fmt", new Class[]{int.class}, 365)), "fmt 06:05");
+        TimeZone.setDefault(TimeZone.getTimeZone("UTC"));
+
         // End of Shabbat in Tel Aviv vs. published Hebcal times (8.5 degrees), within a minute.
         String[][] sh = {{"2026-12-12", "17:17"}, {"2026-12-19", "17:19"}, {"2027-03-13", "18:23"}, {"2027-06-19", "20:32"}, {"2027-09-11", "19:29"}};
         for (String[] e : sh) {

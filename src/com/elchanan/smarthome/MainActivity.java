@@ -139,6 +139,8 @@ public class MainActivity extends Activity {
         applyImmersive();
         if (battery != null) battery.start();
         bumpIdle();
+        applyQuiet();
+        QuietWakeReceiver.schedule(this);
         lockKiosk();
         gangSynced.clear(); // coming back to the app counts as opening it: re-read Smart Life switch names
         if (onMain) {
@@ -156,6 +158,7 @@ public class MainActivity extends Activity {
         if (battery != null) battery.stop();
         ui.removeCallbacks(tick);
         ui.removeCallbacks(idle);
+        ui.removeCallbacks(quietTick);
         hideSaver(false);
         super.onPause();
     }
@@ -196,6 +199,34 @@ public class MainActivity extends Activity {
         return super.dispatchTouchEvent(e);
     }
 
+    // ---------------- quiet hours: the screen may sleep, and the alarm wakes it at the end ----------------
+
+    private boolean quiet;
+    private final Runnable quietTick = this::applyQuiet;
+
+    private boolean inQuietHours() {
+        return store.quietOn && QuietHours.isQuiet(store.quietFrom, store.quietTo, System.currentTimeMillis());
+    }
+
+    /**
+     * Inside the window: no keep-screen-on and no saver, so the system's own timeout turns the screen off.
+     * Outside: back to a screen that stays on. Re-evaluated at every change of the window while the app is open.
+     */
+    private void applyQuiet() {
+        ui.removeCallbacks(quietTick);
+        quiet = inQuietHours();
+        if (quiet) {
+            getWindow().clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+            hideSaver(false);
+        } else {
+            getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        }
+        if (resumed && store.quietOn) {
+            long next = QuietHours.nextChange(store.quietFrom, store.quietTo, System.currentTimeMillis());
+            if (next > 0) ui.postDelayed(quietTick, Math.max(1000, next - System.currentTimeMillis() + 500));
+        }
+    }
+
     private void bumpIdle() {
         ui.removeCallbacks(idle);
         if (resumed) ui.postDelayed(idle, IDLE_MS);
@@ -204,7 +235,7 @@ public class MainActivity extends Activity {
     /** Only on the dashboard (not in edit mode or settings), when it is on and there are photos. */
     private void maybeShowSaver() {
         if (!resumed || saver != null) return;
-        if (!onMain || editMode || !store.saverOn || PhotoFrame.count(this) == 0) {
+        if (quiet || !onMain || editMode || !store.saverOn || PhotoFrame.count(this) == 0) {
             bumpIdle();
             return;
         }
@@ -2200,6 +2231,13 @@ public class MainActivity extends Activity {
         fillSaverSection(ssBody);
         c.addView(ss, cardLp());
 
+        // --- quiet hours ---
+        LinearLayout qh = section("שעות כיבוי מסך");
+        LinearLayout qhBody = column();
+        qh.addView(qhBody);
+        fillQuietSection(qhBody);
+        c.addView(qh, cardLp());
+
         // --- customisation ---
         LinearLayout cust = section("אייקונים ושמות");
         cust.addView(Views.text(this, "לחיצה ארוכה על אריח או ווידג'ט במסך הראשי פותחת מצב עריכה: "
@@ -2275,6 +2313,84 @@ public class MainActivity extends Activity {
 
         setContentView(root);
         applyImmersive();
+    }
+
+    private void quietChanged(LinearLayout box) {
+        store.save();
+        applyQuiet();
+        QuietWakeReceiver.schedule(this);
+        fillQuietSection(box);
+    }
+
+    private void pickQuietTime(boolean from, LinearLayout box) {
+        int cur = from ? store.quietFrom : store.quietTo;
+        new android.app.TimePickerDialog(this, (v, h, m) -> {
+            if (from) store.quietFrom = h * 60 + m;
+            else store.quietTo = h * 60 + m;
+            quietChanged(box);
+        }, cur / 60, cur % 60, true).show();
+    }
+
+    /** Settings > quiet hours: a daily window in which the app lets the tablet's screen sleep, with a wake-up at its end. */
+    private void fillQuietSection(LinearLayout box) {
+        box.removeAllViews();
+        box.addView(Views.text(this, "בטווח השעות שנבחר האפליקציה מפסיקה להחזיק את המסך דלוק ושומר המסך לא מופיע, "
+                + "והטאבלט נכבה לבד לפי זמן הכיבוי של המערכת. בסוף הטווח המסך נדלק מעצמו והדשבורד חוזר.", 13, pal.sub, false));
+        LinearLayout seg = new LinearLayout(this);
+        seg.addView(segment("מופעל", store.quietOn, () -> {
+            store.quietOn = true;
+            quietChanged(box);
+        }), new LinearLayout.LayoutParams(0, dp(48), 1));
+        seg.addView(segment("כבוי", !store.quietOn, () -> {
+            store.quietOn = false;
+            quietChanged(box);
+        }), new LinearLayout.LayoutParams(0, dp(48), 1));
+        box.addView(seg, topLp(-1, -2, dp(10)));
+        if (!store.quietOn) return;
+
+        LinearLayout times = new LinearLayout(this);
+        Button from = secondary("כיבוי ב-" + QuietHours.fmt(store.quietFrom));
+        from.setOnClickListener(v -> pickQuietTime(true, box));
+        Button to = secondary("הדלקה ב-" + QuietHours.fmt(store.quietTo));
+        to.setOnClickListener(v -> pickQuietTime(false, box));
+        LinearLayout.LayoutParams l1 = new LinearLayout.LayoutParams(0, dp(48), 1);
+        l1.setMarginEnd(dp(8));
+        times.addView(from, l1);
+        times.addView(to, new LinearLayout.LayoutParams(0, dp(48), 1));
+        box.addView(times, topLp(-1, -2, dp(10)));
+
+        if (store.quietFrom == store.quietTo) {
+            box.addView(Views.text(this, "שעת הכיבוי וההדלקה זהות, לכן אין טווח.", 13, pal.error, false), topLp(-2, -2, dp(8)));
+            return;
+        }
+        TextView state = Views.text(this, (inQuietHours() ? "עכשיו בתוך הטווח. " : "")
+                + "ההדלקה הבאה: " + new java.text.SimpleDateFormat("EEEE HH:mm", new java.util.Locale("he"))
+                .format(new java.util.Date(QuietHours.next(store.quietTo, System.currentTimeMillis()))), 14, pal.text, false);
+        state.setPadding(0, dp(10), 0, 0);
+        box.addView(state);
+
+        // The usual reasons for a screen that never sleeps on a wall tablet.
+        StringBuilder warn = new StringBuilder();
+        try {
+            int stay = android.provider.Settings.Global.getInt(getContentResolver(), android.provider.Settings.Global.STAY_ON_WHILE_PLUGGED_IN, 0);
+            if (stay != 0) warn.append("במכשיר מופעלת האפשרות \"השאר מסך דלוק בטעינה\" (אפשרויות מפתח), והמסך לא ייכבה כל עוד הוא בטעינה. ");
+            int timeout = android.provider.Settings.System.getInt(getContentResolver(), android.provider.Settings.System.SCREEN_OFF_TIMEOUT, 60_000);
+            if (timeout < 0 || timeout > 30 * 60_000) warn.append("זמן כיבוי המסך של המערכת ארוך מדי (הגדרות, תצוגה, זמן קצוב למסך). ");
+        } catch (RuntimeException ignored) {
+        }
+        if (warn.length() > 0) {
+            TextView w = Views.text(this, warn.toString().trim(), 13, pal.error, false);
+            w.setPadding(0, dp(8), 0, 0);
+            box.addView(w);
+        }
+        Button test = secondary("בדיקת התעוררות");
+        test.setOnClickListener(v -> {
+            long at = QuietWakeReceiver.scheduleTest(this);
+            android.widget.Toast.makeText(this, "כבו את המסך (כפתור ההפעלה). הטאבלט יידלק בעוד כשתי דקות, בשעה "
+                    + new java.text.SimpleDateFormat("HH:mm", java.util.Locale.US).format(new java.util.Date(at)),
+                    android.widget.Toast.LENGTH_LONG).show();
+        });
+        box.addView(test, topLp(-1, dp(48), dp(12)));
     }
 
     /** Photo size to download (px): the screen's long side in both directions, so either orientation fills. */

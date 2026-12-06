@@ -55,6 +55,9 @@ final class UiStore {
     long weatherAt;
     /** Screen saver with the Google Photos slideshow (added in schema 1 as an optional key: default on). */
     boolean saverOn = true;
+    /** Quiet hours (added in schema 1 as optional keys, default off): the screen is allowed to sleep and wakes at the end. Minutes since midnight. */
+    boolean quietOn = false;
+    int quietFrom = 23 * 60, quietTo = 6 * 60;
 
     UiStore(Context c) {
         p = c.getSharedPreferences("smarthome_ui", Context.MODE_PRIVATE);
@@ -107,12 +110,19 @@ final class UiStore {
             weatherJson = o.optString("weather", "");
             weatherAt = o.optLong("weatherAt", 0);
             saverOn = o.optBoolean("saverOn", true);
+            quietOn = o.optBoolean("quietOn", false);
+            quietFrom = clampMinute(o.optInt("quietFrom", 23 * 60));
+            quietTo = clampMinute(o.optInt("quietTo", 6 * 60));
         } catch (Exception e) {
             // Damaged: keep the raw text so nothing is lost, start from defaults.
             p.edit().putString("ui_backup", raw).apply();
             tileOrder.clear();
             overrides.clear();
         }
+    }
+
+    private static int clampMinute(int m) {
+        return m < 0 || m >= 24 * 60 ? 0 : m;
     }
 
     private static void strings(JSONArray a, List<String> out) {
@@ -149,6 +159,9 @@ final class UiStore {
             o.put("weather", weatherJson);
             o.put("weatherAt", weatherAt);
             o.put("saverOn", saverOn);
+            o.put("quietOn", quietOn);
+            o.put("quietFrom", quietFrom);
+            o.put("quietTo", quietTo);
             p.edit().putString("ui", o.toString()).apply();
         } catch (Exception ignored) {
         }

@@ -9,6 +9,8 @@
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
     <!-- Reopens (and relocks) the dashboard after a reboot when an admin code is set. -->
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <!-- Quiet hours: wakes the screen at the end of the window. -->
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
     <!-- allowBackup is off so the Tuya secret never leaves the device in a backup. -->
     <application
         android:label="@string/app_name"
@@ -32,6 +34,8 @@
                 <action android:name="android.app.action.DEVICE_ADMIN_ENABLED" />
             </intent-filter>
         </receiver>
+        <!-- Alarm at the end of the quiet hours: turns the screen on and brings the dashboard back. Only our own alarm reaches it. -->
+        <receiver android:name=".QuietWakeReceiver" android:exported="false" />
         <receiver android:name=".UpdateReceiver" android:exported="false" />
         <!-- MY_PACKAGE_REPLACED is sent only by the system, only to this app. -->
         <receiver android:name=".RelaunchReceiver" android:exported="true">
