@@ -93,7 +93,7 @@ public class ShotTest {
         MainActivity a = Robolectric.buildActivity(MainActivity.class).create().get();
         java.io.File dir = PhotoFrame.dir(a); dir.mkdirs();
         samplePhoto(new java.io.File(dir, "0000.jpg"), 1600, 1000);
-        ScreenSaver s = new ScreenSaver(a, PhotoFrame.photos(a));
+        ScreenSaver s = new ScreenSaver(a, PhotoFrame.photos(a), () -> new java.util.HashSet<String>());
         s.measure(View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(h, View.MeasureSpec.EXACTLY));
         s.layout(0, 0, w, h);
         s.start();
