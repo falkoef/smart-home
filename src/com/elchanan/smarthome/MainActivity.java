@@ -94,6 +94,7 @@ public class MainActivity extends Activity {
     private boolean editResize;             // edit mode just showed the header: re-fit the tiles once
     private List<Model.Tile> shownTiles = new ArrayList<>();
     private TextView onChip;                // "n on" in the leaving-home card
+    private int tileW;                      // estimated tile width (px) in the wide layout, 0 when unknown
     private int tilesAvailH;                // last known height of the tile area (px), so re-renders keep the size
     private boolean tilesBig;               // few tiles: big icon and text
     private final List<ObjectAnimator> wiggles = new ArrayList<>();
@@ -237,6 +238,17 @@ public class MainActivity extends Activity {
         }
     }
 
+    /** The manifest handles orientation changes itself, so re-render at once instead of waiting for a tick. */
+    @Override
+    public void onConfigurationChanged(android.content.res.Configuration c) {
+        super.onConfigurationChanged(c);
+        if (!onMain) return;
+        tilesAvailH = 0;
+        editResize = true;
+        render();
+        applyImmersive();
+    }
+
     @Override
     public void onWindowFocusChanged(boolean hasFocus) {
         super.onWindowFocusChanged(hasFocus);
@@ -365,6 +377,8 @@ public class MainActivity extends Activity {
             grid.availHeight = tilesAvailH;
             int n = tiles.size(), cols = Math.min(grid.maxCols, Model.gridCols(n));
             int rows = n == 0 ? 0 : (n + cols - 1) / cols;
+            tileW = (Math.round(getResources().getConfiguration().screenWidthDp * density())
+                    - dp(28 + 340 + 14) - grid.gap * (cols - 1)) / Math.max(1, cols);
             tilesBig = tilesAvailH > 0 && Model.rowHeight(tilesAvailH, rows, grid.gap, grid.minRow, grid.maxRow) >= dp(196);
             buildTiles(grid, tiles);
             ts.addView(grid);
@@ -393,6 +407,7 @@ public class MainActivity extends Activity {
             grid.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
             grid.maxCols = getResources().getConfiguration().screenWidthDp >= 480 ? 3 : 2;
             tilesBig = false;
+            tileW = 0;
             buildTiles(grid, tiles);
             LinearLayout.LayoutParams glp = new LinearLayout.LayoutParams(-1, -2);
             glp.topMargin = dp(12);
@@ -472,8 +487,12 @@ public class MainActivity extends Activity {
         top.setGravity(Gravity.CENTER_VERTICAL);
         h.icon = Views.icon3d(this, iconOf(t), 38);
         top.addView(h.icon);
+        // Narrow tiles (many columns next to the widgets): icon on top, name below at full width,
+        // so the name is not squeezed into a sliver beside the icon.
+        boolean stack = tilesBig || (tileW > 0 && tileW < dp(190));
+        if (stack) top.setOrientation(LinearLayout.VERTICAL);
         LinearLayout names = column();
-        names.setPadding(dp(8), 0, 0, 0);
+        names.setPadding(stack ? 0 : dp(8), stack ? dp(6) : 0, 0, 0);
         TextView name = Views.text(this, nameOf(t), 14, pal.text, true);
         name.setMaxLines(2);
         name.setEllipsize(android.text.TextUtils.TruncateAt.END);
@@ -485,7 +504,7 @@ public class MainActivity extends Activity {
         h.sub.setVisibility(roomName.isEmpty() ? View.GONE : View.VISIBLE);
         shadow(h.sub);
         names.addView(h.sub);
-        top.addView(names, new LinearLayout.LayoutParams(0, -2, 1));
+        top.addView(names, stack ? new LinearLayout.LayoutParams(-1, -2) : new LinearLayout.LayoutParams(0, -2, 1));
         card.addView(top, new LinearLayout.LayoutParams(-1, -2));
 
         card.addView(new View(this), new LinearLayout.LayoutParams(1, 0, 1));
