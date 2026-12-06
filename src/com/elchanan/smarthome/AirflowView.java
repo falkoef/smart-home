@@ -4,9 +4,11 @@ import android.animation.ValueAnimator;
 import android.content.Context;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
+import android.graphics.LinearGradient;
 import android.graphics.Paint;
 import android.graphics.PorterDuff;
 import android.graphics.PorterDuffColorFilter;
+import android.graphics.PorterDuffXfermode;
 import android.graphics.RadialGradient;
 import android.graphics.RectF;
 import android.graphics.Shader;
@@ -37,6 +39,8 @@ final class AirflowView extends View {
     private float size = 1f;       // how big the puffs swell
     private float spread = 0.3f;   // how far they fan out sideways
     private boolean running;
+    /** Fades the vapour out towards the sides and the bottom, so it never ends at a hard edge of the view. */
+    private final Paint sideMask = new Paint(), bottomMask = new Paint();
 
     AirflowView(Context c) {
         super(c);
@@ -64,7 +68,7 @@ final class AirflowView extends View {
         speed = level == 1 ? 0.32f : level == 2 ? 0.5f : 0.75f;
         opacity = level == 1 ? 0.58f : level == 2 ? 0.65f : 0.72f;
         size = level == 1 ? 0.8f : level == 2 ? 1f : 1.25f;
-        spread = level == 1 ? 0.12f : level == 2 ? 0.28f : 0.45f;
+        spread = level == 1 ? 0.12f : level == 2 ? 0.24f : 0.32f;
         paint.setColorFilter(new PorterDuffColorFilter(color, PorterDuff.Mode.SRC_IN));
         invalidate();
     }
@@ -107,10 +111,25 @@ final class AirflowView extends View {
     }
 
     @Override
+    protected void onSizeChanged(int w, int h, int ow, int oh) {
+        super.onSizeChanged(w, h, ow, oh);
+        PorterDuffXfermode dstIn = new PorterDuffXfermode(PorterDuff.Mode.DST_IN);
+        sideMask.setXfermode(dstIn);
+        sideMask.setShader(new LinearGradient(0, 0, w, 0,
+                new int[]{0x00000000, 0xFF000000, 0xFF000000, 0x00000000},
+                new float[]{0f, 0.18f, 0.82f, 1f}, Shader.TileMode.CLAMP));
+        bottomMask.setXfermode(dstIn);
+        bottomMask.setShader(new LinearGradient(0, 0, 0, h,       // no fade at the top: that is the outlet
+                new int[]{0xFF000000, 0xFF000000, 0x00000000},
+                new float[]{0f, 0.65f, 1f}, Shader.TileMode.CLAMP));
+    }
+
+    @Override
     protected void onDraw(Canvas canvas) {
         float w = getWidth(), h = getHeight();
         if (!on || w == 0 || h == 0) return;
         float t = SystemClock.uptimeMillis() / 1000f;
+        int saved = canvas.saveLayer(0, 0, w, h, null);
         float mid = w / 2f, half = w * 0.30f;   // the outlet is the middle 60% of the top edge
         for (int i = 0; i < count; i++) {
             float sp = speed * (0.8f + 0.4f * rnd(i, 1));
@@ -119,12 +138,11 @@ final class AirflowView extends View {
             float x0 = mid + (rnd(i, 3) * 2f - 1f) * half;    // where on the outlet it leaves
             float ease = 1f - (1f - p) * (1f - p);            // fast out of the outlet, slows down
             float r = h * (0.2f + 0.45f * ease) * size * (0.75f + 0.5f * rnd(i, 4));
-            // Keep the visible part of the puff inside the view, so it is never cut by a hard edge.
+            // Mostly inside the view; the masks in onSizeChanged soften whatever reaches the sides or bottom.
             float top = r * 0.45f, bottom = h - r * 0.75f;
             float y = top + Math.max(0f, bottom - top) * ease;
             float x = x0 + (x0 - mid) * spread * ease
                     + (float) Math.sin(t * 1.3f + i * 2.1f + p * 3f) * h * 0.06f * (0.3f + p);
-            x = Math.max(r * 0.6f, Math.min(w - r * 0.6f, x));   // no hard cut at the sides either
             // Quick appearance at the outlet, long soft fade, gone before the bottom edge.
             float env = Math.min(1f, p / 0.12f) * (1f - p) * (1f - p);
             int a = Math.round(255 * opacity * env);
@@ -133,6 +151,9 @@ final class AirflowView extends View {
             dst.set(x - r, y - r, x + r, y + r);
             canvas.drawBitmap(sprite, null, dst, paint);
         }
+        canvas.drawRect(0, 0, w, h, sideMask);
+        canvas.drawRect(0, 0, w, h, bottomMask);
+        canvas.restoreToCount(saved);
         if (running) postInvalidateOnAnimation();
     }
 }

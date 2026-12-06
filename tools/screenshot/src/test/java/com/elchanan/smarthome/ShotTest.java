@@ -243,12 +243,30 @@ public class ShotTest {
         }
         new java.io.File(out).mkdirs();
         Bitmap bm = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
+        List<AirflowView> airs = new ArrayList<>();
+        findAir(grid, airs);
+        int edge = 0;   // the strongest alpha that reaches the left, right or bottom edge of any AirflowView
         for (int f = 0; f < 180; f++) {
             org.robolectric.shadows.ShadowSystemClock.advanceBy(java.time.Duration.ofMillis(33));
+            for (AirflowView v : airs) {
+                Bitmap ab = Bitmap.createBitmap(v.getWidth(), v.getHeight(), Bitmap.Config.ARGB_8888);
+                v.draw(new Canvas(ab));
+                int aw2 = ab.getWidth(), ah = ab.getHeight();
+                for (int y = 0; y < ah; y++) edge = Math.max(edge, Math.max(ab.getPixel(0, y) >>> 24, ab.getPixel(aw2 - 1, y) >>> 24));
+                for (int x = 0; x < aw2; x++) edge = Math.max(edge, ab.getPixel(x, ah - 1) >>> 24);
+            }
             bm.eraseColor(0);
             grid.draw(new Canvas(bm));
             try (FileOutputStream o = new FileOutputStream(String.format("%s/f%04d.png", out, f))) { bm.compress(Bitmap.CompressFormat.PNG, 100, o); }
         }
+        System.err.println("acVideo: max vapour alpha at the view edges = " + edge + "/255");
+        org.junit.Assert.assertTrue("vapour is cut at the edge of its view (alpha " + edge + ")", edge <= 8);
+    }
+
+    static void findAir(View v, List<AirflowView> out) {
+        if (v instanceof AirflowView) out.add((AirflowView) v);
+        if (v instanceof android.view.ViewGroup)
+            for (int i = 0; i < ((android.view.ViewGroup) v).getChildCount(); i++) findAir(((android.view.ViewGroup) v).getChildAt(i), out);
     }
     /**
      * Robolectric's native text layout puts a single-line, centred TextView's text a million pixels to the right
