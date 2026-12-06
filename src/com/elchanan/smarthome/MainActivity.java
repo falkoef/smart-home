@@ -150,6 +150,7 @@ public class MainActivity extends Activity {
         applyImmersive();
         if (battery != null) battery.start();
         bumpIdle();
+        startPowerWatch();
         applyQuiet();
         try {
             QuietWakeReceiver.schedule(this);
@@ -173,6 +174,7 @@ public class MainActivity extends Activity {
         ui.removeCallbacks(tick);
         ui.removeCallbacks(idle);
         ui.removeCallbacks(quietTick);
+        stopPowerWatch();
         hideSaver(false);
         super.onPause();
     }
@@ -216,6 +218,39 @@ public class MainActivity extends Activity {
     // ---------------- quiet hours: the screen may sleep, and the alarm wakes it at the end ----------------
 
     private boolean quiet;
+    /** On battery: no keep-screen-on and no photo saver, so the system's own timeout turns the screen off. */
+    private boolean onBattery;
+    private boolean powerWatching;
+    private final android.content.BroadcastReceiver powerReceiver = new android.content.BroadcastReceiver() {
+        @Override
+        public void onReceive(android.content.Context c, Intent i) {
+            boolean was = onBattery;
+            onBattery = isOnBattery(i);
+            if (was != onBattery && resumed) {
+                applyQuiet();
+                bumpIdle();
+            }
+        }
+    };
+
+    private static boolean isOnBattery(Intent i) {
+        return i != null && i.getIntExtra(android.os.BatteryManager.EXTRA_PLUGGED, 0) == 0;
+    }
+
+    private void startPowerWatch() {
+        if (powerWatching) return;
+        onBattery = isOnBattery(registerReceiver(powerReceiver, new android.content.IntentFilter(Intent.ACTION_BATTERY_CHANGED)));
+        powerWatching = true;
+    }
+
+    private void stopPowerWatch() {
+        if (!powerWatching) return;
+        try {
+            unregisterReceiver(powerReceiver);
+        } catch (RuntimeException ignored) {
+        }
+        powerWatching = false;
+    }
     /** Only the timed tick may turn the screen off: a wake-up in the night (onResume) must never lock it again at once. */
     private final Runnable quietTick = () -> applyQuiet(true);
 
@@ -312,7 +347,7 @@ public class MainActivity extends Activity {
             } catch (RuntimeException ignored) {
             }
         }
-        if (quiet) {
+        if (quiet || onBattery) {
             getWindow().clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
             hideSaver(false);
         } else {
@@ -332,7 +367,7 @@ public class MainActivity extends Activity {
     /** Only on the dashboard (not in edit mode or settings), when it is on and there are photos. */
     private void maybeShowSaver() {
         if (!resumed || saver != null) return;
-        if (quiet || !onMain || editMode || !store.saverOn || PhotoFrame.count(this) == 0) {
+        if (quiet || onBattery || !onMain || editMode || !store.saverOn || PhotoFrame.count(this) == 0) {
             bumpIdle();
             return;
         }
