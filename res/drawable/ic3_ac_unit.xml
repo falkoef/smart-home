@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Wall-mounted split AC unit, wide (3:1) so it can be shown large without a tall card. Hand-made. Full colour: do not tint. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="150dp" android:height="50dp"
+    android:viewportWidth="150" android:viewportHeight="50">
+    <!-- body -->
+    <path android:pathData="M10,2h130a8,8 0 0 1 8,8v22c0,6 -4,12 -10,12h-126c-6,0 -10,-6 -10,-12v-22a8,8 0 0 1 8,-8z">
+        <aapt:attr name="android:fillColor"><gradient android:type="linear" android:startX="0" android:startY="2" android:endX="0" android:endY="44"><item android:offset="0" android:color="#FFFFFF"/><item android:offset="0.55" android:color="#F1F3F6"/><item android:offset="0.85" android:color="#D9DDE3"/><item android:offset="1" android:color="#B9BFC8"/></gradient></aapt:attr>
+    </path>
+    <!-- front panel edge highlight -->
+    <path android:pathData="M12,4.5h126a5.5,5.5 0 0 1 5.5,5.5v0.6h-137v-0.6a5.5,5.5 0 0 1 5.5,-5.5z" android:fillColor="#FFFFFF" android:fillAlpha="0.9"/>
+    <!-- seam between the front panel and the lower housing -->
+    <path android:pathData="M3,29.5h144v1h-144z" android:fillColor="#C3C8D0"/>
+    <!-- air outlet with the louvre -->
+    <path android:pathData="M12,34h126c-2,4.5 -5,7 -9,7h-108c-4,0 -7,-2.5 -9,-7z">
+        <aapt:attr name="android:fillColor"><gradient android:type="linear" android:startX="0" android:startY="34" android:endX="0" android:endY="41"><item android:offset="0" android:color="#9AA1AC"/><item android:offset="1" android:color="#C9CED6"/></gradient></aapt:attr>
+    </path>
+    <path android:pathData="M16,36.2h118v0.9h-118z" android:fillColor="#7E8692" android:fillAlpha="0.7"/>
+    <!-- display and status light -->
+    <path android:pathData="M120,22h13a1.5,1.5 0 0 1 1.5,1.5v0a1.5,1.5 0 0 1 -1.5,1.5h-13a1.5,1.5 0 0 1 -1.5,-1.5v0a1.5,1.5 0 0 1 1.5,-1.5z" android:fillColor="#E4E8ED"/>
+    <path android:pathData="M130,23.5m-0.9,0a0.9,0.9 0 1 0 1.8,0a0.9,0.9 0 1 0 -1.8,0" android:fillColor="#4FD1E8"/>
+</vector>

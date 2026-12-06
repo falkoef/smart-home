@@ -59,6 +59,17 @@ final class RainView extends View {
         }
     }
 
+    /**
+     * Rain only covers what its parent already is: without this a View under an AT_MOST spec reports the whole
+     * height on offer, which made rainy forecast chips (and the card) stretch while a dry day stayed short.
+     */
+    @Override
+    protected void onMeasure(int wSpec, int hSpec) {
+        int w = MeasureSpec.getMode(wSpec) == MeasureSpec.EXACTLY ? MeasureSpec.getSize(wSpec) : 0;
+        int h = MeasureSpec.getMode(hSpec) == MeasureSpec.EXACTLY ? MeasureSpec.getSize(hSpec) : 0;
+        setMeasuredDimension(w, h);
+    }
+
     @Override
     protected void onDetachedFromWindow() {
         running = false;

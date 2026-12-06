@@ -530,42 +530,70 @@ public class MainActivity extends Activity {
     }
 
     private static final class TileView {
-        LinearLayout card;
+        TileCard card;
         ImageView icon;
+        TextView status;
         TextView hideBtn;
         Model.Tile tile;
         boolean big;
+    }
+
+    /**
+     * A tile that sizes its own icon and text from the space it is given (the grid makes tiles bigger when there
+     * are few of them, and a short last row wider), so a big tile is not mostly empty. Done while measuring,
+     * so no extra render is needed.
+     */
+    private static final class TileCard extends LinearLayout {
+        ImageView icon;
+        TextView name, status;
+        private int lastW, lastH;
+
+        TileCard(android.content.Context c) {
+            super(c);
+            setOrientation(VERTICAL);
+        }
+
+        @Override
+        protected void onMeasure(int wSpec, int hSpec) {
+            int w = MeasureSpec.getSize(wSpec), h = MeasureSpec.getSize(hSpec);
+            if (MeasureSpec.getMode(hSpec) == MeasureSpec.EXACTLY && w > 0 && h > 0 && (w != lastW || h != lastH)) {
+                lastW = w;
+                lastH = h;
+                float d = getResources().getDisplayMetrics().density;
+                float hd = h / d, wd = w / d;
+                int pad = Math.round(clamp(hd * 0.10f, 12, 22) * d);
+                setPadding(pad, pad, pad, pad);
+                int ic = Math.round(clamp(Math.min(hd * 0.42f, wd * 0.42f), 36, 104) * d);
+                ViewGroup.LayoutParams lp = icon.getLayoutParams();
+                lp.width = ic;
+                lp.height = ic;
+                float nameSp = clamp(hd * 0.14f, 15, 24);
+                name.setTextSize(TypedValue.COMPLEX_UNIT_SP, nameSp);
+                name.setMaxLines(hd < 150 ? 1 : 2);
+                status.setTextSize(TypedValue.COMPLEX_UNIT_SP, clamp(nameSp * 0.7f, 12, 16));
+            }
+            super.onMeasure(wSpec, hSpec);
+        }
+
+        private static float clamp(float v, float lo, float hi) {
+            return Math.max(lo, Math.min(hi, v));
+        }
     }
 
     private View tileView(Model.Tile t) {
         TileView h = new TileView();
         h.tile = t;
 
-        LinearLayout card = new LinearLayout(this);
-        card.setOrientation(LinearLayout.VERTICAL);
+        TileCard card = new TileCard(this);
         h.card = card;
 
+        // Icon at the top (start side), name and on/off state at the bottom; sizes follow the tile (TileCard).
         LinearLayout top = new LinearLayout(this);
-        top.setGravity(Gravity.CENTER_VERTICAL);
+        top.setGravity(Gravity.TOP);
         h.icon = Views.icon3d(this, iconOf(t), 38);
+        card.icon = h.icon;
         top.addView(h.icon);
-        // Narrow tiles (many columns next to the widgets): icon on top, name below at full width,
-        // so the name is not squeezed into a sliver beside the icon.
-        boolean stack = tilesBig || (tileW > 0 && tileW < dp(190));
-        if (stack) top.setOrientation(LinearLayout.VERTICAL);
-        LinearLayout names = column();
-        names.setPadding(stack ? 0 : dp(8), stack ? dp(6) : 0, 0, 0);
-        TextView name = Views.text(this, nameOf(t), 14, pal.text, true);
-        name.setMaxLines(2);
-        name.setEllipsize(android.text.TextUtils.TruncateAt.END);
-        shadow(name);
-        names.addView(name);
-        top.addView(names, stack ? new LinearLayout.LayoutParams(-1, -2) : new LinearLayout.LayoutParams(0, -2, 1));
-        card.addView(top, new LinearLayout.LayoutParams(-1, -2));
-
-        card.addView(new View(this), new LinearLayout.LayoutParams(1, 0, 1));
-        LinearLayout bottom = new LinearLayout(this);
-        bottom.setGravity(Gravity.CENTER_VERTICAL);
+        top.addView(new View(this), new LinearLayout.LayoutParams(0, 1, 1));
         if (editMode) {
             h.hideBtn = Views.text(this, "הסתר", 13, 0xFFFFFFFF, true);
             h.hideBtn.setGravity(Gravity.CENTER);
@@ -577,18 +605,26 @@ public class MainActivity extends Activity {
                 editResize = true;
                 render();
             });
-            bottom.addView(h.hideBtn);
+            top.addView(h.hideBtn);
         }
-        if (editMode) card.addView(bottom, new LinearLayout.LayoutParams(-1, -2));
+        card.addView(top, new LinearLayout.LayoutParams(-1, -2));
+        card.addView(new View(this), new LinearLayout.LayoutParams(1, 0, 1));
 
-        // Bigger icon and text when there are few tiles (the grid makes the rows taller).
+        TextView name = Views.text(this, nameOf(t), 14, pal.text, true);
+        name.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        name.setTextAlignment(View.TEXT_ALIGNMENT_VIEW_START);
+        name.setLineSpacing(0, 0.95f);
+        shadow(name);
+        card.name = name;
+        card.addView(name, new LinearLayout.LayoutParams(-1, -2));
+        h.status = Views.text(this, "", 12, pal.sub, false);
+        h.status.setSingleLine(true);
+        h.status.setTextAlignment(View.TEXT_ALIGNMENT_VIEW_START);
+        shadow(h.status);
+        card.status = h.status;
+        card.addView(h.status, new LinearLayout.LayoutParams(-1, -2));
+
         h.big = tilesBig;
-        int s = h.big ? 64 : 38;
-        h.icon.getLayoutParams().width = dp(s);
-        h.icon.getLayoutParams().height = dp(s);
-        name.setTextSize(TypedValue.COMPLEX_UNIT_SP, h.big ? 20 : 14);
-        int pad = h.big ? 20 : 12;
-        card.setPadding(dp(pad), dp(pad), dp(pad), dp(pad));
 
         bindState(h, false);
         card.setTag(h);
@@ -609,6 +645,10 @@ public class MainActivity extends Activity {
         float r = dp(h.big ? 22 : 16);
         h.card.setBackground(on ? Glass.onCard(pal, r, density()) : Glass.card(pal, r, density()));
         h.icon.setColorFilter(on ? null : Glass.offFilter(pal.dark));
+        if (h.status != null) {
+            h.status.setText(on ? "דלוק" : "כבוי");
+            h.status.setTextColor(on ? pal.text : pal.sub);
+        }
         h.card.setAlpha(h.tile.sw.pending ? 0.65f : 1f);
         updateOnChip();
         h.card.setContentDescription(nameOf(h.tile) + ": " + (on ? "דלוק" : "כבוי")
@@ -896,7 +936,9 @@ public class MainActivity extends Activity {
             } else continue;
             FrameLayout wrap = new FrameLayout(this);
             wrap.setTag("widget");
-            wrap.addView(card, new FrameLayout.LayoutParams(-1, -2));
+            // The weather card fills what the wide column has left, so nothing below it is a blank gap.
+            boolean fill = wideColumn && UiStore.W_WEATHER.equals(id);
+            wrap.addView(card, new FrameLayout.LayoutParams(-1, fill ? -1 : -2));
             View.OnLongClickListener lc = v -> {
                 if (!editMode) enterEdit();
                 return true;
@@ -920,7 +962,7 @@ public class MainActivity extends Activity {
                 hp.setMargins(dp(8), dp(8), dp(8), dp(8));
                 wrap.addView(hide, hp);
             }
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
+            LinearLayout.LayoutParams lp = fill ? new LinearLayout.LayoutParams(-1, -2, 1) : new LinearLayout.LayoutParams(-1, -2);
             if (parent.getChildCount() > 0) lp.topMargin = dp(shortScreen() ? 8 : 12);
             parent.addView(wrap, lp);
         }
@@ -1020,41 +1062,41 @@ public class MainActivity extends Activity {
         });
     }
 
-    /** One button style for the AC card: glass rounded square, amber glass when active. */
-    private View acButton(View inner, boolean on, String desc, View.OnClickListener click) {
-        FrameLayout f = new FrameLayout(this);
-        f.setBackground(on ? Glass.onCard(pal, dp(AC_BTN_DP / 2), density()) : Glass.chip(pal, dp(AC_BTN_DP / 2), density()));
-        f.addView(inner, new FrameLayout.LayoutParams(-2, -2, Gravity.CENTER));
-        f.setContentDescription(desc);
-        f.setOnClickListener(click);
-        f.setLayoutParams(new LinearLayout.LayoutParams(dp(AC_BTN_DP), dp(AC_BTN_DP)));
-        return f;
-    }
-
-    private static final int AC_BTN_DP = 44;
     /** Mode order in the bar (Tuya enum values: 0 cool, 1 heat, 4 dry, 3 fan, 2 auto) and each one's icon and highlight. */
     private static final int[] AC_BAR_MODES = {0, 1, 4, 3};
-    private static final String[] AC_BAR_ICONS = {"w_snow", "sun", "water", "fan", "ac"};
-    private static final int[] AC_BAR_COLORS = {0xFF3F8FD2, 0xFFE0902A, 0xCC4FA89B, 0xCC8A93A6, 0xCC7C6FD0};
+    private static final String[] AC_BAR_ICONS = {"snowflake", "sun", "drop", "fan"};
+    private static final int[] AC_BAR_COLORS = {0xFF3D8FD8, 0xFFDB8E2A, 0xFF3E9C8E, 0xFF7C8596};
 
-    /** Segmented bar: all the modes at once, the current one lit. */
-    private View acModeBar() {
+    /** Segmented bar: all the modes at once, the current one lit. White line icons as in the Smart Life panel. */
+    private View acModeBar(boolean tight) {
         LinearLayout bar = new LinearLayout(this);
         bar.setLayoutDirection(View.LAYOUT_DIRECTION_LTR);
-        bar.setBackground(Glass.chip(pal, dp(16), density()));
-        bar.setPadding(dp(3), dp(3), dp(3), dp(3));
+        bar.setBackground(Glass.chip(pal, dp(18), density()));
+        bar.setPadding(dp(4), dp(4), dp(4), dp(4));
+        int fg = pal.dark ? Color.WHITE : 0xFF2A2F38;
         for (int i = 0; i < AC_BAR_MODES.length; i++) {
             final int m = AC_BAR_MODES[i];
             boolean sel = acKnown && acPower && acMode == m;
             LinearLayout cell = column();
             cell.setGravity(Gravity.CENTER);
-            cell.setPadding(0, dp(4), 0, dp(4));
-            if (sel) cell.setBackground(Views.shape(AC_BAR_COLORS[i], 0, 0, dp(13)));
-            cell.addView(Views.icon3d(this, AC_BAR_ICONS[i], 22));
-            TextView t = Views.text(this, Model.acModeName(m), 11, sel ? Color.WHITE : pal.sub, sel);
+            cell.setPadding(0, dp(tight ? 5 : 7), 0, dp(tight ? 5 : 7));
+            if (sel) {
+                int c = AC_BAR_COLORS[i];
+                GradientDrawable g = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
+                        new int[]{lighten(c, 0.25f), c});
+                g.setCornerRadius(dp(14));
+                g.setStroke(dp(1.5f), lighten(c, 0.5f));
+                cell.setBackground(g);
+            }
+            int ic = tight ? 22 : 26;
+            ImageView icon = Views.icon(this, AC_BAR_ICONS[i], ic, sel ? Color.WHITE : fg);
+            cell.addView(icon, new LinearLayout.LayoutParams(dp(ic), dp(ic)));
+            TextView t = Views.text(this, Model.acModeName(m), 12, sel ? Color.WHITE : fg, true);
             t.setSingleLine(true);
             t.setGravity(Gravity.CENTER);
-            cell.addView(t, new LinearLayout.LayoutParams(-2, -2));
+            LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(-2, -2);
+            tlp.topMargin = dp(2);
+            cell.addView(t, tlp);
             cell.setContentDescription("מצב: " + Model.acModeName(m));
             cell.setOnClickListener(v -> {
                 if (!editMode && acPower) acChange(() -> acMode = m, AC_DEBOUNCE_MS);
@@ -1064,109 +1106,151 @@ public class MainActivity extends Activity {
         return bar;
     }
 
-    /** Air-conditioner card: name and state, big set temperature with -/+, power, fan speed and a bar of modes. */
+    private static int lighten(int c, float f) {
+        int r = (c >> 16) & 0xFF, g = (c >> 8) & 0xFF, b = c & 0xFF;
+        r += Math.round((255 - r) * f);
+        g += Math.round((255 - g) * f);
+        b += Math.round((255 - b) * f);
+        return 0xFF000000 | (r << 16) | (g << 8) | b;
+    }
+
+    /** Small round glass button with a − or + for the set temperature. */
+    private TextView acStep(String sign, String desc, int delta) {
+        TextView b = Views.text(this, sign, 22, pal.text, false);
+        b.setIncludeFontPadding(false);
+        b.setGravity(Gravity.CENTER);
+        b.setTextDirection(View.TEXT_DIRECTION_LTR);
+        b.setBackground(Glass.chip(pal, dp(AC_STEP_DP / 2f), density()));
+        b.setContentDescription(desc);
+        b.setOnClickListener(v -> {
+            int t = Model.acClampTemp(acTemp + delta);
+            if (!editMode && acPower && t != acTemp) acChange(() -> acTemp = t, AC_DEBOUNCE_MS);
+        });
+        return b;
+    }
+
+    private static final int AC_STEP_DP = 34;
+
+    /**
+     * Air-conditioner card, laid out like the Smart Life panel: name, model and the big set temperature on the
+     * left, the indoor unit with its state line in the middle, a round power button on the right, and the bar of
+     * modes along the bottom (left to right: cool, heat, dry, fan). −/+ next to the temperature change it.
+     */
     private View acWidget(boolean wide) {
         Device d = acRemoteDevice(devices);
-        LinearLayout card = glassCard();
-        card.setPadding(dp(14), dp(10), dp(14), dp(10));
-        if (acPower) card.setBackground(Glass.card(pal, dp(20), density()));
-
-        // Laid out like the Smart Life panel: name and temperature on the left, the unit and its state in the
-        // middle, power on the right, and the bar of modes along the bottom (left to right: cool, heat, dry, fan).
-        card.setLayoutDirection(View.LAYOUT_DIRECTION_LTR);
         boolean tight = shortScreen();
+        LinearLayout card = glassCard();
+        card.setPadding(dp(16), dp(tight ? 10 : 14), dp(16), dp(tight ? 10 : 14));
+        card.setLayoutDirection(View.LAYOUT_DIRECTION_LTR);
+
         LinearLayout left = column();
-        TextView title = Views.text(this, "מזגן", 17, pal.text, true);
+        TextView title = Views.text(this, "מזגן", 18, pal.text, true);
         shadow(title);
         title.setSingleLine(true);
         title.setTextAlignment(View.TEXT_ALIGNMENT_VIEW_START);
         left.addView(title, new LinearLayout.LayoutParams(-1, -2));
         if (d != null && !d.name.isEmpty()) {
-            TextView sub = Views.text(this, d.name, 12, pal.text, true);
+            TextView sub = Views.text(this, d.name, 13, pal.text, true);
             sub.setSingleLine(true);
             sub.setEllipsize(android.text.TextUtils.TruncateAt.END);
             sub.setTextAlignment(View.TEXT_ALIGNMENT_VIEW_START);
+            sub.setAlpha(0.85f);
             left.addView(sub, new LinearLayout.LayoutParams(-1, -2));
         }
+
+        // Set temperature: "24" with a small degree sign on top and ".0" under it, then round −/+ buttons.
+        LinearLayout temps = new LinearLayout(this);
+        temps.setGravity(Gravity.CENTER_VERTICAL);
+        temps.setLayoutDirection(View.LAYOUT_DIRECTION_LTR);
+        TextView temp = Views.text(this, String.valueOf(acTemp), wide ? (tight ? 52 : 60) : 50, pal.text, true);
+        temp.setIncludeFontPadding(false);
+        temp.setTextDirection(View.TEXT_DIRECTION_LTR);
+        shadow(temp);
+        LinearLayout sup = column();
+        TextView deg = Views.text(this, "°", 26, pal.text, true);
+        deg.setIncludeFontPadding(false);
+        TextView dec = Views.text(this, ".0", 18, pal.text, true);
+        dec.setIncludeFontPadding(false);
+        for (TextView t : new TextView[]{deg, dec}) {
+            t.setTextDirection(View.TEXT_DIRECTION_LTR);
+            t.setTextAlignment(View.TEXT_ALIGNMENT_VIEW_START);
+            shadow(t);
+        }
+        sup.addView(deg, new LinearLayout.LayoutParams(-2, -2));
+        sup.addView(new View(this), new LinearLayout.LayoutParams(1, dp(tight ? 10 : 16)));
+        sup.addView(dec, new LinearLayout.LayoutParams(-2, -2));
+        temps.addView(temp);
+        temps.addView(sup, new LinearLayout.LayoutParams(-2, -2));
+        TextView minus = acStep("−", "הורדת טמפרטורה", -1);
+        TextView plus = acStep("+", "העלאת טמפרטורה", 1);
+        LinearLayout.LayoutParams mlp = new LinearLayout.LayoutParams(dp(AC_STEP_DP), dp(AC_STEP_DP));
+        mlp.setMarginStart(dp(14));
+        temps.addView(minus, mlp);
+        LinearLayout.LayoutParams plp = new LinearLayout.LayoutParams(dp(AC_STEP_DP), dp(AC_STEP_DP));
+        plp.setMarginStart(dp(8));
+        temps.addView(plus, plp);
+        LinearLayout.LayoutParams tmlp = new LinearLayout.LayoutParams(-2, -2);
+        tmlp.topMargin = dp(tight ? 2 : 6);
+        left.addView(temps, tmlp);
+        TextView cap = Views.text(this, "טמפרטורה מוגדרת", 12, pal.sub, false);
+        cap.setTextAlignment(View.TEXT_ALIGNMENT_VIEW_START);
+        left.addView(cap, new LinearLayout.LayoutParams(-1, -2));
+
+        // The indoor unit, big, with the state line under it.
         String st = acError != null ? "לא זמין" : !acKnown ? "טוען…" : !acPower ? "כבוי"
                 : "מצב: " + Model.acModeName(acMode) + " | מהירות: " + Model.acWindName(acWind) + " | כיוון: אוטומטי";
-        TextView stv = Views.text(this, st, 11, acError != null ? 0xFFE5534B : pal.sub, false);
+        TextView stv = Views.text(this, st, 12, acError != null ? 0xFFE5534B : pal.text, false);
         stv.setMaxLines(wide ? 1 : 2);
+        stv.setEllipsize(android.text.TextUtils.TruncateAt.END);
         stv.setContentDescription(st + ". לחיצה משנה מהירות");
         stv.setOnClickListener(v -> {
             if (!editMode && acPower) acChange(() -> acWind = Model.acNextWind(acWind), AC_DEBOUNCE_MS);
         });
         stv.setTextAlignment(View.TEXT_ALIGNMENT_CENTER);
-
-        // Set temperature: "24" with a small degree sign on top and ".0" under it; borderless -/+ next to it.
-        LinearLayout temps = new LinearLayout(this);
-        temps.setGravity(Gravity.CENTER_VERTICAL);
-        temps.setLayoutDirection(View.LAYOUT_DIRECTION_LTR);
-        TextView temp = Views.text(this, String.valueOf(acTemp), wide ? (tight ? 46 : 56) : 48, pal.text, true);
-        temp.setIncludeFontPadding(false);
-        shadow(temp);
-        LinearLayout sup = column();
-        TextView deg = Views.text(this, "°", 24, pal.text, true);
-        deg.setIncludeFontPadding(false);
-        TextView dec = Views.text(this, ".0", 16, pal.text, true);
-        dec.setIncludeFontPadding(false);
-        for (TextView t : new TextView[]{deg, dec}) {
-            t.setTextDirection(View.TEXT_DIRECTION_LTR);
-            t.setTextAlignment(View.TEXT_ALIGNMENT_VIEW_START);
-        }
-        sup.addView(deg, new LinearLayout.LayoutParams(-2, -2));
-        sup.addView(new View(this), new LinearLayout.LayoutParams(1, dp(tight ? 8 : 14)));
-        sup.addView(dec, new LinearLayout.LayoutParams(-2, -2));
-        TextView minus = Views.text(this, "−", 26, pal.sub, false);
-        TextView plus = Views.text(this, "+", 26, pal.sub, false);
-        minus.setGravity(Gravity.CENTER);
-        plus.setGravity(Gravity.CENTER);
-        minus.setContentDescription("הורדת טמפרטורה");
-        plus.setContentDescription("העלאת טמפרטורה");
-        minus.setOnClickListener(v -> {
-            if (!editMode && acPower && acTemp > Model.AC_MIN_TEMP) acChange(() -> acTemp = Model.acClampTemp(acTemp - 1), AC_DEBOUNCE_MS);
-        });
-        plus.setOnClickListener(v -> {
-            if (!editMode && acPower && acTemp < Model.AC_MAX_TEMP) acChange(() -> acTemp = Model.acClampTemp(acTemp + 1), AC_DEBOUNCE_MS);
-        });
-        temps.addView(temp);
-        temps.addView(sup, new LinearLayout.LayoutParams(-2, -2));
-        LinearLayout.LayoutParams mlp = new LinearLayout.LayoutParams(dp(36), dp(44));
-        mlp.setMarginStart(dp(12));
-        temps.addView(minus, mlp);
-        temps.addView(plus, new LinearLayout.LayoutParams(dp(36), dp(44)));
-        LinearLayout.LayoutParams tmlp = new LinearLayout.LayoutParams(-2, -2);
-        tmlp.topMargin = dp(tight ? 0 : 4);
-        left.addView(temps, tmlp);
-        TextView cap = Views.text(this, "טמפרטורה מוגדרת", 11, pal.sub, false);
-        cap.setTextAlignment(View.TEXT_ALIGNMENT_VIEW_START);
-        if (!tight) left.addView(cap, new LinearLayout.LayoutParams(-1, -2));
+        shadow(stv);
+        LinearLayout mid = column();
+        mid.setGravity(Gravity.CENTER_HORIZONTAL);
+        mid.setPadding(dp(wide ? 8 : 4), 0, dp(wide ? 8 : 4), 0);
+        ImageView unit = Views.icon3d(this, "ac_unit", 10);
+        int unitH = wide ? (tight ? 74 : 88) : 52;
+        mid.addView(unit, new LinearLayout.LayoutParams(-1, dp(unitH)));
+        LinearLayout.LayoutParams sl = new LinearLayout.LayoutParams(-1, -2);
+        sl.topMargin = dp(tight ? 4 : 8);
+        mid.addView(stv, sl);
 
         FrameLayout power = new FrameLayout(this);
-        power.setBackground(acPower ? Views.shape(0x66F0A030, 0xFFF0B84A, dp(2), dp(AC_BTN_DP / 2))
-                : Views.shape(pal.dark ? 0x22FFFFFF : 0x14000000, pal.dark ? 0x66FFFFFF : 0x40000000, dp(1), dp(AC_BTN_DP / 2)));
-        power.addView(Views.icon(this, "power", 22, Color.WHITE), new FrameLayout.LayoutParams(dp(22), dp(22), Gravity.CENTER));
-        power.setContentDescription("הפעלה וכיבוי");
+        int pw = wide ? 52 : 46;
+        if (acPower) {
+            GradientDrawable g = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, new int[]{0xFFC99A3C, 0xFF8A6420});
+            g.setShape(GradientDrawable.OVAL);
+            g.setStroke(dp(2.5f), 0xFFF3C35A);
+            power.setBackground(g);
+        } else {
+            GradientDrawable g = new GradientDrawable();
+            g.setShape(GradientDrawable.OVAL);
+            g.setColor(pal.dark ? 0x22FFFFFF : 0x14000000);
+            g.setStroke(dp(1.5f), pal.dark ? 0x66FFFFFF : 0x40000000);
+            power.setBackground(g);
+        }
+        power.addView(Views.icon(this, "power", 24, acPower || pal.dark ? Color.WHITE : 0xFF2A2F38),
+                new FrameLayout.LayoutParams(dp(24), dp(24), Gravity.CENTER));
+        power.setContentDescription(acPower ? "כיבוי המזגן" : "הפעלת המזגן");
         power.setOnClickListener(v -> { if (!editMode) acChange(() -> acPower = !acPower, 0); });
-        LinearLayout right = column();
-        right.setGravity(Gravity.END);
-        right.addView(power, new LinearLayout.LayoutParams(dp(AC_BTN_DP), dp(AC_BTN_DP)));
 
         LinearLayout top = new LinearLayout(this);
         top.setLayoutDirection(View.LAYOUT_DIRECTION_LTR);
-        top.addView(left, new LinearLayout.LayoutParams(wide ? dp(250) : -2, -2));
-        LinearLayout mid = column();
-        mid.setGravity(Gravity.CENTER_HORIZONTAL);
-        mid.setPadding(dp(wide ? 0 : 6), 0, dp(wide ? 0 : 6), 0);
-        mid.addView(Views.icon3d(this, "ac", 100), new LinearLayout.LayoutParams(dp(wide ? (tight ? 128 : 170) : 104), dp(wide ? (tight ? 58 : 74) : 46)));
-        LinearLayout.LayoutParams sl = new LinearLayout.LayoutParams(-1, -2);
-        sl.topMargin = dp(4);
-        mid.addView(stv, sl);
-        top.addView(mid, new LinearLayout.LayoutParams(0, -2, 1));
-        top.addView(right, new LinearLayout.LayoutParams(-2, -2));
+        top.setBaselineAligned(false);
+        top.addView(left, new LinearLayout.LayoutParams(wide ? dp(200) : -2, -2));
+        LinearLayout.LayoutParams midLp = new LinearLayout.LayoutParams(0, -2, 1);
+        midLp.gravity = Gravity.CENTER_VERTICAL;
+        top.addView(mid, midLp);
+        LinearLayout.LayoutParams pwLp = new LinearLayout.LayoutParams(dp(pw), dp(pw));
+        pwLp.gravity = Gravity.TOP;
+        pwLp.topMargin = dp(4);
+        top.addView(power, pwLp);
         card.addView(top, new LinearLayout.LayoutParams(-1, -2));
 
-        View bar = acModeBar();
+        View bar = acModeBar(tight);
         LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(-1, -2);
         blp.topMargin = dp(shortScreen() ? 4 : 8);
         card.addView(bar, blp);
@@ -1299,7 +1383,9 @@ public class MainActivity extends Activity {
         frame.setClipToOutline(true);
         c.setBackground(null);
         if (Weather.isRain(w.code)) frame.addView(new RainView(this), new FrameLayout.LayoutParams(-1, -1));
-        frame.addView(c, new FrameLayout.LayoutParams(-1, -2));
+        // Matches the frame's height: in the wide column the card takes the space left above "quick actions"
+        // and the spacers below share it out, so the forecast chips keep their own (equal) height.
+        frame.addView(c, new FrameLayout.LayoutParams(-1, -1));
 
         LinearLayout head = new LinearLayout(this);
         head.setGravity(Gravity.CENTER_VERTICAL);
@@ -1330,6 +1416,7 @@ public class MainActivity extends Activity {
         }
         now.addView(tcol, new LinearLayout.LayoutParams(0, -2, 1));
         c.addView(now);
+        c.addView(new View(this), new LinearLayout.LayoutParams(1, 0, 1));
 
         LinearLayout facts = new LinearLayout(this);
         facts.addView(fact("לחות", w.humidity >= 0 ? w.humidity + "%" : "—", pal.text), new LinearLayout.LayoutParams(0, -2, 1));
@@ -1337,9 +1424,11 @@ public class MainActivity extends Activity {
         facts.addView(sp, new LinearLayout.LayoutParams(dp(8), 1));
         facts.addView(fact("איכות אוויר", Weather.aqiLabel(w.aqi), Weather.aqiColor(w.aqi)), new LinearLayout.LayoutParams(0, -2, 1));
         c.addView(facts);
+        c.addView(new View(this), new LinearLayout.LayoutParams(1, 0, 1));
 
         if (w.days.length > 0) {
             LinearLayout strip = new LinearLayout(this);
+            strip.setBaselineAligned(false);
             strip.setPadding(0, dp(shortScreen() ? 6 : 8), 0, 0);
             for (int i = 0; i < w.days.length; i++) {
                 Weather.Day d = w.days[i];
