@@ -3,3 +3,7 @@ out/
 dist/
 *.apk
 *.jks
+
+# Screenshot harness output (tools/screenshot)
+tools/screenshot/target/
+tools/screenshot/src/test/resources/
