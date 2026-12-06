@@ -39,7 +39,7 @@ final class ScreenSaver extends FrameLayout {
     private final Bitmap[] shown = new Bitmap[2];
     private final FrameLayout photoBox;   // the two photo layers, below the clock and battery
     private final TextView clock;
-    private final TextView shabbatEnd;   // "צאת השבת HH:mm", only on Saturdays, next to the clock
+    private final TextView shabbatEnd;   // "צאת השבת HH:mm", only on Saturdays, under the clock
     /** For screenshots/tests: a fixed "now" (ms) instead of the real time; negative = real time. */
     static long fixedNow = -1;
     private final BatteryChip battery;
@@ -100,19 +100,18 @@ final class ScreenSaver extends FrameLayout {
         clock.setTextDirection(View.TEXT_DIRECTION_LTR);
         shabbatEnd = new TextView(c);
         shabbatEnd.setTextColor(0xF2FFFFFF);
-        shabbatEnd.setTextSize(TypedValue.COMPLEX_UNIT_SP, big ? 26 : 18);
+        shabbatEnd.setTextSize(TypedValue.COMPLEX_UNIT_SP, big ? 28 : 20);
         shabbatEnd.setTypeface(Typeface.create("sans-serif-light", Typeface.NORMAL));
         shabbatEnd.setIncludeFontPadding(false);
         shabbatEnd.setShadowLayer(dp(6), 0, dp(1), 0x99000000);
         shabbatEnd.setTextDirection(View.TEXT_DIRECTION_RTL);
         shabbatEnd.setVisibility(View.GONE);
         LinearLayout row = new LinearLayout(c);
-        row.setOrientation(LinearLayout.HORIZONTAL);
-        row.setGravity(Gravity.BOTTOM);
+        row.setOrientation(LinearLayout.VERTICAL);
         row.addView(clock);
         LinearLayout.LayoutParams sp = new LinearLayout.LayoutParams(-2, -2);
-        sp.leftMargin = dp(big ? 24 : 14);
-        sp.bottomMargin = dp(big ? 12 : 8);
+        sp.topMargin = dp(big ? 6 : 4);
+        sp.leftMargin = dp(4);
         row.addView(shabbatEnd, sp);
         LayoutParams clp = new LayoutParams(-2, -2, Gravity.BOTTOM | Gravity.LEFT);
         clp.leftMargin = dp(big ? 36 : 24);
