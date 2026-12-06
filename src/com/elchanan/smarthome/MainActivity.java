@@ -906,9 +906,8 @@ public class MainActivity extends Activity {
 
     /** The AC remote Tuya lists for the account (category infrared_ac), or null. */
     private Device acRemoteDevice(List<Device> list) {
-        for (Device d : list) {
-            if (!store.acRemote.isEmpty() ? d.id.equals(store.acRemote) : Model.isIrAc(d.category)) return d;
-        }
+        for (Device d : list) if (!store.acRemote.isEmpty() && d.id.equals(store.acRemote)) return d;
+        for (Device d : list) if (Model.isIrAc(d.category)) return d;   // first run, or the remote was re-paired
         return null;
     }
 
@@ -926,7 +925,7 @@ public class MainActivity extends Activity {
         Device remote = acRemoteDevice(fresh);
         if (remote == null) return null;
         List<String> hubs = new ArrayList<>();
-        if (!store.acHub.isEmpty() && remote.id.equals(store.acRemote)) hubs.add(store.acHub);
+        if (!store.acHub.isEmpty() && remote.id.equals(store.acRemote)) hubs.add(store.acHub);   // else (re)discover
         else {
             if (!remote.irId.isEmpty()) hubs.add(remote.irId);
             for (Device d : fresh) {   // the hub is the Smart IR device itself; try the usual hub categories first
@@ -1033,6 +1032,8 @@ public class MainActivity extends Activity {
         names.setPadding(dp(10), 0, dp(10), 0);
         TextView title = Views.text(this, d == null || d.name.isEmpty() ? "מזגן" : d.name, 16, pal.text, true);
         shadow(title);
+        title.setSingleLine(true);
+        title.setEllipsize(android.text.TextUtils.TruncateAt.END);
         names.addView(title);
         String st = acError != null ? "לא זמין" : !acKnown ? "טוען…" : acPower ? "פועל" : "כבוי";
         names.addView(Views.text(this, st, 11, acError != null ? 0xFFE5534B : pal.sub, false));
@@ -1049,23 +1050,23 @@ public class MainActivity extends Activity {
         temp.setGravity(Gravity.CENTER);
         shadow(temp);
         controls.addView(acCircle(minus, 42, false, v -> {
-            if (acPower && acTemp > Model.AC_MIN_TEMP) acChange(() -> acTemp = Model.acClampTemp(acTemp - 1), AC_DEBOUNCE_MS);
+            if (!editMode && acPower && acTemp > Model.AC_MIN_TEMP) acChange(() -> acTemp = Model.acClampTemp(acTemp - 1), AC_DEBOUNCE_MS);
         }));
         controls.addView(temp, new LinearLayout.LayoutParams(dp(78), -2));
         controls.addView(acCircle(plus, 42, false, v -> {
-            if (acPower && acTemp < Model.AC_MAX_TEMP) acChange(() -> acTemp = Model.acClampTemp(acTemp + 1), AC_DEBOUNCE_MS);
+            if (!editMode && acPower && acTemp < Model.AC_MAX_TEMP) acChange(() -> acTemp = Model.acClampTemp(acTemp + 1), AC_DEBOUNCE_MS);
         }));
         minus.setGravity(Gravity.CENTER);
         plus.setGravity(Gravity.CENTER);
 
         View mode = acOption(Model.acModeIcon(acMode), "מצב: " + Model.acModeName(acMode), v -> {
-            if (acPower) acChange(() -> acMode = Model.acNextMode(acMode), AC_DEBOUNCE_MS);
+            if (!editMode && acPower) acChange(() -> acMode = Model.acNextMode(acMode), AC_DEBOUNCE_MS);
         });
         View wind = acOption("fan", "מהירות: " + Model.acWindName(acWind), v -> {
-            if (acPower) acChange(() -> acWind = Model.acNextWind(acWind), AC_DEBOUNCE_MS);
+            if (!editMode && acPower) acChange(() -> acWind = Model.acNextWind(acWind), AC_DEBOUNCE_MS);
         });
         ImageView pw = Views.icon3d(this, "power", 30);
-        View power = acCircle(pw, 56, acPower, v -> acChange(() -> acPower = !acPower, 0));
+        View power = acCircle(pw, 56, acPower, v -> { if (!editMode) acChange(() -> acPower = !acPower, 0); });
 
         LinearLayout opts = new LinearLayout(this);
         opts.setGravity(Gravity.CENTER_VERTICAL);
@@ -1077,7 +1078,7 @@ public class MainActivity extends Activity {
         View rest;
         if (wide) {
             // One row: name, temperature, options, power (like the mockup).
-            LinearLayout.LayoutParams hlp = new LinearLayout.LayoutParams(dp(150), -2);
+            LinearLayout.LayoutParams hlp = new LinearLayout.LayoutParams(0, -2, 1);   // the name gives way, never the controls
             hlp.setMarginEnd(dp(10));
             LinearLayout row = new LinearLayout(this);
             row.setGravity(Gravity.CENTER_VERTICAL);
@@ -1085,7 +1086,9 @@ public class MainActivity extends Activity {
             LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(-2, -2);
             clp.setMarginEnd(dp(10));
             row.addView(controls, clp);
-            row.addView(opts, new LinearLayout.LayoutParams(0, -2, 1));
+            LinearLayout.LayoutParams oplp = new LinearLayout.LayoutParams(-2, -2);
+            oplp.setMarginEnd(dp(10));
+            row.addView(opts, oplp);
             row.addView(power, new LinearLayout.LayoutParams(dp(56), dp(56)));
             rest = row;
         } else {
