@@ -392,13 +392,18 @@ public class MainActivity extends Activity {
             content.addView(row, new LinearLayout.LayoutParams(-1, -1));
 
             // RTL: the first child is on the right, like the mockup.
-            ScrollView ws = new ScrollView(this);
-            ws.setFillViewport(true);
-            ws.setVerticalScrollBarEnabled(false);
+            // No scrolling here: the widgets take what is left and the quick-actions card stays pinned to the bottom.
+            LinearLayout left = new LinearLayout(this);
+            left.setOrientation(LinearLayout.VERTICAL);
             LinearLayout wcol = column();
             buildWidgets(wcol, true);
-            ws.addView(wcol);
-            row.addView(ws, new LinearLayout.LayoutParams(dp(340), -1));
+            left.addView(wcol, new LinearLayout.LayoutParams(-1, 0, 1));
+            if (!tiles.isEmpty()) {
+                LinearLayout.LayoutParams elp = new LinearLayout.LayoutParams(-1, -2);
+                elp.topMargin = dp(12);
+                left.addView(exitCard(), elp);
+            }
+            row.addView(left, new LinearLayout.LayoutParams(dp(340), -1));
 
             // The AC card sits above the tiles; the tiles' ScrollView below it measures only what is left.
             LinearLayout right = new LinearLayout(this);
@@ -914,12 +919,6 @@ public class MainActivity extends Activity {
             if (parent.getChildCount() > 0) lp.topMargin = dp(12);
             parent.addView(wrap, lp);
         }
-        if (wideColumn && !visibleTiles().isEmpty()) {
-            parent.addView(new View(this), new LinearLayout.LayoutParams(1, 0, 1));
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
-            lp.topMargin = dp(12);
-            parent.addView(exitCard(), lp);
-        }
     }
 
     // ---------------- IR air conditioner ----------------
@@ -1016,27 +1015,18 @@ public class MainActivity extends Activity {
         });
     }
 
-    private View acCircle(View inner, int sizeDp, boolean accent, View.OnClickListener click) {
+    /** One button style for the whole AC card: same size, glass rounded square, amber glass when active. */
+    private View acButton(View inner, boolean on, String desc, View.OnClickListener click) {
         FrameLayout f = new FrameLayout(this);
-        f.setBackground(accent ? Views.shape(0xFFF59A2A, 0, 0, dp(sizeDp))
-                : Views.shape(pal.dark ? 0x22FFFFFF : 0x14000000, pal.dark ? 0x66FFFFFF : 0x40000000, dp(1), dp(sizeDp)));
-        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(-2, -2, Gravity.CENTER);
-        f.addView(inner, lp);
+        f.setBackground(on ? Glass.onCard(pal, dp(14), density()) : Glass.chip(pal, dp(14), density()));
+        f.addView(inner, new FrameLayout.LayoutParams(-2, -2, Gravity.CENTER));
+        f.setContentDescription(desc);
         f.setOnClickListener(click);
-        f.setLayoutParams(new LinearLayout.LayoutParams(dp(sizeDp), dp(sizeDp)));
+        f.setLayoutParams(new LinearLayout.LayoutParams(dp(AC_BTN_DP), dp(AC_BTN_DP)));
         return f;
     }
 
-    private View acOption(String icon, String text, View.OnClickListener click) {
-        LinearLayout c = column();
-        c.setGravity(Gravity.CENTER_HORIZONTAL);
-        c.addView(acCircle(Views.icon3d(this, icon, 28), 50, false, click));
-        TextView t = Views.text(this, text, 11, pal.sub, false);
-        t.setGravity(Gravity.CENTER);
-        t.setPadding(0, dp(3), 0, 0);
-        c.addView(t, new LinearLayout.LayoutParams(-2, -2));
-        return c;
-    }
+    private static final int AC_BTN_DP = 48;
 
     /** Air-conditioner card: power, set temperature, mode and fan speed. Dimmed while the unit is off. */
     private View acWidget(boolean wide) {
@@ -1056,42 +1046,42 @@ public class MainActivity extends Activity {
         title.setEllipsize(android.text.TextUtils.TruncateAt.END);
         names.addView(title);
         String st = acError != null ? "לא זמין" : !acKnown ? "טוען…" : acPower ? "פועל" : "כבוי";
+        if (acError == null && acKnown && acPower) st += " · " + Model.acModeName(acMode) + " · " + Model.acWindName(acWind);
         names.addView(Views.text(this, st, 11, acError != null ? 0xFFE5534B : pal.sub, false));
         head.addView(names, new LinearLayout.LayoutParams(0, -2, 1));
 
         LinearLayout controls = new LinearLayout(this);
         controls.setGravity(Gravity.CENTER_VERTICAL);
         controls.setLayoutDirection(View.LAYOUT_DIRECTION_LTR);   // minus on the left, plus on the right, like the Smart Life panel
-        TextView minus = Views.text(this, "−", 28, pal.text, false);
-        TextView plus = Views.text(this, "+", 28, pal.text, false);
+        TextView minus = Views.text(this, "−", 26, pal.text, false);
+        TextView plus = Views.text(this, "+", 26, pal.text, false);
         TextView temp = Views.text(this, acTemp + "°", 40, pal.text, false);
         temp.setTypeface(android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL));
         temp.setIncludeFontPadding(false);
         temp.setGravity(Gravity.CENTER);
         shadow(temp);
-        controls.addView(acCircle(minus, 42, false, v -> {
+        controls.addView(acButton(minus, false, "הורדת טמפרטורה", v -> {
             if (!editMode && acPower && acTemp > Model.AC_MIN_TEMP) acChange(() -> acTemp = Model.acClampTemp(acTemp - 1), AC_DEBOUNCE_MS);
         }));
         controls.addView(temp, new LinearLayout.LayoutParams(dp(78), -2));
-        controls.addView(acCircle(plus, 42, false, v -> {
+        controls.addView(acButton(plus, false, "העלאת טמפרטורה", v -> {
             if (!editMode && acPower && acTemp < Model.AC_MAX_TEMP) acChange(() -> acTemp = Model.acClampTemp(acTemp + 1), AC_DEBOUNCE_MS);
         }));
         minus.setGravity(Gravity.CENTER);
         plus.setGravity(Gravity.CENTER);
 
-        View mode = acOption(Model.acModeIcon(acMode), "מצב: " + Model.acModeName(acMode), v -> {
+        View mode = acButton(Views.icon3d(this, Model.acModeIcon(acMode), 28), false, "מצב: " + Model.acModeName(acMode), v -> {
             if (!editMode && acPower) acChange(() -> acMode = Model.acNextMode(acMode), AC_DEBOUNCE_MS);
         });
-        View wind = acOption("fan", "מהירות: " + Model.acWindName(acWind), v -> {
+        View wind = acButton(Views.icon3d(this, "fan", 28), false, "מהירות: " + Model.acWindName(acWind), v -> {
             if (!editMode && acPower) acChange(() -> acWind = Model.acNextWind(acWind), AC_DEBOUNCE_MS);
         });
-        ImageView pw = Views.icon3d(this, "power", 30);
-        View power = acCircle(pw, 56, acPower, v -> { if (!editMode) acChange(() -> acPower = !acPower, 0); });
+        View power = acButton(Views.icon3d(this, "power", 28), acPower, "הפעלה וכיבוי", v -> { if (!editMode) acChange(() -> acPower = !acPower, 0); });
 
         LinearLayout opts = new LinearLayout(this);
         opts.setGravity(Gravity.CENTER_VERTICAL);
         LinearLayout.LayoutParams olp = new LinearLayout.LayoutParams(-2, -2);
-        olp.setMarginEnd(dp(10));
+        olp.setMarginEnd(dp(8));
         opts.addView(mode, olp);
         opts.addView(wind, new LinearLayout.LayoutParams(-2, -2));
 
@@ -1109,14 +1099,14 @@ public class MainActivity extends Activity {
             LinearLayout.LayoutParams oplp = new LinearLayout.LayoutParams(-2, -2);
             oplp.setMarginEnd(dp(10));
             row.addView(opts, oplp);
-            row.addView(power, new LinearLayout.LayoutParams(dp(56), dp(56)));
+            row.addView(power, new LinearLayout.LayoutParams(dp(AC_BTN_DP), dp(AC_BTN_DP)));
             rest = row;
         } else {
             LinearLayout col = column();
             LinearLayout top = new LinearLayout(this);
             top.setGravity(Gravity.CENTER_VERTICAL);
             top.addView(head, new LinearLayout.LayoutParams(0, -2, 1));
-            top.addView(power, new LinearLayout.LayoutParams(dp(56), dp(56)));
+            top.addView(power, new LinearLayout.LayoutParams(dp(AC_BTN_DP), dp(AC_BTN_DP)));
             col.addView(top);
             LinearLayout mid = new LinearLayout(this);
             mid.setGravity(Gravity.CENTER_VERTICAL);
@@ -1351,12 +1341,12 @@ public class MainActivity extends Activity {
         return f;
     }
 
-    /** "Leaving home": how many are on, and the red "turn everything off" pill. */
+    /** "Quick actions": how many are on, and the red "turn everything off" pill. */
     private View exitCard() {
         LinearLayout c = glassCard();
         LinearLayout head = new LinearLayout(this);
         head.setGravity(Gravity.CENTER_VERTICAL);
-        TextView t = Views.text(this, "יציאה מהבית", 15, pal.text, true);
+        TextView t = Views.text(this, "פעולות מהירות", 15, pal.text, true);
         shadow(t);
         head.addView(t, new LinearLayout.LayoutParams(0, -2, 1));
         TextView chip = Views.text(this, "", 12, pal.text, false);
