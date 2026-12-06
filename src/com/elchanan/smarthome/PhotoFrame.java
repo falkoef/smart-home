@@ -329,6 +329,7 @@ final class PhotoFrame {
         boolean failed = prefs.getLong(PREF_ALBUM_SYNCED, 0) < tried;
         if (failed && System.currentTimeMillis() - tried < ALBUM_RETRY_MS) return false;
         if (albumLink(prefs).isEmpty()) return false;
+        if (!prefs.getBoolean(PREF_VIDEO_SWEEP, false)) return true; // once after the update, see syncAlbum
         String[] names = dir(c).list((d, n) -> n.endsWith(".jpg"));
         if (names == null || names.length == 0) return true;
         synchronized (PhotoFrame.class) {
@@ -371,11 +372,33 @@ final class PhotoFrame {
                         ALBUM_BATCH, new SecureRandom());
 
                 if (!dir.isDirectory() && !dir.mkdirs()) throw new Msg("אין מקום לשמור את התמונות.");
-                java.util.Set<String> wanted = new java.util.HashSet<>(batch.chosen);
-                List<SharedAlbum.Item> missing = new ArrayList<>();
-                for (String name : batch.chosen) if (!new File(dir, name).isFile()) missing.add(byName.get(name));
-                int got = 0;
                 List<String> skipped = new ArrayList<>();
+                // Second layer, independent of the page's JSON: ask Google whether the item has a video. A video's
+                // thumbnail is a normal JPEG with a play button burned in, so the bytes cannot tell. Not sure
+                // (network error): a photo already on disk stays, a new one waits for the next sync.
+                List<String> chosen = new ArrayList<>();
+                boolean unsure = false; // a photo kept without an answer: the old-video cleanup is not finished
+                for (String name : batch.chosen) {
+                    boolean here = new File(dir, name).isFile();
+                    try {
+                        if (isVideoUrl(byName.get(name).url)) {
+                            new File(dir, name).delete();
+                            skipped.add(name); // counted as shown below, or the round never ends
+                            continue;
+                        }
+                    } catch (java.io.IOException e) {
+                        if (!here) continue; // no answer: not sure
+                        unsure = true;
+                    } catch (Exception e) {
+                        // Google answered something unexpected (not a redirect or 404): trust the album page's own
+                        // video marker, which already passed, so a changed answer never stops the photos coming.
+                    }
+                    chosen.add(name);
+                }
+                java.util.Set<String> wanted = new java.util.HashSet<>(chosen);
+                List<SharedAlbum.Item> missing = new ArrayList<>();
+                for (String name : chosen) if (!new File(dir, name).isFile()) missing.add(byName.get(name));
+                int got = 0;
                 for (int i = 0; i < missing.size(); i++) {
                     report("מוריד תמונות חדשות… " + (i + 1) + " מתוך " + missing.size(), false, false);
                     SharedAlbum.Item it = missing.get(i);
@@ -406,6 +429,7 @@ final class PhotoFrame {
                 if (fs != null) for (File f : fs) {
                     if (!wanted.contains(f.getName()) && f.delete()) removed++;
                 }
+                if (!unsure) prefs.edit().putBoolean(PREF_VIDEO_SWEEP, true).apply(); // old video thumbnails are gone now
                 int now = count(app);
                 if (now == 0) throw new Msg("לא הצלחתי להוריד אף תמונה מהאלבום.");
                 if (batch.reset) clearShown(app);
@@ -424,6 +448,30 @@ final class PhotoFrame {
             }
         }, "album-sync").start();
     }
+
+    /**
+     * True if the album item is a video. Asking for the item's video download ({@code =dv}) answers a redirect to
+     * the video for a video and 404 for a photo, without downloading anything (HEAD). Any other answer throws:
+     * the caller must not treat "unknown" as a photo or as a video.
+     */
+    static boolean isVideoUrl(String url) throws Exception {
+        HttpURLConnection c = (HttpURLConnection) new URL(url + "=dv").openConnection();
+        c.setRequestMethod("HEAD");
+        c.setInstanceFollowRedirects(false);
+        c.setConnectTimeout(15_000);
+        c.setReadTimeout(15_000);
+        try {
+            int code = c.getResponseCode();
+            if (code == 404) return false;
+            if (code == 200 || (code >= 300 && code < 400)) return true;
+            throw new Http(code, "");
+        } finally {
+            c.disconnect();
+        }
+    }
+
+    /** Set after the first sync that probed for videos: until then one sync is due, to drop old video thumbnails. */
+    static final String PREF_VIDEO_SWEEP = "g_video_sweep_v1";
 
     /** The album's photo list is kept this long, so a new batch every few minutes does not re-read 18 pages. */
     static final long ALBUM_CACHE_MS = 60 * 60_000;
