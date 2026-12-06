@@ -270,8 +270,8 @@ public class ModelTest {
         List<String> c3 = (List<String>) fChosen.get(b3);
         Set<String> left = new HashSet<>(albumNames);
         left.removeAll(seen);
-        check(c3.size() == 20 && c3.containsAll(left) && (Boolean) fReset.get(b3),
-                "album batch: the last 10 unshown come first, the rest fill in, history resets");
+        check(c3.size() == 20 && c3.containsAll(left) && !(Boolean) fReset.get(b3),
+                "album batch: the last 10 unshown come first, the rest fill in, history is kept");
         seen.addAll(albumNames);
         Object b4 = pick.invoke(null, albumNames, seen, 20, new Random(4));
         check(((List<?>) fChosen.get(b4)).size() == 20 && (Boolean) fReset.get(b4), "album batch: all shown, a new round starts");

@@ -347,7 +347,10 @@ final class PhotoFrame {
                     File part = new File(dir, SharedAlbum.fileName(it.id) + ".part");
                     try {
                         byte[] img = get(it.url + "=w" + side + "-h" + side, null);
-                        if (!SharedAlbum.isImage(img)) continue; // never keep anything but a picture (a video is not saved)
+                        if (!SharedAlbum.isImage(img)) { // never keep anything but a picture (a video is not saved)
+                            markShown(prefs, SharedAlbum.fileName(it.id)); // else it stays unshown and the round never ends
+                            continue;
+                        }
                         try (FileOutputStream o = new FileOutputStream(part)) {
                             o.write(img);
                         }

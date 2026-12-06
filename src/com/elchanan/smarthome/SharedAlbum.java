@@ -164,14 +164,14 @@ final class SharedAlbum {
 
     static final class Batch {
         final List<String> chosen = new ArrayList<>();
-        /** The history of shown photos must be cleared: this batch repeats photos that were already shown. */
+        /** The history of shown photos must be cleared: every photo of the album was already shown. */
         boolean reset;
     }
 
     /**
      * The next batch: up to {@code n} random names that are not in {@code shown}. When fewer than that are
-     * left, the album has (almost) all been shown: those few are taken, the rest is filled at random from the
-     * other photos, and the history starts over ({@link Batch#reset}).
+     * left, those few are taken and the rest is filled at random from the shown photos; the history is kept.
+     * Only when every photo has been shown does the history start over ({@link Batch#reset}).
      */
     static Batch pickBatch(List<String> all, java.util.Set<String> shown, int n, java.util.Random rnd) {
         List<String> unique = new ArrayList<>(new java.util.LinkedHashSet<>(all));
@@ -184,10 +184,12 @@ final class SharedAlbum {
             if (b.chosen.size() >= n) break;
             b.chosen.add(name);
         }
+        // Only when nothing unshown is left has the whole album been viewed: then the history starts over.
+        // While some photos are still unshown, the batch is topped up with shown ones and the history stays.
+        b.reset = fresh.isEmpty() && !seen.isEmpty();
         for (String name : seen) {
             if (b.chosen.size() >= n) break;
             b.chosen.add(name);
-            b.reset = true;
         }
         return b;
     }
