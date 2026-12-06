@@ -2095,6 +2095,7 @@ public class MainActivity extends Activity {
 
     /** While the dashboard is open: the next batch of album photos once the current one has all been shown. */
     private void maybeSyncAlbum() {
+        PhotoFrame.sweepVideos(getApplicationContext(), prefs);
         if (onMain && PhotoFrame.albumSyncDue(this, prefs)) PhotoFrame.syncAlbum(getApplicationContext(), prefs, photoSide(), false);
     }
 

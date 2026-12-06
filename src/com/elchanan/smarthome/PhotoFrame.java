@@ -371,11 +371,28 @@ final class PhotoFrame {
                         ALBUM_BATCH, new SecureRandom());
 
                 if (!dir.isDirectory() && !dir.mkdirs()) throw new Msg("אין מקום לשמור את התמונות.");
-                java.util.Set<String> wanted = new java.util.HashSet<>(batch.chosen);
-                List<SharedAlbum.Item> missing = new ArrayList<>();
-                for (String name : batch.chosen) if (!new File(dir, name).isFile()) missing.add(byName.get(name));
-                int got = 0;
                 List<String> skipped = new ArrayList<>();
+                // Second layer, independent of the page's JSON: ask Google whether the item has a video. A video's
+                // thumbnail is a normal JPEG with a play button burned in, so the bytes cannot tell. Not sure
+                // (network error): a photo already on disk stays, a new one waits for the next sync.
+                List<String> chosen = new ArrayList<>();
+                for (String name : batch.chosen) {
+                    boolean here = new File(dir, name).isFile();
+                    try {
+                        if (isVideoUrl(byName.get(name).url)) {
+                            new File(dir, name).delete();
+                            skipped.add(name); // counted as shown below, or the round never ends
+                            continue;
+                        }
+                    } catch (Exception e) {
+                        if (!here) continue;
+                    }
+                    chosen.add(name);
+                }
+                java.util.Set<String> wanted = new java.util.HashSet<>(chosen);
+                List<SharedAlbum.Item> missing = new ArrayList<>();
+                for (String name : chosen) if (!new File(dir, name).isFile()) missing.add(byName.get(name));
+                int got = 0;
                 for (int i = 0; i < missing.size(); i++) {
                     report("מוריד תמונות חדשות… " + (i + 1) + " מתוך " + missing.size(), false, false);
                     SharedAlbum.Item it = missing.get(i);
@@ -423,6 +440,75 @@ final class PhotoFrame {
                 busy = false;
             }
         }, "album-sync").start();
+    }
+
+    /**
+     * True if the album item is a video. Asking for the item's video download ({@code =dv}) answers a redirect to
+     * the video for a video and 404 for a photo, without downloading anything (HEAD). Any other answer throws:
+     * the caller must not treat "unknown" as a photo or as a video.
+     */
+    static boolean isVideoUrl(String url) throws Exception {
+        HttpURLConnection c = (HttpURLConnection) new URL(url + "=dv").openConnection();
+        c.setRequestMethod("HEAD");
+        c.setInstanceFollowRedirects(false);
+        c.setConnectTimeout(15_000);
+        c.setReadTimeout(15_000);
+        try {
+            int code = c.getResponseCode();
+            if (code == 404) return false;
+            if (code == 200 || (code >= 300 && code < 400)) return true;
+            throw new Http(code, "");
+        } finally {
+            c.disconnect();
+        }
+    }
+
+    static final String PREF_VIDEO_SWEEP = "g_video_sweep_v1";
+
+    /**
+     * Once after the update: removes video thumbnails an older version already downloaded (they would stay on the
+     * screen saver until their whole batch had been shown). Runs again at the next start if it could not finish.
+     */
+    static void sweepVideos(Context app, SharedPreferences prefs) {
+        if (busy || prefs.getBoolean(PREF_VIDEO_SWEEP, false)) return;
+        String link = albumLink(prefs);
+        if (link.isEmpty()) return;
+        busy = true;
+        new Thread(() -> {
+            try {
+                SharedAlbum.Album album = cachedAlbum(app, link, false);
+                if (album == null) {
+                    album = readAlbum(link);
+                    saveAlbumCache(app, link, album);
+                }
+                java.util.Map<String, SharedAlbum.Item> byName = new java.util.HashMap<>();
+                for (SharedAlbum.Item it : album.items) byName.put(SharedAlbum.fileName(it.id), it);
+                File[] fs = dir(app).listFiles((d, n) -> n.endsWith(".jpg"));
+                if (fs == null) return;
+                boolean sure = !album.partial;
+                List<File> gone = new ArrayList<>();
+                for (File f : fs) {
+                    SharedAlbum.Item it = byName.get(f.getName());
+                    if (it == null) { // not an album photo any more, or a video the listing already skips
+                        gone.add(f);
+                        continue;
+                    }
+                    try {
+                        if (isVideoUrl(it.url)) gone.add(f);
+                    } catch (Exception e) {
+                        sure = false;
+                    }
+                }
+                if (gone.size() < fs.length) { // never empty the screen saver: a sync fills it again
+                    for (File f : gone) if (f.delete()) markShown(app, f.getName());
+                }
+                if (sure) prefs.edit().putBoolean(PREF_VIDEO_SWEEP, true).apply();
+            } catch (Exception ignored) {
+                // no network now: tried again at the next start
+            } finally {
+                busy = false;
+            }
+        }, "video-sweep").start();
     }
 
     /** The album's photo list is kept this long, so a new batch every few minutes does not re-read 18 pages. */

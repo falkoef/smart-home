@@ -244,6 +244,22 @@ public class ModelTest {
         isImg.setAccessible(true);
         check((Boolean) isImg.invoke(null, (Object) jpg) && !(Boolean) isImg.invoke(null, (Object) mp4) && !(Boolean) isImg.invoke(null, (Object) new byte[3]),
                 "album download: only pictures are kept, a video is not");
+        // The real shape of an item (made-up ids and urls): a video has 10 fields and the "76647426" extra key
+        // in the last one; a photo has 12 media fields. Same on the first page and on a "next page" answer.
+        String vidItem = "[\"AF1QipV1\",[\"https://lh3.googleusercontent.com/pw/V1\",888,1920,null,null,null,null,null,[null,null,1],[123]],1700000000000,\"h\",7200000,1700000001000,[\"AF1QipALB\"],[[2],[31,0,1]],2,"
+                + "{\"15\":1,\"76647426\":[31950,null,888,1920,null,4,134,null,[[1,null,888,1920]],0,null,null,null,[\"https://lh3.googleusercontent.com/pw/V1x\"]],\"101428965\":[0,\"a\"],\"525000002\":[[\"AF1QipALB\"]]}]";
+        String phoItem = "[\"AF1QipP1\",[\"https://lh3.googleusercontent.com/pw/P1\",1848,4000,null,null,null,null,null,[null,null,1],[456],2,[[1,1,null,1]]],1700000002000,\"h\",7200000,1700000001000,[\"AF1QipALB\"],[[2],[31,0,1]],2,"
+                + "{\"15\":1,\"101428965\":[0,\"b\"],\"525000002\":[[\"AF1QipALB\"]]}]";
+        String realPage = "<script>AF_initDataCallback({key: 'ds:1', hash: '2', data:[null,[" + vidItem + "," + phoItem + "],\"tok\",[\"AF1QipALB\",\"t\"],null], sideChannel: {}});</script>";
+        List<?> realItems = (List<?>) fItems.get(albumParse.invoke(null, realPage));
+        check(realItems.size() == 1 && "AF1QipP1".equals(fId.get(realItems.get(0))), "shared album: a video in the real page shape is skipped");
+        String vInner = "[null,[" + vidItem + "," + phoItem + "],\"\",null]";
+        String rpcBody = ")]}'\n\n99\n" + new org.json.JSONArray().put(new org.json.JSONArray().put("wrb.fr").put("snAcKc").put(vInner).put(org.json.JSONObject.NULL)) + "\n";
+        Method parsePage = sa.getDeclaredMethod("parsePage", String.class);
+        parsePage.setAccessible(true);
+        Object vPg = parsePage.invoke(null, rpcBody);
+        List<?> pgItems = vPg == null ? null : (List<?>) fItems.get(vPg);
+        check(pgItems != null && pgItems.size() == 1 && "AF1QipP1".equals(fId.get(pgItems.get(0))), "shared album: a video in a next-page answer is skipped");
         check("https://photos.app.goo.gl/AbC123xyz".equals(call("SharedAlbum", "extractLink", S, "תראו את האלבום: https://photos.app.goo.gl/AbC123xyz שלי"))
                 && "https://photos.google.com/share/AF1Qip_x-Y?key=k-1_2".equals(call("SharedAlbum", "extractLink", S, " https://photos.google.com/share/AF1Qip_x-Y?key=k-1_2 "))
                 && call("SharedAlbum", "extractLink", S, "https://example.com/photos.app.goo.gl/x") == null,
