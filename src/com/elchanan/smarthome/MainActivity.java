@@ -421,6 +421,13 @@ public class MainActivity extends Activity {
             box.addView(off, topLp(-1, dp(50), dp(10)));
             off.setOnClickListener(v -> askPin("הסרת הקוד", () -> {
                 unlockKiosk();
+                if (deviceOwner()) {
+                    try {
+                        ((android.app.admin.DevicePolicyManager) getSystemService(DEVICE_POLICY_SERVICE))
+                                .clearDeviceOwnerApp(getPackageName());
+                    } catch (RuntimeException ignored) {
+                    }
+                }
                 prefs.edit().remove(PREF_PIN).remove(PREF_PIN_FAILS).remove(PREF_PIN_UNTIL).apply();
                 fillPinSection(box);
             }));

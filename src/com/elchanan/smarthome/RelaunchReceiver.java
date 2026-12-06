@@ -12,7 +12,11 @@ import android.content.Intent;
 public class RelaunchReceiver extends BroadcastReceiver {
     @Override
     public void onReceive(Context ctx, Intent intent) {
-        if (!Intent.ACTION_MY_PACKAGE_REPLACED.equals(intent.getAction())) return;
+        String action = intent.getAction();
+        boolean boot = Intent.ACTION_BOOT_COMPLETED.equals(action);
+        if (!boot && !Intent.ACTION_MY_PACKAGE_REPLACED.equals(action)) return;
+        // After a reboot only a locked (admin code set) tablet reopens by itself: a restart must not be a way out.
+        if (boot && ctx.getSharedPreferences("smarthome", Context.MODE_PRIVATE).getString("admin_pin", "").isEmpty()) return;
         Intent open = new Intent(ctx, MainActivity.class)
                 .setAction(Intent.ACTION_MAIN)
                 .addCategory(Intent.CATEGORY_LAUNCHER)
