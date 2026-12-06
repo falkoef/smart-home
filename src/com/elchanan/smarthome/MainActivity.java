@@ -265,6 +265,7 @@ public class MainActivity extends Activity {
     }
 
     private void showMain(boolean fadeIn, Palette bgFrom) {
+        inManage = false;
         onMain = true;
         editMode = false;
         root = newRoot(bgFrom);
@@ -465,7 +466,10 @@ public class MainActivity extends Activity {
 
     private void buildTiles(TileGrid grid, List<Model.Tile> tiles) {
         if (tiles.isEmpty()) {
+            boolean anyHidden = false;
+            for (Model.Tile x : allTiles()) if (x.device.online && store.hiddenTiles.contains(x.id())) anyHidden = true;
             TextView empty = Views.text(this, client == null ? "" : (loading ? "טוען…"
+                    : anyHidden ? "כל המכשירים מוסתרים. אפשר להחזיר אותם בהגדרות ← ניהול מכשירים."
                     : "אין מכשירים מחוברים להצגה."), 15, pal.sub, false);
             empty.setPadding(dp(8), dp(24), dp(8), dp(8));
             grid.addView(empty);
@@ -1396,7 +1400,7 @@ public class MainActivity extends Activity {
 
         // --- device management ---
         LinearLayout mgmt = section("ניהול מכשירים");
-        mgmt.addView(Views.text(this, "מכשירים וווידג'טים שהסתרתם במצב עריכה לא מופיעים במסך הראשי. "
+        mgmt.addView(Views.text(this, "מכשירים ושעון או מזג אוויר שהסתרתם במצב עריכה לא מופיעים במסך הראשי. "
                 + "כאן אפשר להחזיר אותם או להסתיר אותם מחדש.", 13, pal.sub, false));
         Button manage = primary("ניהול מכשירים");
         LinearLayout.LayoutParams mlp = new LinearLayout.LayoutParams(-1, dp(48));
@@ -1510,7 +1514,7 @@ public class MainActivity extends Activity {
         row.setPadding(0, dp(6), 0, dp(6));
         if (icon != null) {
             ImageView iv = Views.icon3d(this, icon, 32);
-            iv.setPadding(0, 0, dp(10), 0);
+            iv.setPaddingRelative(0, 0, dp(10), 0);
             row.addView(iv);
         }
         LinearLayout names = column();
