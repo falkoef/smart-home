@@ -82,7 +82,7 @@ public class QuietWakeReceiver extends BroadcastReceiver {
     public void onReceive(Context ctx, Intent intent) {
         boolean test = intent.getBooleanExtra(EXTRA_TEST, false);
         if (!test) schedule(ctx); // tomorrow's alarm first, so a failure below never loses it
-        try {
+        if (!test) try { // only the daily alarm: a test the evening before must not look like this morning's wake-up
             ctx.getSharedPreferences("smarthome", Context.MODE_PRIVATE).edit()
                     .putLong(PREF_LAST, System.currentTimeMillis()).apply();
         } catch (RuntimeException ignored) {
@@ -99,7 +99,10 @@ public class QuietWakeReceiver extends BroadcastReceiver {
                     .setAction(Intent.ACTION_MAIN)
                     .addCategory(Intent.CATEGORY_LAUNCHER)
                     .putExtra(EXTRA_WAKE, true)
-                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED));
+                    // SINGLE_TOP: the dashboard is usually already on top; without it the task is only brought to
+                    // front and the intent (with EXTRA_WAKE) never reaches onNewIntent.
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED
+                            | Intent.FLAG_ACTIVITY_SINGLE_TOP));
         } catch (RuntimeException ignored) {
             // Blocked from the background: the screen is on anyway and the app is usually still in front.
         }
