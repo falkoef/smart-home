@@ -47,6 +47,13 @@ public class ModelTest {
         Calendar fri = Calendar.getInstance(TimeZone.getTimeZone("Asia/Jerusalem"));
         fri.clear(); fri.set(2026, 11, 11, 12, 0, 0);
         check(call("Shabbat", "endLabel", new Class[]{long.class}, fri.getTimeInMillis()) == null, "no label on Friday");
+        long endSat = (Long) call("Shabbat", "endMs", new Class[]{int.class, int.class, int.class}, 2026, 11, 12);
+        Class<?>[] lt = {long.class};
+        fri.set(2026, 11, 12, 0, 0, 0);
+        check(String.valueOf(call("Shabbat", "text", lt, fri.getTimeInMillis())).startsWith("צאת השבת"), "Saturday 00:00 shows end time");
+        check("השבת יצאה".equals(call("Shabbat", "text", lt, endSat + 60_000L)), "just after the end: השבת יצאה");
+        check(call("Shabbat", "text", lt, endSat + 31 * 60_000L) == null, "31 min after the end: nothing");
+        check(call("Shabbat", "text", lt, endSat - 1000L) != null, "just before the end: still the end time");
         fri.set(2026, 11, 13, 12, 0, 0);
         check(call("Shabbat", "endLabel", new Class[]{long.class}, fri.getTimeInMillis()) == null, "no label on Sunday");
 

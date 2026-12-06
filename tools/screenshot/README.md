@@ -13,7 +13,8 @@ tools/screenshot/run.sh [תיקיית-פלט]    # ברירת מחדל: tools/sc
 - `tablet8.png`: טאבלט 8 אינץ' לרוחב, 960×520dp (1920×1040 פיקסל). זה הצילום שבודקים.
 - `phone.png`: טלפון לאורך, לבדיקה שהפריסה הצרה (אותו קוד) לא נשברה.
 - `saver_tablet8.png`, `saver_phone.png`: שומר המסך על "תמונה" מצוירת (לא תמונה אמיתית).
-- `saver_shabbat_tablet8.png`, `saver_shabbat_phone.png`: שומר המסך ביום שבת (זמן קבוע: שבת 12.12.2026, 15:42), עם זמן צאת השבת מתחת לשעון.
+- `saver_shabbat_tablet8.png`, `saver_shabbat_phone.png`: שומר המסך ביום שבת (זמן קבוע: שבת 12.12.2026, 15:42), עם זמן צאת השבת מתחת לשעון (מוצג מ-00:00 ביום שבת).
+- `saver_shabbat_out_tablet8.png`, `saver_shabbat_out_phone.png`: אותו דבר בשבת 17:35, עד חצי שעה אחרי צאת השבת: "השבת יצאה". אחרי זה הטקסט נעלם.
 - `settings_saver.png`: מסך ההגדרות, בכרטיס של שומר המסך.
 
 ההרצה הראשונה מורידה כ-300MB (Robolectric ו-android-all) ל-`~/.cache/smarthome-shots`. הקבצים האלה לא ב-repo

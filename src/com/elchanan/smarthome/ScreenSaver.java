@@ -12,7 +12,6 @@ import android.view.Gravity;
 import android.view.View;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
-import android.widget.LinearLayout;
 import android.widget.TextView;
 
 import java.io.File;
@@ -39,7 +38,8 @@ final class ScreenSaver extends FrameLayout {
     private final Bitmap[] shown = new Bitmap[2];
     private final FrameLayout photoBox;   // the two photo layers, below the clock and battery
     private final TextView clock;
-    private final TextView shabbatEnd;   // "צאת השבת HH:mm", only on Saturdays, under the clock
+    private final TextView shabbatEnd;
+    private final int clockLift, clockBase;   // "צאת השבת HH:mm", only on Saturdays, under the clock
     /** For screenshots/tests: a fixed "now" (ms) instead of the real time; negative = real time. */
     static long fixedNow = -1;
     private final BatteryChip battery;
@@ -96,6 +96,7 @@ final class ScreenSaver extends FrameLayout {
         clock.setTextSize(TypedValue.COMPLEX_UNIT_SP, big ? 84 : 60);
         clock.setTypeface(Typeface.create("sans-serif-light", Typeface.NORMAL));
         clock.setIncludeFontPadding(false);
+        clock.setSingleLine(true);
         clock.setShadowLayer(dp(6), 0, dp(1), 0x99000000);
         clock.setTextDirection(View.TEXT_DIRECTION_LTR);
         shabbatEnd = new TextView(c);
@@ -103,20 +104,21 @@ final class ScreenSaver extends FrameLayout {
         shabbatEnd.setTextSize(TypedValue.COMPLEX_UNIT_SP, big ? 28 : 20);
         shabbatEnd.setTypeface(Typeface.create("sans-serif-light", Typeface.NORMAL));
         shabbatEnd.setIncludeFontPadding(false);
+        shabbatEnd.setSingleLine(true);
         shabbatEnd.setShadowLayer(dp(6), 0, dp(1), 0x99000000);
         shabbatEnd.setTextDirection(View.TEXT_DIRECTION_RTL);
         shabbatEnd.setVisibility(View.GONE);
-        LinearLayout row = new LinearLayout(c);
-        row.setOrientation(LinearLayout.VERTICAL);
-        row.addView(clock);
-        LinearLayout.LayoutParams sp = new LinearLayout.LayoutParams(-2, -2);
-        sp.topMargin = dp(big ? 6 : 4);
-        sp.leftMargin = dp(4);
-        row.addView(shabbatEnd, sp);
         LayoutParams clp = new LayoutParams(-2, -2, Gravity.BOTTOM | Gravity.LEFT);
         clp.leftMargin = dp(big ? 36 : 24);
-        clp.bottomMargin = dp(big ? 26 : 22);
-        addView(row, clp);
+        clockBase = dp(big ? 26 : 22);
+        clp.bottomMargin = clockBase;
+        addView(clock, clp);
+        // Under the clock (same left edge); the clock moves up by the label's room only while the label shows.
+        LayoutParams slp = new LayoutParams(-2, -2, Gravity.BOTTOM | Gravity.LEFT);
+        slp.leftMargin = dp(big ? 40 : 28);
+        slp.bottomMargin = dp(big ? 22 : 18);
+        addView(shabbatEnd, slp);
+        clockLift = dp(big ? 44 : 32);
 
         // Same place as on the dashboard (top right), always in the dark style: it sits on a photo.
         battery = new BatteryChip(c, Palette.of("dark"));
@@ -153,9 +155,12 @@ final class ScreenSaver extends FrameLayout {
         long now = fixedNow >= 0 ? fixedNow : System.currentTimeMillis();
         SimpleDateFormat f = new SimpleDateFormat("HH:mm", Locale.US);
         clock.setText(f.format(new Date(now)));
-        String end = Shabbat.endLabel(now);
+        String end = Shabbat.text(now);
         shabbatEnd.setVisibility(end == null ? View.GONE : View.VISIBLE);
-        if (end != null) shabbatEnd.setText("צאת השבת \u2066" + end + "\u2069");
+        LayoutParams cl = (LayoutParams) clock.getLayoutParams();
+        int mb = clockBase + (end == null ? 0 : clockLift);
+        if (cl.bottomMargin != mb) { cl.bottomMargin = mb; clock.setLayoutParams(cl); }
+        if (end != null) shabbatEnd.setText(end);
         now = System.currentTimeMillis();
         if (running) ui.postDelayed(this::updateClock, 60_000 - now % 60_000 + 50);
     }

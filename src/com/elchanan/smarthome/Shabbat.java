@@ -15,6 +15,23 @@ final class Shabbat {
 
     private Shabbat() {}
 
+    static final long AFTER_MS = 30 * 60_000L;
+
+    /**
+     * What to show next to the clock: from Saturday 00:00 "צאת השבת HH:mm"; from the end of Shabbat for half an hour
+     * "השבת יצאה"; otherwise null.
+     */
+    static String text(long nowMs) {
+        String end = endLabel(nowMs);
+        if (end == null) return null;
+        Calendar c = Calendar.getInstance(TZ, Locale.US);
+        c.setTimeInMillis(nowMs);
+        long endMs = endMs(c.get(Calendar.YEAR), c.get(Calendar.MONTH), c.get(Calendar.DAY_OF_MONTH));
+        if (nowMs < endMs) return "צאת השבת \u2066" + end + "\u2069";
+        if (nowMs < endMs + AFTER_MS) return "השבת יצאה";
+        return null;
+    }
+
     /** "HH:mm" of the end of Shabbat if {@code nowMs} falls on a Saturday in Tel Aviv, else null. */
     static String endLabel(long nowMs) {
         Calendar c = Calendar.getInstance(TZ, Locale.US);

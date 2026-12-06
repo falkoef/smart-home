@@ -45,10 +45,14 @@ public class ShotTest {
     /** The same on a Saturday (fixed time, Sat 2026-12-12 15:42 Tel Aviv): the end-of-Shabbat time under the clock. */
     @Test public void saverShabbatTablet() throws Exception { shabbat(); saver("iw-w960dp-h520dp-land-xhdpi", 1920, 1040, "saver_shabbat_tablet8"); }
     @Test public void saverShabbatPhone() throws Exception { shabbat(); saver("iw-w392dp-h850dp-port-xxhdpi", 1176, 2550, "saver_shabbat_phone"); }
+    /** Half an hour after: "השבת יצאה" (Sat 2026-12-12 17:35 Tel Aviv). */
+    @Test public void saverShabbatOutTablet() throws Exception { shabbat(17, 35); saver("iw-w960dp-h520dp-land-xhdpi", 1920, 1040, "saver_shabbat_out_tablet8"); }
+    @Test public void saverShabbatOutPhone() throws Exception { shabbat(17, 35); saver("iw-w392dp-h850dp-port-xxhdpi", 1176, 2550, "saver_shabbat_out_phone"); }
     static final java.util.TimeZone DEFAULT_TZ = java.util.TimeZone.getDefault();
-    static void shabbat() {
+    static void shabbat() { shabbat(15, 42); }
+    static void shabbat(int hh, int mm) {
         java.util.Calendar c = java.util.Calendar.getInstance(java.util.TimeZone.getTimeZone("Asia/Jerusalem"));
-        c.clear(); c.set(2026, 11, 12, 15, 42, 0);
+        c.clear(); c.set(2026, 11, 12, hh, mm, 0);
         ScreenSaver.fixedNow = c.getTimeInMillis();
         java.util.TimeZone.setDefault(java.util.TimeZone.getTimeZone("Asia/Jerusalem")); // the clock shows device time
     }
