@@ -25,6 +25,13 @@ import java.util.*;
  * rainy weather in Petah Tikva. See tools/screenshot/README.md.
  */
 public class ShotTest {
+    /** Robolectric has no manifest here, so give the app a sample version name for the corner label. */
+    @org.junit.Before public void sampleVersion() {
+        android.content.pm.PackageInfo pi = new android.content.pm.PackageInfo();
+        pi.packageName = RuntimeEnvironment.getApplication().getPackageName();
+        pi.versionName = "0.1.42";
+        org.robolectric.Shadows.shadowOf(RuntimeEnvironment.getApplication().getPackageManager()).installPackage(pi);
+    }
     static void set(Object o, String f, Object v) throws Exception {
         Field fl = o.getClass().getDeclaredField(f); fl.setAccessible(true); fl.set(o, v);
     }

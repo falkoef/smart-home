@@ -615,6 +615,15 @@ public class MainActivity extends Activity {
         root.addView(status, slp);
         if (resumed) battery.start();
 
+        // Installed version, top-left corner of the dashboard (not on the screensaver).
+        TextView ver = Views.text(this, shortVersion(), 11, pal.sub, false);
+        ver.setGravity(Gravity.CENTER_VERTICAL);
+        ver.setAlpha(0.8f);
+        FrameLayout.LayoutParams vlp = new FrameLayout.LayoutParams(-2, dp(30), Gravity.TOP | Gravity.LEFT);
+        vlp.topMargin = dp(8);
+        vlp.leftMargin = dp(12);
+        root.addView(ver, vlp);
+
         setContentView(root);
         applyImmersive();
         render();
@@ -2810,6 +2819,15 @@ public class MainActivity extends Activity {
     /** Android lets the app reopen itself after an update only with "display over other apps". */
     private boolean canRelaunch() {
         return Build.VERSION.SDK_INT < 29 || Settings.canDrawOverlays(this);
+    }
+
+    private String shortVersion() {
+        try {
+            String n = getPackageManager().getPackageInfo(getPackageName(), 0).versionName;
+            return n == null ? "" : "v" + n;
+        } catch (Exception e) {
+            return "";
+        }
     }
 
     /** "0.1.8 (בנייה 8)": the build number is CI's run number, as in the release title. */
