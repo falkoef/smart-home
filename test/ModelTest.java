@@ -250,12 +250,12 @@ public class ModelTest {
         check(call("SharedAlbum", "parsePage", new Class[]{String.class}, ")]}'\n[[\"er\",null]]") == null, "shared album: bad page answer gives null");
 
         // Album batches: 20 random, never one already shown, history starts over when the album is used up.
-        Method pick = sa.getDeclaredMethod("pickBatch", List.class, Set.class, int.class, Random.class);
+        Method pick = sa.getDeclaredMethod("pickBatch", List.class, Set.class, Set.class, int.class, Random.class);
         pick.setAccessible(true);
         List<String> albumNames = new ArrayList<>();
         for (int i = 0; i < 50; i++) albumNames.add("p" + i + ".jpg");
         Set<String> seen = new HashSet<>();
-        Object b1 = pick.invoke(null, albumNames, seen, 20, new Random(1));
+        Object b1 = pick.invoke(null, albumNames, seen, new HashSet<String>(), 20, new Random(1));
         Field fChosen = b1.getClass().getDeclaredField("chosen"), fReset = b1.getClass().getDeclaredField("reset");
         fChosen.setAccessible(true);
         fReset.setAccessible(true);
@@ -263,20 +263,31 @@ public class ModelTest {
         check(c1.size() == 20 && new HashSet<>(c1).size() == 20 && !(Boolean) fReset.get(b1), "album batch: 20 different photos");
         check(!c1.equals(albumNames.subList(0, 20)), "album batch: random, not the album order");
         seen.addAll(c1);
-        List<String> c2 = (List<String>) fChosen.get(pick.invoke(null, albumNames, seen, 20, new Random(2)));
+        List<String> c2 = (List<String>) fChosen.get(pick.invoke(null, albumNames, seen, new HashSet<String>(), 20, new Random(2)));
         check(c2.size() == 20 && Collections.disjoint(c1, c2), "album batch: next batch has only photos not shown yet");
         seen.addAll(c2);
-        Object b3 = pick.invoke(null, albumNames, seen, 20, new Random(3));
+        Object b3 = pick.invoke(null, albumNames, seen, new HashSet<String>(), 20, new Random(3));
         List<String> c3 = (List<String>) fChosen.get(b3);
         Set<String> left = new HashSet<>(albumNames);
         left.removeAll(seen);
-        check(c3.size() == 20 && c3.containsAll(left) && (Boolean) fReset.get(b3),
-                "album batch: the last 10 unshown come first, the rest fill in, history resets");
+        check(c3.size() == 10 && new HashSet<>(c3).equals(left) && !(Boolean) fReset.get(b3),
+                "album batch: only the 10 unshown left, no shown photo is downloaded again, history is kept");
+        Set<String> disk = new HashSet<>(albumNames.subList(0, 5));
+        Object bd = pick.invoke(null, albumNames, new HashSet<String>(albumNames.subList(25, 50)), disk, 20, new Random(6));
+        check(((List<?>) fChosen.get(bd)).size() == 20 && ((List<?>) fChosen.get(bd)).containsAll(disk),
+                "album batch: unshown photos already on disk are kept, not downloaded again");
         seen.addAll(albumNames);
-        Object b4 = pick.invoke(null, albumNames, seen, 20, new Random(4));
+        Object b4 = pick.invoke(null, albumNames, seen, new HashSet<String>(), 20, new Random(4));
         check(((List<?>) fChosen.get(b4)).size() == 20 && (Boolean) fReset.get(b4), "album batch: all shown, a new round starts");
-        Object b5 = pick.invoke(null, Arrays.asList("a.jpg", "b.jpg", "a.jpg"), new HashSet<String>(), 20, new Random(5));
+        Object b5 = pick.invoke(null, Arrays.asList("a.jpg", "b.jpg", "a.jpg"), new HashSet<String>(), new HashSet<String>(), 20, new Random(5));
         check(((List<?>) fChosen.get(b5)).size() == 2 && !(Boolean) fReset.get(b5), "album batch: small album, no duplicates");
+
+        Method po1 = sa.getDeclaredMethod("playOrder", List.class, Set.class, String.class, Random.class);
+        po1.setAccessible(true);
+        check(po1.invoke(null, Arrays.asList("a.jpg"), new HashSet<String>(), "a.jpg", new Random(1)).equals(Arrays.asList("a.jpg")),
+                "saver order: a batch of one photo works");
+        List<String> two = (List<String>) po1.invoke(null, Arrays.asList("a.jpg", "b.jpg"), new HashSet<String>(), "a.jpg", new Random(1));
+        check(two.size() == 2 && two.get(0).equals("b.jpg"), "saver order: a batch of two, the photo on screen is not first");
 
         // Screen saver order: photos not shown yet come first, so a restart does not repeat the batch.
         Method playOrder = sa.getDeclaredMethod("playOrder", List.class, Set.class, String.class, Random.class);

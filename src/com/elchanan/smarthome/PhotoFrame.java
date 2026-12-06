@@ -58,7 +58,7 @@ final class PhotoFrame {
     static final String PREF_ALBUM_TITLE = "g_album_title";
     static final String PREF_ALBUM_SYNCED = "g_album_synced_at";
     static final String PREF_ALBUM_TRIED = "g_album_tried_at";
-    /** Names of album photos the screen saver has shown (JSON array), so the next batch has new ones. */
+    /** Legacy: names of shown album photos (now the file album_shown.txt), so the next batch has new ones. */
     static final String PREF_ALBUM_SHOWN = "g_album_shown";
     /** Photos downloaded from the album at a time. */
     static final int ALBUM_BATCH = 20;
@@ -257,35 +257,65 @@ final class PhotoFrame {
     /** In-memory copy of the history (it reaches thousands of names in a big album), loaded once. */
     private static java.util.Set<String> shownCache;
 
+    /** The history file: one photo name per line, appended each time a photo goes on screen. Not in frame/. */
+    private static File shownFile(Context c) {
+        return new File(c.getFilesDir(), "album_shown.txt");
+    }
+
     /** The names of album photos already shown (since the last reset). The caller must not change it. */
-    static synchronized java.util.Set<String> shown(SharedPreferences prefs) {
+    static synchronized java.util.Set<String> shown(Context c) {
         if (shownCache != null) return shownCache;
         shownCache = new java.util.HashSet<>();
+        File f = shownFile(c);
         try {
-            JSONArray a = new JSONArray(prefs.getString(PREF_ALBUM_SHOWN, "[]"));
-            for (int i = 0; i < a.length(); i++) shownCache.add(a.getString(i));
+            if (f.isFile()) {
+                for (String line : new String(java.nio.file.Files.readAllBytes(f.toPath()), "UTF-8").split("\n")) {
+                    if (!line.isEmpty()) shownCache.add(line);
+                }
+            } else {
+                // History kept in the preferences by earlier versions: move it to the file.
+                SharedPreferences prefs = c.getSharedPreferences("smarthome", Context.MODE_PRIVATE);
+                JSONArray a = new JSONArray(prefs.getString(PREF_ALBUM_SHOWN, "[]"));
+                StringBuilder sb = new StringBuilder();
+                for (int i = 0; i < a.length(); i++) {
+                    if (shownCache.add(a.getString(i))) sb.append(a.getString(i)).append('\n');
+                }
+                if (sb.length() > 0) appendShown(f, sb.toString());
+                prefs.edit().remove(PREF_ALBUM_SHOWN).apply();
+            }
         } catch (Exception ignored) {
-            // damaged: start a new round
+            // damaged: carry on with what was read
         }
         return shownCache;
     }
 
-    /** A copy of {@link #shown}, safe to read on another thread. */
-    static synchronized java.util.Set<String> shownCopy(SharedPreferences prefs) {
-        return new java.util.HashSet<>(shown(prefs));
+    private static void appendShown(File f, String text) throws java.io.IOException {
+        try (FileOutputStream o = new FileOutputStream(f, true)) {
+            o.write(text.getBytes("UTF-8"));
+            o.getFD().sync(); // on disk now, so an update or power loss right after cannot lose it
+        }
     }
 
-    /** The screen saver has put this photo on screen. Only photos from the album are recorded. */
-    static synchronized void markShown(SharedPreferences prefs, String name) {
-        if (shown(prefs).add(name)) {
-            prefs.edit().putString(PREF_ALBUM_SHOWN, new JSONArray(new ArrayList<>(shownCache)).toString()).apply();
+    /** A copy of {@link #shown}, safe to read on another thread. */
+    static synchronized java.util.Set<String> shownCopy(Context c) {
+        return new java.util.HashSet<>(shown(c));
+    }
+
+    /** A photo has been put on screen: its name is written to the history file at once. Only album photos. */
+    static synchronized void markShown(Context c, String name) {
+        if (shown(c).add(name)) {
+            try {
+                appendShown(shownFile(c), name + "\n");
+            } catch (Exception ignored) {
+                // still counted in memory for this run
+            }
         }
     }
 
     /** Starts a new round: nothing counts as shown. */
-    static synchronized void clearShown(SharedPreferences prefs) {
+    static synchronized void clearShown(Context c) {
         shownCache = new java.util.HashSet<>();
-        prefs.edit().remove(PREF_ALBUM_SHOWN).apply();
+        shownFile(c).delete();
     }
 
     /**
@@ -302,7 +332,7 @@ final class PhotoFrame {
         String[] names = dir(c).list((d, n) -> n.endsWith(".jpg"));
         if (names == null || names.length == 0) return true;
         synchronized (PhotoFrame.class) {
-            java.util.Set<String> seen = shown(prefs);
+            java.util.Set<String> seen = shown(c);
             for (String n : names) if (!seen.contains(n)) return false;
         }
         return true;
@@ -310,8 +340,9 @@ final class PhotoFrame {
 
     /**
      * Downloads the next batch of {@link #ALBUM_BATCH} random album photos that have not been shown yet (at
-     * screen size) and then deletes the previous batch, so the screen saver always has photos. When the whole
-     * album has been shown, the history starts over (see {@link SharedAlbum#pickBatch}). Photos picked by hand
+     * screen size) and then deletes the previous batch, so the screen saver always has photos. Photos already on
+     * disk and not yet shown are kept, never downloaded twice. When the whole album has been shown, the history
+     * starts over and photos are downloaded again (see {@link SharedAlbum#pickBatch}). Photos picked by hand
      * are replaced too. When the page cannot be read, or the album is empty, nothing is deleted.
      */
     static void syncAlbum(Context app, SharedPreferences prefs, int side, boolean force) {
@@ -331,23 +362,30 @@ final class PhotoFrame {
 
                 java.util.Map<String, SharedAlbum.Item> byName = new java.util.LinkedHashMap<>();
                 for (SharedAlbum.Item it : album.items) byName.put(SharedAlbum.fileName(it.id), it);
-                java.util.Set<String> seenNow = shownCopy(prefs);
-                SharedAlbum.Batch batch = SharedAlbum.pickBatch(new ArrayList<>(byName.keySet()), seenNow,
+                java.util.Set<String> seenNow = shownCopy(app);
+                File dir = dir(app);
+                java.util.Set<String> onDisk = new java.util.HashSet<>();
+                String[] have = dir.list((d, n) -> n.endsWith(".jpg"));
+                if (have != null) onDisk.addAll(Arrays.asList(have));
+                SharedAlbum.Batch batch = SharedAlbum.pickBatch(new ArrayList<>(byName.keySet()), seenNow, onDisk,
                         ALBUM_BATCH, new SecureRandom());
 
-                File dir = dir(app);
                 if (!dir.isDirectory() && !dir.mkdirs()) throw new Msg("אין מקום לשמור את התמונות.");
                 java.util.Set<String> wanted = new java.util.HashSet<>(batch.chosen);
                 List<SharedAlbum.Item> missing = new ArrayList<>();
                 for (String name : batch.chosen) if (!new File(dir, name).isFile()) missing.add(byName.get(name));
                 int got = 0;
+                List<String> skipped = new ArrayList<>();
                 for (int i = 0; i < missing.size(); i++) {
                     report("מוריד תמונות חדשות… " + (i + 1) + " מתוך " + missing.size(), false, false);
                     SharedAlbum.Item it = missing.get(i);
                     File part = new File(dir, SharedAlbum.fileName(it.id) + ".part");
                     try {
                         byte[] img = get(it.url + "=w" + side + "-h" + side, null);
-                        if (!SharedAlbum.isImage(img)) continue; // never keep anything but a picture (a video is not saved)
+                        if (!SharedAlbum.isImage(img)) { // never keep anything but a picture (a video is not saved)
+                            skipped.add(SharedAlbum.fileName(it.id)); // counted as shown below, or the round never ends
+                            continue;
+                        }
                         try (FileOutputStream o = new FileOutputStream(part)) {
                             o.write(img);
                         }
@@ -356,6 +394,13 @@ final class PhotoFrame {
                         part.delete(); // one photo failed: the next sync tries again
                     }
                 }
+                boolean haveAny = false;
+                for (String name : wanted) if (new File(dir, name).isFile()) haveAny = true;
+                if (!haveAny) { // nothing usable in the new batch: keep the old photos
+                    if (batch.reset) clearShown(app);
+                    for (String name : skipped) markShown(app, name);
+                    throw new Msg("לא הצלחתי להוריד אף תמונה מהאלבום.");
+                }
                 int removed = 0;
                 File[] fs = dir.listFiles();
                 if (fs != null) for (File f : fs) {
@@ -363,7 +408,8 @@ final class PhotoFrame {
                 }
                 int now = count(app);
                 if (now == 0) throw new Msg("לא הצלחתי להוריד אף תמונה מהאלבום.");
-                if (batch.reset) clearShown(prefs);
+                if (batch.reset) clearShown(app);
+                for (String name : skipped) markShown(app, name); // after a reset, so it is not wiped
                 prefs.edit().putString(PREF_ALBUM_TITLE, album.title)
                         .putLong(PREF_ALBUM_SYNCED, System.currentTimeMillis()).apply();
                 report("ירדו " + now + " תמונות אקראיות מתוך " + byName.size() + " באלבום."
