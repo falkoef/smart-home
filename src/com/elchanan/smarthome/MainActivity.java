@@ -1541,6 +1541,11 @@ public class MainActivity extends Activity {
         cmd.execute(() -> {
             try {
                 org.json.JSONObject detail = client.getAutomation(entry.homeId, entry.id);
+                // The list item sometimes has the background when the detail has none.
+                String listBg = entry.json.optString("background", "");
+                if (detail.optString("background", "").isEmpty() && !listBg.isEmpty() && !"null".equals(listBg)) {
+                    detail.put("background", listBg);
+                }
                 HolidayMode.Plan plan = HolidayMode.plan(detail, HolidayMode.TUESDAY);
                 ui.post(() -> {
                     holidayStatus(null, false);

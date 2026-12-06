@@ -97,9 +97,14 @@ public final class HolidayMode {
      */
     public static JSONObject copyBody(JSONObject detail) throws Exception {
         JSONObject b = new JSONObject();
-        for (String k : new String[]{"name", "background", "conditions", "actions", "match_type"}) {
+        for (String k : new String[]{"name", "conditions", "actions", "match_type"}) {
             if (detail.has(k)) b.put(k, deepCopy(detail.get(k)));
         }
+        // Tuya's modify call rejects a missing/null background (code 1102), but the detail of an automation made in
+        // the app may carry none: send an empty string then.
+        Object bg = detail.opt("background");
+        boolean blank = bg == null || bg == JSONObject.NULL || bg.toString().isEmpty() || "null".equals(bg.toString());
+        b.put("background", blank ? "" : bg);
         if (detail.has("preconditions")) b.put("preconditions", deepCopy(detail.get("preconditions")));
         if (detail.optInt("match_type", 0) == 3 && detail.has("condition_rule")) {
             b.put("condition_rule", deepCopy(detail.get("condition_rule")));

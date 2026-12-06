@@ -407,6 +407,11 @@ public class ModelTest {
             JSONObject again = HolidayMode.plan(new JSONObject(p.body.toString()), HolidayMode.TUESDAY).body == null ? p.body : null;
             check(again == p.body, "holiday: already has Tuesday -> no PUT");
 
+            JSONObject noBg = new JSONObject("{\"name\":\"n\",\"match_type\":1,\"background\":null,\"conditions\":[{\"entity_type\":6,\"display\":{\"loops\":\"0000011\"}}],\"actions\":[]}");
+            check("".equals(HolidayMode.copyBody(noBg).opt("background")), "holiday: null background is sent as empty string (Tuya 1102)");
+            check("".equals(HolidayMode.copyBody(new JSONObject("{\"name\":\"n\"}")).opt("background")), "holiday: missing background is sent as empty string");
+            check("x.png".equals(HolidayMode.copyBody(auto).opt("background")), "holiday: a real background is kept");
+
             JSONObject once = new JSONObject("{\"name\":\"n\",\"match_type\":1,\"conditions\":[{\"entity_type\":6,\"display\":{\"loops\":\"0000000\",\"time\":\"10:00\"}}],\"actions\":[]}");
             check(HolidayMode.plan(once, HolidayMode.TUESDAY).body == null, "holiday: one-time timer is skipped");
             JSONObject rule3 = new JSONObject("{\"name\":\"n\",\"match_type\":3,\"condition_rule\":\"1&&2\",\"conditions\":[{\"entity_type\":6,\"display\":{\"loops\":\"0000010\"}}],\"actions\":[]}");
