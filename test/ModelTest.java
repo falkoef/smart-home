@@ -189,6 +189,37 @@ public class ModelTest {
                 && (Integer) call("Model", "acInt", OI, null, 5) == 5 && (Integer) call("Model", "acInt", OI, "x", 5) == 5, "ac values accept numbers and numeric strings");
         check((Boolean) call("Model", "isIrAc", new Class[]{String.class}, "infrared_ac") && !(Boolean) call("Model", "isIrAc", new Class[]{String.class}, "kt"), "IR AC category");
 
+        // Shared album page: a made-up page in the shape Google serves (no real album here).
+        String page = "<script>AF_initDataCallback({key: 'ds:0', hash: '1', data:[1], sideChannel: {}});</script>"
+                + "<script>AF_initDataCallback({key: 'ds:1', hash: '2', data:[null,["
+                + "[\"AF1QipAAA_1\",[\"https://lh3.googleusercontent.com/pw/AAA\",4000,3000,null,[null,null,1]],1700000000000,\"x\"],"
+                + "[\"AF1QipBBB-2\",[\"https://lh3.googleusercontent.com/pw/BBB\",1080,1920],1700000001000],"
+                + "[\"AF1QipCCC\",[\"https://evil.example/x\",1,1]]"
+                + "],\"\",[\"AF1QipALBUM\",\"טיול \\\"צפון\\\"\",[1,2]],null,3], sideChannel: {}});</script>";
+        Class<?> sa = Class.forName("com.elchanan.smarthome.SharedAlbum");
+        Method albumParse = sa.getDeclaredMethod("parse", String.class);
+        albumParse.setAccessible(true);
+        Object album = albumParse.invoke(null, page);
+        Field fItems = album.getClass().getDeclaredField("items"), fTitle = album.getClass().getDeclaredField("title");
+        fItems.setAccessible(true);
+        fTitle.setAccessible(true);
+        List<?> items = (List<?>) fItems.get(album);
+        Field fUrl = items.get(0).getClass().getDeclaredField("url"), fId = items.get(0).getClass().getDeclaredField("id");
+        fUrl.setAccessible(true);
+        fId.setAccessible(true);
+        check(items.size() == 2 && "AF1QipAAA_1".equals(fId.get(items.get(0))) && "https://lh3.googleusercontent.com/pw/BBB".equals(fUrl.get(items.get(1))),
+                "shared album: photos parsed, foreign hosts dropped");
+        check("טיול \"צפון\"".equals(fTitle.get(album)), "shared album: title");
+        check(albumParse.invoke(null, "<html>Not found</html>") == null && albumParse.invoke(null, "key: 'ds:1', data:{bad") == null,
+                "shared album: unreadable page gives null (keep the old photos)");
+        Class<?>[] S = {String.class};
+        check("https://photos.app.goo.gl/AbC123xyz".equals(call("SharedAlbum", "extractLink", S, "תראו את האלבום: https://photos.app.goo.gl/AbC123xyz שלי"))
+                && "https://photos.google.com/share/AF1Qip_x-Y?key=k-1_2".equals(call("SharedAlbum", "extractLink", S, " https://photos.google.com/share/AF1Qip_x-Y?key=k-1_2 "))
+                && call("SharedAlbum", "extractLink", S, "https://example.com/photos.app.goo.gl/x") == null,
+                "shared album: link taken from pasted text, other sites refused");
+        check("AF1Qip_a-b.jpg".equals(call("SharedAlbum", "fileName", S, "AF1Qip_a-b")) && "a_b.jpg".equals(call("SharedAlbum", "fileName", S, "a/b")),
+                "shared album: safe file names");
+
         System.out.println(failed == 0 ? "ALL PASSED" : failed + " FAILED");
         System.exit(failed == 0 ? 0 : 1);
     }

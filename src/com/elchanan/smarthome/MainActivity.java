@@ -145,6 +145,7 @@ public class MainActivity extends Activity {
             ensureWeather(false);
             scheduleTick();
             autoUpdate();
+            maybeSyncAlbum();
         }
     }
 
@@ -171,6 +172,7 @@ public class MainActivity extends Activity {
             ensureWeather(false);
             scheduleTick();
             autoUpdate();
+            maybeSyncAlbum();
         }
     };
 
@@ -2055,13 +2057,38 @@ public class MainActivity extends Activity {
         applyImmersive();
     }
 
+    /** Photo size to download (px): the screen's long side in both directions, so either orientation fills. */
+    private int photoSide() {
+        android.util.DisplayMetrics dm = getResources().getDisplayMetrics();
+        return Math.min(2048, Math.max(dm.widthPixels, dm.heightPixels));
+    }
+
+    /** While the dashboard is open: re-read the shared album every few hours (see {@link PhotoFrame#ALBUM_SYNC_MS}). */
+    private void maybeSyncAlbum() {
+        if (onMain && PhotoFrame.albumSyncDue(prefs)) PhotoFrame.syncAlbum(getApplicationContext(), prefs, photoSide());
+    }
+
+    private Button secondary(String label) {
+        Button b = primary(label);
+        b.setBackground(Views.shape(pal.track, 0, 0, dp(14)));
+        b.setTextColor(pal.text);
+        return b;
+    }
+
+    private static LinearLayout.LayoutParams topLp(int w, int h, int top) {
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(w, h);
+        lp.topMargin = top;
+        return lp;
+    }
+
     /**
-     * Settings > screen saver: on/off, the Google OAuth client, sign-in, picking photos. Rebuilt in place
-     * whenever a Google job ends, so the page keeps its scroll position.
+     * Settings > screen saver: on/off, the shared album (main source), and picking by hand with a Google sign-in
+     * (the fallback, hidden while an album is set). Rebuilt in place whenever a Google job ends, so the page
+     * keeps its scroll position.
      */
     private void fillSaverSection(LinearLayout box) {
         box.removeAllViews();
-        box.addView(Views.text(this, "אחרי " + (IDLE_MS / 60_000) + " דקות בלי נגיעה במסך מוצגות התמונות שבחרתם ב-Google Photos, "
+        box.addView(Views.text(this, "אחרי " + (IDLE_MS / 60_000) + " דקות בלי נגיעה במסך מוצגות התמונות מ-Google Photos, "
                 + "עם השעה ואחוז הסוללה. נגיעה במסך חוזרת לדשבורד.", 13, pal.sub, false));
         LinearLayout seg = new LinearLayout(this);
         seg.addView(segment("מופעל", store.saverOn, () -> {
@@ -2074,15 +2101,22 @@ public class MainActivity extends Activity {
             store.save();
             fillSaverSection(box);
         }), new LinearLayout.LayoutParams(0, dp(48), 1));
-        LinearLayout.LayoutParams segLp = new LinearLayout.LayoutParams(-1, -2);
-        segLp.topMargin = dp(10);
-        box.addView(seg, segLp);
+        box.addView(seg, topLp(-1, -2, dp(10)));
 
         int n = PhotoFrame.count(this);
         TextView count = Views.text(this, n == 0 ? "עדיין אין תמונות. בלי תמונות שומר המסך לא מופיע."
                 : "שמורות במכשיר " + n + " תמונות.", 14, pal.text, false);
         count.setPadding(0, dp(12), 0, 0);
         box.addView(count);
+        Button preview = secondary("הצגה עכשיו");
+        preview.setEnabled(n > 0 && client != null);
+        preview.setAlpha(preview.isEnabled() ? 1f : 0.5f);
+        preview.setOnClickListener(v -> {
+            showMain(false);
+            refresh();
+            showSaver();
+        });
+        box.addView(preview, topLp(-1, dp(48), dp(10)));
 
         TextView result = Views.text(this, PhotoFrame.lastMessage(), 13,
                 PhotoFrame.lastWasError() ? pal.error : pal.sub, false);
@@ -2095,6 +2129,89 @@ public class MainActivity extends Activity {
             result.setTextColor(error ? pal.error : pal.sub);
             result.setText(msg);
         }));
+
+        // --- shared album ---
+        TextView ah = Views.text(this, "אלבום משותף", 15, pal.text, true);
+        ah.setPadding(0, dp(18), 0, dp(4));
+        box.addView(ah);
+        final String link = PhotoFrame.albumLink(prefs);
+        if (link.isEmpty()) {
+            box.addView(Views.text(this, "ב-Google Photos פותחים את האלבום ← שיתוף ← יצירת קישור, ומדביקים כאן את הקישור. "
+                    + "תמונות שתוסיפו לאלבום יגיעו לטאבלט לבד (בדיקה כל " + (PhotoFrame.ALBUM_SYNC_MS / 3_600_000)
+                    + " שעות), ותמונות שתוציאו ממנו יימחקו מכאן. בלי התחברות לחשבון.", 13, pal.sub, false));
+        } else {
+            String title = prefs.getString(PhotoFrame.PREF_ALBUM_TITLE, "");
+            long at = prefs.getLong(PhotoFrame.PREF_ALBUM_SYNCED, 0);
+            TextView st = Views.text(this, "מחובר לאלבום" + (title.isEmpty() ? "" : " \"" + title + "\"") + ". "
+                    + (at == 0 ? "עוד לא סונכרן." : "סונכרן לאחרונה " + new SimpleDateFormat("d.M HH:mm", Locale.US).format(new Date(at)) + ".")
+                    + " נבדק שוב כל " + (PhotoFrame.ALBUM_SYNC_MS / 3_600_000) + " שעות כשהדשבורד פתוח.", 13, pal.sub, false);
+            box.addView(st);
+        }
+        EditText albumIn = input("", false);
+        albumIn.setHint(link.isEmpty() ? "https://photos.app.goo.gl/..." : "להחלפת האלבום מדביקים קישור חדש");
+        albumIn.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
+        LinearLayout.LayoutParams alp = (LinearLayout.LayoutParams) albumIn.getLayoutParams();
+        alp.topMargin = dp(8);
+        box.addView(albumIn);
+        Button albumSave = primary(link.isEmpty() ? "שמירה וסנכרון" : "סנכרון עכשיו");
+        box.addView(albumSave, topLp(-1, dp(50), dp(4)));
+        albumSave.setOnClickListener(v -> {
+            if (PhotoFrame.busy()) {
+                result.setTextColor(pal.sub);
+                result.setText("פעולה קודמת עוד רצה…");
+                return;
+            }
+            String typed = albumIn.getText().toString().trim();
+            if (!typed.isEmpty()) {
+                String l = SharedAlbum.extractLink(typed);
+                if (l == null) {
+                    result.setTextColor(pal.error);
+                    result.setText("זה לא נראה כמו קישור לאלבום. צריך קישור שמתחיל ב-https://photos.app.goo.gl/ או https://photos.google.com/share/");
+                    return;
+                }
+                try {
+                    SecretStore.saveValue(prefs, PhotoFrame.PREF_ALBUM, l);
+                } catch (Exception e) {
+                    result.setTextColor(pal.error);
+                    result.setText("לא הצלחתי להצפין את הקישור במכשיר הזה, ולכן לא שמרתי אותו: " + e);
+                    return;
+                }
+                if (!l.equals(link)) {
+                    prefs.edit().remove(PhotoFrame.PREF_ALBUM_TITLE).remove(PhotoFrame.PREF_ALBUM_SYNCED).apply();
+                }
+            } else if (link.isEmpty()) {
+                result.setTextColor(pal.error);
+                result.setText("צריך להדביק קישור לאלבום.");
+                return;
+            }
+            result.setTextColor(pal.sub);
+            result.setText("קורא את האלבום…");
+            PhotoFrame.syncAlbum(getApplicationContext(), prefs, photoSide());
+        });
+        if (!link.isEmpty()) {
+            Button remove = secondary("ניתוק מהאלבום");
+            box.addView(remove, topLp(-1, dp(48), dp(10)));
+            remove.setOnClickListener(v -> new AlertDialog.Builder(this, android.R.style.Theme_Material_Light_Dialog_Alert)
+                    .setMessage("להפסיק לסנכרן את האלבום? התמונות שכבר ירדו נשארות, ואפשר לבחור תמונות ידנית במקומן.")
+                    .setPositiveButton("ניתוק", (d, w) -> {
+                        try {
+                            SecretStore.saveValue(prefs, PhotoFrame.PREF_ALBUM, "");
+                        } catch (Exception ignored) {
+                        }
+                        prefs.edit().remove(PhotoFrame.PREF_ALBUM_TITLE).remove(PhotoFrame.PREF_ALBUM_SYNCED)
+                                .remove(PhotoFrame.PREF_ALBUM_TRIED).apply();
+                        fillSaverSection(box);
+                    })
+                    .setNegativeButton("ביטול", null)
+                    .show());
+            box.addView(result);
+            return; // picking by hand would be undone by the next album sync
+        }
+
+        // --- picking by hand (Google sign-in + Picker), the fallback ---
+        TextView ph = Views.text(this, "או: בחירה ידנית של תמונות", 15, pal.text, true);
+        ph.setPadding(0, dp(18), 0, dp(4));
+        box.addView(ph);
         Runnable front = () -> {
             if (!canRelaunch()) return;
             try {
@@ -2106,40 +2223,18 @@ public class MainActivity extends Activity {
         };
 
         if (PhotoFrame.signedIn(prefs)) {
-            TextView acc = Views.text(this, "מחובר לחשבון Google.", 14, pal.text, false);
-            acc.setPadding(0, dp(6), 0, 0);
-            box.addView(acc);
+            box.addView(Views.text(this, "מחובר לחשבון Google. בוחרים תמונות (אפשר לחפש אלבום, אדם או שנה בתיבת החיפוש) "
+                    + "ולוחצים \"סיום\". התמונות יורדות למכשיר ומחליפות את הקודמות, עד " + PhotoFrame.MAX_PHOTOS
+                    + ". תמונות שיתווספו אחר כך לא יגיעו לבד.", 13, pal.sub, false));
             Button pick = primary(n == 0 ? "בחירת תמונות" : "בחירת תמונות מחדש");
-            LinearLayout.LayoutParams plp = new LinearLayout.LayoutParams(-1, dp(50));
-            plp.topMargin = dp(12);
-            box.addView(pick, plp);
+            box.addView(pick, topLp(-1, dp(50), dp(12)));
             pick.setOnClickListener(v -> {
                 if (PhotoFrame.busy()) return;
-                android.util.DisplayMetrics dm = getResources().getDisplayMetrics();
-                int side = Math.min(2048, Math.max(dm.widthPixels, dm.heightPixels));
                 result.setTextColor(pal.sub);
                 result.setText("פותח את Google Photos…");
-                PhotoFrame.pick(getApplicationContext(), prefs, side, side, front);
+                PhotoFrame.pick(getApplicationContext(), prefs, photoSide(), photoSide(), front);
             });
-            TextView phelp = Views.text(this, "בוחרים תמונות (אפשר לחפש אלבום, אדם או שנה בתיבת החיפוש) ולוחצים \"סיום\". "
-                    + "התמונות יורדות למכשיר ומחליפות את הקודמות. עד " + PhotoFrame.MAX_PHOTOS + " תמונות.", 13, pal.sub, false);
-            phelp.setPadding(0, dp(8), 0, 0);
-            box.addView(phelp);
-            LinearLayout row = new LinearLayout(this);
-            Button preview = primary("הצגה עכשיו");
-            preview.setBackground(Views.shape(pal.track, 0, 0, dp(14)));
-            preview.setTextColor(pal.text);
-            preview.setEnabled(n > 0);
-            preview.setAlpha(n > 0 ? 1f : 0.5f);
-            preview.setOnClickListener(v -> {
-                if (client == null) return;
-                showMain(false);
-                refresh();
-                showSaver();
-            });
-            Button out = primary("התנתקות");
-            out.setBackground(Views.shape(pal.track, 0, 0, dp(14)));
-            out.setTextColor(pal.text);
+            Button out = secondary("התנתקות מחשבון Google");
             out.setOnClickListener(v -> new AlertDialog.Builder(this, android.R.style.Theme_Material_Light_Dialog_Alert)
                     .setMessage("להתנתק מחשבון Google? התמונות שכבר ירדו נשארות בשומר המסך.")
                     .setPositiveButton("התנתקות", (d, w) -> bg.execute(() -> {
@@ -2148,23 +2243,16 @@ public class MainActivity extends Activity {
                     }))
                     .setNegativeButton("ביטול", null)
                     .show());
-            LinearLayout.LayoutParams half = new LinearLayout.LayoutParams(0, dp(48), 1);
-            row.addView(preview, half);
-            LinearLayout.LayoutParams half2 = new LinearLayout.LayoutParams(0, dp(48), 1);
-            half2.setMarginStart(dp(10));
-            row.addView(out, half2);
-            LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(-1, -2);
-            rlp.topMargin = dp(12);
-            box.addView(row, rlp);
+            box.addView(out, topLp(-1, dp(48), dp(10)));
             box.addView(result);
             return;
         }
 
-        TextView help = Views.text(this, "צריך OAuth client מסוג Desktop app בפרויקט ב-Google Cloud שבו מופעל Photos Picker API "
-                + "(אפשר את אותו אחד של מסגרת התמונות בטלוויזיה). ההוראות ב-README.", 13, pal.sub, false);
-        help.setPadding(0, dp(12), 0, dp(10));
-        box.addView(help);
-        box.addView(Views.text(this, "Client ID", 13, pal.text, true));
+        box.addView(Views.text(this, "דורש OAuth client מסוג Desktop app בפרויקט ב-Google Cloud שבו מופעל Photos Picker API "
+                + "(אפשר את אותו אחד של מסגרת התמונות בטלוויזיה). ההוראות ב-README.", 13, pal.sub, false));
+        TextView idl = Views.text(this, "Client ID", 13, pal.text, true);
+        idl.setPadding(0, dp(10), 0, 0);
+        box.addView(idl);
         EditText id = input(prefs.getString(PhotoFrame.PREF_CLIENT_ID, ""), false);
         box.addView(id);
         box.addView(Views.text(this, "Client Secret", 13, pal.text, true));
@@ -2173,9 +2261,7 @@ public class MainActivity extends Activity {
         secret.setHint(haveSecret ? "שמור ומוצפן. השאירו ריק כדי לא לשנות" : "");
         box.addView(withRevealToggle(secret));
         Button login = primary("התחברות לחשבון Google");
-        LinearLayout.LayoutParams llp = new LinearLayout.LayoutParams(-1, dp(50));
-        llp.topMargin = dp(12);
-        box.addView(login, llp);
+        box.addView(login, topLp(-1, dp(50), dp(12)));
         box.addView(result);
         login.setOnClickListener(v -> {
             if (PhotoFrame.busy()) return;

@@ -53,6 +53,13 @@ final class PhotoFrame {
     static final String PREF_SECRET = "g_client_secret_enc";
     static final String PREF_REFRESH = "g_refresh_enc";
     static final String PREF_ACCOUNT_AT = "g_signed_in_at";
+    /** Shared album link (a capability URL: anyone with it sees the album), kept encrypted. */
+    static final String PREF_ALBUM = "g_album_enc";
+    static final String PREF_ALBUM_TITLE = "g_album_title";
+    static final String PREF_ALBUM_SYNCED = "g_album_synced_at";
+    static final String PREF_ALBUM_TRIED = "g_album_tried_at";
+    /** How often an open app re-reads the shared album (also after a failed try). */
+    static final long ALBUM_SYNC_MS = 3 * 60 * 60_000;
     /** More photos than this are not downloaded (about 300 KB each at tablet size). */
     static final int MAX_PHOTOS = 300;
     private static final String DIR = "frame";
@@ -235,6 +242,101 @@ final class PhotoFrame {
         return null;
     }
 
+    // ---------------- shared album ----------------
+
+    static String albumLink(SharedPreferences prefs) {
+        return SecretStore.loadValue(prefs, PREF_ALBUM);
+    }
+
+    /** Due for a background sync: a link is set and the last sync or try is older than {@link #ALBUM_SYNC_MS}. */
+    static boolean albumSyncDue(SharedPreferences prefs) {
+        long last = Math.max(prefs.getLong(PREF_ALBUM_SYNCED, 0), prefs.getLong(PREF_ALBUM_TRIED, 0));
+        return !busy && System.currentTimeMillis() - last > ALBUM_SYNC_MS && !albumLink(prefs).isEmpty();
+    }
+
+    /**
+     * Makes the local photos match the shared album: downloads new photos (at most {@link #MAX_PHOTOS}, at
+     * screen size) and deletes ones that left the album. Photos picked by hand are replaced too. When the page
+     * cannot be read, or the album is empty, nothing is deleted.
+     */
+    static void syncAlbum(Context app, SharedPreferences prefs, int side) {
+        if (busy) return;
+        busy = true;
+        new Thread(() -> {
+            try {
+                String link = albumLink(prefs);
+                if (link.isEmpty()) throw new Msg("לא הוגדר קישור לאלבום.");
+                prefs.edit().putLong(PREF_ALBUM_TRIED, System.currentTimeMillis()).apply();
+                report("קורא את האלבום…", false, false);
+                String html;
+                try {
+                    html = new String(page(link), "UTF-8");
+                } catch (Http e) {
+                    if (e.code == 404) throw new Msg("האלבום לא נמצא. אולי שיתוף הקישור בוטל ב-Google Photos.");
+                    throw e;
+                }
+                SharedAlbum.Album album = SharedAlbum.parse(html);
+                if (album == null) {
+                    throw new Msg("לא הצלחתי לקרוא את האלבום (ייתכן ש-Google שינתה את הדף). התמונות הקיימות נשארות.");
+                }
+                if (album.items.isEmpty()) throw new Msg("האלבום ריק. התמונות הקיימות נשארות.");
+                List<SharedAlbum.Item> items = album.items.size() > MAX_PHOTOS ? album.items.subList(0, MAX_PHOTOS) : album.items;
+
+                File dir = dir(app);
+                if (!dir.isDirectory() && !dir.mkdirs()) throw new Msg("אין מקום לשמור את התמונות.");
+                java.util.Set<String> wanted = new java.util.HashSet<>();
+                List<SharedAlbum.Item> missing = new ArrayList<>();
+                for (SharedAlbum.Item it : items) {
+                    String name = SharedAlbum.fileName(it.id);
+                    if (!wanted.add(name)) continue;
+                    if (!new File(dir, name).isFile()) missing.add(it);
+                }
+                int got = 0;
+                for (int i = 0; i < missing.size(); i++) {
+                    report("מוריד תמונות חדשות… " + (i + 1) + " מתוך " + missing.size(), false, false);
+                    SharedAlbum.Item it = missing.get(i);
+                    File part = new File(dir, SharedAlbum.fileName(it.id) + ".part");
+                    try {
+                        byte[] img = get(it.url + "=w" + side + "-h" + side, null);
+                        try (FileOutputStream o = new FileOutputStream(part)) {
+                            o.write(img);
+                        }
+                        if (part.renameTo(new File(dir, SharedAlbum.fileName(it.id)))) got++;
+                    } catch (Exception e) {
+                        part.delete(); // one photo failed: the next sync tries again
+                    }
+                }
+                int removed = 0;
+                File[] fs = dir.listFiles();
+                if (fs != null) for (File f : fs) {
+                    if (!wanted.contains(f.getName()) && f.delete()) removed++;
+                }
+                int now = count(app);
+                if (now == 0) throw new Msg("לא הצלחתי להוריד אף תמונה מהאלבום.");
+                prefs.edit().putString(PREF_ALBUM_TITLE, album.title)
+                        .putLong(PREF_ALBUM_SYNCED, System.currentTimeMillis()).apply();
+                String extra = got + removed == 0 ? "בלי שינויים" : (got > 0 ? got + " חדשות" : "")
+                        + (got > 0 && removed > 0 ? ", " : "") + (removed > 0 ? removed + " הוסרו" : "");
+                report("האלבום סונכרן: " + now + " תמונות (" + extra + ")."
+                        + (missing.size() > got ? " " + (missing.size() - got) + " לא ירדו וינסו שוב בסנכרון הבא." : "")
+                        + (album.items.size() > MAX_PHOTOS ? " מוצגות רק " + MAX_PHOTOS + " הראשונות." : ""), false, true);
+            } catch (Exception e) {
+                report(describe(e), true, true);
+            } finally {
+                busy = false;
+            }
+        }, "album-sync").start();
+    }
+
+    /** The album page, as a desktop browser gets it (that version holds the album data). */
+    private static byte[] page(String url) throws Exception {
+        HttpURLConnection c = (HttpURLConnection) new URL(url).openConnection();
+        c.setRequestProperty("User-Agent",
+                "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36");
+        c.setRequestProperty("Accept-Language", "he,en;q=0.8");
+        return read(c);
+    }
+
     // ---------------- picking + download ----------------
 
     /**
@@ -397,7 +499,7 @@ final class PhotoFrame {
 
     private static byte[] get(String url, String token) throws Exception {
         HttpURLConnection c = (HttpURLConnection) new URL(url).openConnection();
-        c.setRequestProperty("Authorization", "Bearer " + token);
+        if (token != null) c.setRequestProperty("Authorization", "Bearer " + token);
         return read(c);
     }
 
