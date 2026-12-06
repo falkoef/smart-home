@@ -62,6 +62,8 @@ final class PhotoFrame {
     static final String PREF_ALBUM_SHOWN = "g_album_shown";
     /** Photos downloaded from the album at a time. */
     static final int ALBUM_BATCH = 20;
+    /** Pages of 300 read after the first one (an album of up to about 12,000 photos). */
+    static final int MAX_PAGES = 40;
     /** After a try (failed or not), wait at least this long before the next automatic one. */
     static final long ALBUM_RETRY_MS = 10 * 60_000;
     /** More photos than this are not downloaded (about 300 KB each at tablet size). */
@@ -315,6 +317,26 @@ final class PhotoFrame {
                     throw new Msg("לא הצלחתי לקרוא את האלבום (ייתכן ש-Google שינתה את הדף). התמונות הקיימות נשארות.");
                 }
                 if (album.items.isEmpty()) throw new Msg("האלבום ריק. התמונות הקיימות נשארות.");
+                // The page holds the first 300; ask for the rest page by page, like the web page does on scroll.
+                boolean partial = false;
+                String next = album.nextPage;
+                for (int pg = 0; !next.isEmpty() && pg < MAX_PAGES; pg++) {
+                    report("קורא את האלבום… " + album.items.size()
+                            + (album.total > 0 ? " מתוך " + album.total : ""), false, false);
+                    SharedAlbum.Album more = null;
+                    try {
+                        more = SharedAlbum.parsePage(new String(rpc(SharedAlbum.RPC_URL + enc("/share/" + album.id),
+                                SharedAlbum.pageRequest(album.id, next, album.key)), "UTF-8"));
+                    } catch (Exception ignored) {
+                        // keep what we have
+                    }
+                    if (more == null || more.items.isEmpty()) {
+                        partial = true;
+                        break;
+                    }
+                    album.items.addAll(more.items);
+                    next = more.nextPage;
+                }
 
                 java.util.Map<String, SharedAlbum.Item> byName = new java.util.LinkedHashMap<>();
                 for (SharedAlbum.Item it : album.items) byName.put(SharedAlbum.fileName(it.id), it);
@@ -352,6 +374,8 @@ final class PhotoFrame {
                 prefs.edit().putString(PREF_ALBUM_TITLE, album.title)
                         .putLong(PREF_ALBUM_SYNCED, System.currentTimeMillis()).apply();
                 report("ירדו " + now + " תמונות אקראיות מתוך " + byName.size() + " באלבום."
+                        + (partial && album.total > byName.size()
+                        ? " (Google החזירה רק " + byName.size() + " מתוך " + album.total + ", השאר לא ייכנסו להגרלה.)" : "")
                         + (batch.reset ? " כל האלבום כבר הוצג, אז מתחיל סבב חדש." : "")
                         + (missing.size() > got ? " " + (missing.size() - got) + " לא ירדו." : ""), false, true);
             } catch (Exception e) {
@@ -360,6 +384,18 @@ final class PhotoFrame {
                 busy = false;
             }
         }, "album-sync").start();
+    }
+
+    /** POSTs a form the way the album page does (no sign-in: the album id and key are in the form). */
+    private static byte[] rpc(String url, String form) throws Exception {
+        HttpURLConnection c = (HttpURLConnection) new URL(url).openConnection();
+        c.setRequestMethod("POST");
+        c.setDoOutput(true);
+        c.setRequestProperty("User-Agent",
+                "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36");
+        c.setRequestProperty("Content-Type", "application/x-www-form-urlencoded;charset=UTF-8");
+        c.getOutputStream().write(form.getBytes("UTF-8"));
+        return read(c);
     }
 
     /** The album page, as a desktop browser gets it (that version holds the album data). */

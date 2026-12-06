@@ -220,6 +220,28 @@ public class ModelTest {
         check("AF1Qip_a-b.jpg".equals(call("SharedAlbum", "fileName", S, "AF1Qip_a-b")) && "a_b.jpg".equals(call("SharedAlbum", "fileName", S, "a/b")),
                 "shared album: safe file names");
 
+        // Albums over 300: the first page gives the album id, key, total and a page token; the rest come by RPC.
+        StringBuilder info = new StringBuilder("[\"AF1QipBIG\",\"גדול\"");
+        for (int i = 2; i < 19; i++) info.append(",null");
+        info.append(",\"KEY_1\",4,650]");
+        Object big = albumParse.invoke(null, "<script>AF_initDataCallback({key: 'ds:1', hash: '2', data:[null,["
+                + "[\"AF1QipX1\",[\"https://lh3.googleusercontent.com/pw/X1\",10,10]]],\"TOKEN_A\"," + info + ",null,3], sideChannel: {}});</script>");
+        Field fNext = big.getClass().getDeclaredField("nextPage"), fAid = big.getClass().getDeclaredField("id"),
+                fKey = big.getClass().getDeclaredField("key"), fTotal = big.getClass().getDeclaredField("total");
+        for (Field fx : new Field[]{fNext, fAid, fKey, fTotal}) fx.setAccessible(true);
+        check("TOKEN_A".equals(fNext.get(big)) && "AF1QipBIG".equals(fAid.get(big)) && "KEY_1".equals(fKey.get(big))
+                && (Integer) fTotal.get(big) == 650, "shared album: page token, album id, key and total");
+        String req = java.net.URLDecoder.decode(((String) call("SharedAlbum", "pageRequest", new Class[]{String.class, String.class, String.class},
+                "AF1QipBIG", "TOKEN_A", "KEY_1")).substring(6), "UTF-8");
+        check(req.equals("[[[\"snAcKc\",\"[\\\"AF1QipBIG\\\",\\\"TOKEN_A\\\",null,\\\"KEY_1\\\"]\",null,\"generic\"]]]"),
+                "shared album: next-page request");
+        String inner = "[null,[[\"AF1QipX2\",[\"https://lh3.googleusercontent.com/pw/X2\",10,10]],"
+                + "[\"AF1QipX3\",[\"https://lh3.googleusercontent.com/pw/X3\",10,10]]],\"TOKEN_B\"]";
+        String rpc = ")]}'\n\n123\n" + new JSONArray().put(new JSONArray().put("wrb.fr").put("snAcKc").put(inner).put(JSONObject.NULL)) + "\n25\n[[\"e\",4]]\n";
+        Object pg = call("SharedAlbum", "parsePage", new Class[]{String.class}, rpc);
+        check(pg != null && ((List<?>) fItems.get(pg)).size() == 2 && "TOKEN_B".equals(fNext.get(pg)), "shared album: next page parsed");
+        check(call("SharedAlbum", "parsePage", new Class[]{String.class}, ")]}'\n[[\"er\",null]]") == null, "shared album: bad page answer gives null");
+
         // Album batches: 20 random, never one already shown, history starts over when the album is used up.
         Method pick = sa.getDeclaredMethod("pickBatch", List.class, Set.class, int.class, Random.class);
         pick.setAccessible(true);

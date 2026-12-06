@@ -18,7 +18,8 @@ import org.json.JSONTokener;
  * {@code [id, [url, width, height, ...], takenAtMillis, ...]}. If Google changes the page this returns no
  * items, and the caller keeps the photos it already has.
  *
- * Only the first page is read (Google puts a few hundred items on it). The photos are downloaded in small
+ * The page holds the first 300 items; the rest come page by page from {@link #RPC_URL}, as when the page is
+ * scrolled. The photos are downloaded in small
  * random batches, see {@link #pickBatch}. Pure Java with org.json, so it is tested on the JVM (test/run.sh).
  */
 final class SharedAlbum {
@@ -37,7 +38,9 @@ final class SharedAlbum {
     }
 
     static final class Album {
-        String title = "";
+        String title = "", id = "", key = "";
+        /** How many items the album says it has (0 when unknown). */
+        int total;
         final List<Item> items = new ArrayList<>();
         /** Not empty when the album has more items than the page holds. */
         String nextPage = "";
@@ -65,32 +68,80 @@ final class SharedAlbum {
         if (d < 0) return null;
         try {
             Object v = new JSONTokener(html.substring(d + 5)).nextValue();
-            if (!(v instanceof JSONArray)) return null;
-            JSONArray root = (JSONArray) v;
-            JSONArray items = root.optJSONArray(1);
-            Album a = new Album();
-            a.nextPage = root.optString(2, "");
-            if ("null".equals(a.nextPage)) a.nextPage = "";
-            JSONArray info = root.optJSONArray(3);
-            if (info != null) {
-                String t = info.optString(1, "");
-                a.title = "null".equals(t) ? "" : t;
-            }
-            if (items == null) return a; // an empty album
-            for (int i = 0; i < items.length(); i++) {
-                JSONArray it = items.optJSONArray(i);
-                if (it == null) continue;
-                String id = it.optString(0, "");
-                JSONArray media = it.optJSONArray(1);
-                if (id.isEmpty() || media == null) continue;
-                String url = media.optString(0, "");
-                if (!url.startsWith("https://lh3.googleusercontent.com/")) continue;
-                a.items.add(new Item(id, url, media.optInt(1), media.optInt(2)));
-            }
-            return a;
+            return v instanceof JSONArray ? parseData((JSONArray) v) : null;
         } catch (Exception e) { // JSONException is checked on Android, unchecked in desktop org.json
             return null;
         }
+    }
+
+    /**
+     * The album data, the same shape on the page and in the "next page" answer:
+     * {@code [null, items, nextPageToken, info, ...]}. Only the first page carries the info
+     * ({@code [albumId, title, ..., 19: key, ..., 21: number of items]}).
+     */
+    private static Album parseData(JSONArray root) throws Exception {
+        Album a = new Album();
+        a.nextPage = root.optString(2, "");
+        if ("null".equals(a.nextPage)) a.nextPage = "";
+        JSONArray info = root.optJSONArray(3);
+        if (info != null) {
+            a.id = clean(info.optString(0, ""));
+            a.title = clean(info.optString(1, ""));
+            a.key = clean(info.optString(19, ""));
+            a.total = info.optInt(21, 0);
+        }
+        JSONArray items = root.optJSONArray(1);
+        if (items == null) return a; // an empty album
+        for (int i = 0; i < items.length(); i++) {
+            JSONArray it = items.optJSONArray(i);
+            if (it == null) continue;
+            String id = it.optString(0, "");
+            JSONArray media = it.optJSONArray(1);
+            if (id.isEmpty() || media == null) continue;
+            String url = media.optString(0, "");
+            if (!url.startsWith("https://lh3.googleusercontent.com/")) continue;
+            a.items.add(new Item(id, url, media.optInt(1), media.optInt(2)));
+        }
+        return a;
+    }
+
+    private static String clean(String s) {
+        return "null".equals(s) ? "" : s;
+    }
+
+    /** Where the album page asks Google for the next page (what the web page does when you scroll). */
+    static final String RPC_URL = "https://photos.google.com/_/PhotosUi/data/batchexecute?rpcids=snAcKc&rt=c&source-path=";
+
+    /** The form body of a "next page" request ({@code f.req=...}). */
+    static String pageRequest(String albumId, String pageToken, String key) throws Exception {
+        JSONArray inner = new JSONArray().put(albumId).put(pageToken).put(org.json.JSONObject.NULL).put(key);
+        JSONArray call = new JSONArray().put("snAcKc").put(inner.toString()).put(org.json.JSONObject.NULL).put("generic");
+        JSONArray req = new JSONArray().put(new JSONArray().put(call));
+        return "f.req=" + java.net.URLEncoder.encode(req.toString(), "UTF-8");
+    }
+
+    /**
+     * Parses the answer to {@link #pageRequest}: lines of JSON after a ")]}'" guard, one of them
+     * {@code [["wrb.fr","snAcKc","<album data as a JSON string>",...]]}. Null if it is not there.
+     */
+    static Album parsePage(String body) {
+        if (body == null) return null;
+        for (String line : body.split("\n")) {
+            if (!line.contains("\"wrb.fr\"")) continue;
+            try {
+                JSONArray outer = new JSONArray(line.trim());
+                for (int i = 0; i < outer.length(); i++) {
+                    JSONArray e = outer.optJSONArray(i);
+                    if (e == null || !"wrb.fr".equals(e.optString(0)) || !"snAcKc".equals(e.optString(1))) continue;
+                    String data = e.optString(2, "");
+                    if (data.isEmpty() || "null".equals(data)) return null;
+                    return parseData(new JSONArray(data));
+                }
+            } catch (Exception ignored) {
+                // not this line
+            }
+        }
+        return null;
     }
 
     static final class Batch {
