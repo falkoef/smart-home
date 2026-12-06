@@ -265,7 +265,35 @@ public class ShotTest {
         org.junit.Assert.assertTrue("vapour is cut at the edge of its view (alpha " + edge + ")", edge <= 8);
     }
 
-    /** The scene must end by the timer even when nothing draws it (Robolectric never draws here). */
+    /** Night mode switches the lights only when the scene ends, not when the pill is tapped. */
+    @Test public void nightModeSwitchesAtEnd() throws Exception {
+        MainActivity a = sample("iw-w960dp-h520dp-land-hdpi");
+        java.lang.reflect.Method sm = MainActivity.class.getDeclaredMethod("showMain", boolean.class);
+        sm.setAccessible(true); sm.invoke(a, false);
+        set(a, "resumed", true);
+        // No network here: commands are dropped, so a failed send never flips the switch back during the test.
+        set(a, "cmd", new java.util.concurrent.AbstractExecutorService() {
+            public void execute(Runnable r) { }
+            public void shutdown() { }
+            public List<Runnable> shutdownNow() { return new ArrayList<>(); }
+            public boolean isShutdown() { return false; }
+            public boolean isTerminated() { return false; }
+            public boolean awaitTermination(long t, java.util.concurrent.TimeUnit u) { return true; }
+        });
+        Device.Switch salon = null;
+        for (Object o : (List<?>) get(a, "devices")) { Device d = (Device) o; if ("5".equals(d.id)) salon = d.switches.get(0); }
+        org.junit.Assert.assertTrue(salon.on);
+        java.lang.reflect.Method nm = MainActivity.class.getDeclaredMethod("nightMode");
+        nm.setAccessible(true); nm.invoke(a);
+        org.junit.Assert.assertNotNull(get(a, "goodnight"));
+        org.junit.Assert.assertTrue("lights must wait for the end of the scene", salon.on);
+        ShadowLooper.idleMainLooper(GoodnightView.DURATION_MS + 100, java.util.concurrent.TimeUnit.MILLISECONDS);
+        org.junit.Assert.assertFalse("night mode turns the living room off at the end", salon.on);
+        GoodnightView g = (GoodnightView) get(a, "goodnight");
+        org.junit.Assert.assertTrue("ends on a black screen", g != null && g.isFinished() && !g.getKeepScreenOn());
+    }
+
+    /** The scene must turn black by the timer even when nothing draws it (Robolectric never draws here); a tap ends it. */
     @Test public void goodnightEndsByTimer() throws Exception {
         MainActivity a = sample("iw-w960dp-h520dp-land-hdpi");
         java.lang.reflect.Method sm = MainActivity.class.getDeclaredMethod("showMain", boolean.class);
@@ -278,7 +306,13 @@ public class ShotTest {
         android.view.ViewGroup decor = (android.view.ViewGroup) a.getWindow().getDecorView();
         int n = decor.getChildCount();
         ShadowLooper.idleMainLooper(GoodnightView.DURATION_MS + 100, java.util.concurrent.TimeUnit.MILLISECONDS);
-        org.junit.Assert.assertNull(get(a, "goodnight"));
+        GoodnightView g = (GoodnightView) get(a, "goodnight");
+        org.junit.Assert.assertTrue("black screen after the scene", g != null && g.isFinished() && !g.getKeepScreenOn());
+        org.junit.Assert.assertEquals(n, decor.getChildCount());
+        long now = android.os.SystemClock.uptimeMillis();
+        g.dispatchTouchEvent(android.view.MotionEvent.obtain(now, now, android.view.MotionEvent.ACTION_DOWN, 10, 10, 0));
+        g.dispatchTouchEvent(android.view.MotionEvent.obtain(now, now, android.view.MotionEvent.ACTION_UP, 10, 10, 0));
+        org.junit.Assert.assertNull("a tap on the black screen brings the dashboard back", get(a, "goodnight"));
         org.junit.Assert.assertEquals(n - 1, decor.getChildCount());
     }
 

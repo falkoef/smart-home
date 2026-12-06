@@ -16,7 +16,8 @@ import android.view.View;
 /**
  * Full-screen "good night" scene in a flat motion-graphics style, {@link #DURATION_MS} long: the night opens in a
  * circle, a little house builds itself with overshoot, its lights go out one by one, its window-eyes close and it
- * breathes asleep under a crescent moon while "לילה טוב" rises in; at the end the circle closes back. The drawing is a pure
+ * breathes asleep under a crescent moon while "לילה טוב" rises in; at the end it all fades to black, and the
+ * view stays black (see {@link #finish}) until the activity removes it. The drawing is a pure
  * function of the progress (0..1), so the screenshot tool can render any frame; the clock only feeds it.
  * With the system's animations turned off the scene shows one still frame for the same time.
  */
@@ -27,7 +28,8 @@ final class GoodnightView extends View {
     private final Path path = new Path();
     private final RectF r = new RectF();
     private float progress;
-    private boolean running;
+    private boolean running, finished;
+    private Runnable onBlackTap;
     private long start;
 
     GoodnightView(Context c) {
@@ -62,8 +64,26 @@ final class GoodnightView extends View {
         super.onDetachedFromWindow();
     }
 
+    /** After the scene: plain black, the screen may time out, and a tap (see {@link #setOnBlackTap}) brings the dashboard back. */
+    void finish() {
+        finished = true;
+        running = false;
+        setKeepScreenOn(false);
+        invalidate();
+    }
+
+    boolean isFinished() {
+        return finished;
+    }
+
+    void setOnBlackTap(Runnable r) {
+        onBlackTap = r;
+    }
+
     @Override
     public boolean onTouchEvent(MotionEvent e) {
+        // While the scene plays, touches are swallowed; on the black screen a tap ends it.
+        if (finished && e.getAction() == MotionEvent.ACTION_UP && onBlackTap != null) onBlackTap.run();
         return true;
     }
 
@@ -115,9 +135,13 @@ final class GoodnightView extends View {
         float u = Math.min(w, h * 1.1f) / 100f;        // scene unit
         float cx = w / 2f, ground = h * 0.66f;
 
-        // Circle wipe: the night opens from the centre and closes back into it at the end.
+        if (finished || t >= 1f) {
+            c.drawColor(0xFF000000);
+            return;
+        }
+        // Circle wipe: the night opens from the centre.
         float diag = (float) Math.hypot(w, h) / 2f;
-        float open = easeInOutCubic(seg(t, 0f, 0.12f)) * (1f - easeInOutCubic(seg(t, 0.93f, 1f)));
+        float open = easeInOutCubic(seg(t, 0f, 0.12f));
         if (open <= 0f) return;
         c.save();
         path.reset();
@@ -126,9 +150,6 @@ final class GoodnightView extends View {
         p.setShader(new LinearGradient(0, 0, 0, h, SKY_TOP, SKY_BOT, Shader.TileMode.CLAMP));
         c.drawRect(0, 0, w, h, p);
         p.setShader(null);
-        // On the way out everything shrinks a little towards the centre.
-        float out = easeInOutCubic(seg(t, 0.93f, 1f));
-        c.scale(1f - 0.12f * out, 1f - 0.12f * out, cx, h * 0.5f);
 
         // Stars: four-point sparkles popping in one after another, then twinkling.
         for (int i = 0; i < 26; i++) {
@@ -323,6 +344,9 @@ final class GoodnightView extends View {
             p.setStyle(Paint.Style.FILL);
         }
         c.restore();
+        // The end: everything fades into a black screen (opaque, so the dashboard never shows through).
+        float black = easeInOutCubic(seg(t, 0.88f, 1f));
+        if (black > 0f) c.drawColor((int) (255 * black) << 24);
     }
 
     /** A four-point star of radius rad. */

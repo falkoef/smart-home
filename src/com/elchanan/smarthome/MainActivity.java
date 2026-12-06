@@ -362,16 +362,25 @@ public class MainActivity extends Activity {
         ui.removeCallbacks(quietTick);
         boolean was = quiet;
         quiet = inQuietHours();
-        boolean goodnight = tick && quiet && !was && resumed;
+        boolean startNight = tick && quiet && !was && resumed;
         if (quiet || batterySleep()) {
             getWindow().clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
             hideSaver(false);
         } else {
             getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         }
-        if (goodnight) {
-            // The start of the window: the house goes to sleep first, then the screen is locked (device admin) or times out.
-            showGoodnight(true);
+        if (startNight) {
+            // The start of the window: the house goes to sleep, then the lights switch as in night mode, the screen goes
+            // black and is locked (device admin) or times out.
+            if (goodnight != null && goodnight.isFinished()) { // already black (night mode just before)
+                applyNight();
+                lockScreenNow();
+            } else {
+                afterGoodnight = this::applyNight;
+                showGoodnight(true);
+            }
+        } else if (was && !quiet) {
+            hideGoodnight(); // morning: a black screen left from the night must not stay
         } else if (tick && quiet && !was && canForceLock()) {
             lockScreenNow(); // not in front (no scene to show): lock right at the start of the window
         }
@@ -404,11 +413,14 @@ public class MainActivity extends Activity {
         goodnight = g;
         // The timer, not the view's drawing, ends the scene: a view that stops being drawn must never stay over the dashboard.
         ui.postDelayed(endGoodnight, GoodnightView.DURATION_MS);
+        g.setOnBlackTap(this::hideGoodnight);
         ((ViewGroup) getWindow().getDecorView()).addView(g, new FrameLayout.LayoutParams(-1, -1));
     }
 
+    /** The end of the scene: black screen, then the switches, then the lock (scheduled only). */
     private final Runnable endGoodnight = () -> {
-        hideGoodnight();
+        if (goodnight != null) goodnight.finish();
+        runAfterGoodnight();
         boolean lock = lockAfterGoodnight && inQuietHours();
         lockAfterGoodnight = false;
         if (lock) lockScreenNow();
@@ -418,8 +430,17 @@ public class MainActivity extends Activity {
         ui.removeCallbacks(endGoodnight);
         GoodnightView g = goodnight;
         goodnight = null;
-        if (g == null) return;
-        ((ViewGroup) getWindow().getDecorView()).removeView(g);
+        if (g != null) ((ViewGroup) getWindow().getDecorView()).removeView(g);
+        runAfterGoodnight();
+    }
+
+    /** What waits for the end of the scene (night mode's switching). Runs once, however the scene ended. */
+    private Runnable afterGoodnight;
+
+    private void runAfterGoodnight() {
+        Runnable r = afterGoodnight;
+        afterGoodnight = null;
+        if (r != null) r.run();
     }
 
     private void bumpIdle() {
@@ -430,7 +451,7 @@ public class MainActivity extends Activity {
     /** Only on the dashboard (not in edit mode or settings), when it is on and there are photos. */
     private void maybeShowSaver() {
         if (!resumed || saver != null) return;
-        if (quiet || batterySleep() || !onMain || editMode || !store.saverOn || PhotoFrame.count(this) == 0) {
+        if (goodnight != null || quiet || batterySleep() || !onMain || editMode || !store.saverOn || PhotoFrame.count(this) == 0) {
             bumpIdle();
             return;
         }
@@ -1240,16 +1261,29 @@ public class MainActivity extends Activity {
         });
     }
 
-    /** Night mode: the kitchen table light stays on (turned on if needed), everything else goes off, all at once. */
+    /**
+     * Night mode: the kitchen table light stays on (turned on if needed), everything else goes off, all at once,
+     * when the 5-second "לילה טוב" scene ends (or right away if the scene is cut short, e.g. the screen goes off).
+     */
     private void nightMode() {
+        List<String> names = new ArrayList<>();
+        for (Model.Tile t : visibleTiles()) names.add(nameOf(t));
+        if (Model.nightKeeper(names) < 0) {
+            showToast("לא נמצא אור \"שולחן מטבח\". בדקו את שם האריח");
+            return;
+        }
+        afterGoodnight = this::applyNight;
+        showGoodnight(false);
+        if (goodnight == null) runAfterGoodnight(); // not shown (activity not in front): switch now
+    }
+
+    /** The switching itself, from the tiles as they are now (they may have changed during the scene). */
+    private void applyNight() {
         List<Model.Tile> tiles = visibleTiles();
         List<String> names = new ArrayList<>();
         for (Model.Tile t : tiles) names.add(nameOf(t));
         int keep = Model.nightKeeper(names);
-        if (keep < 0) {
-            showToast("לא נמצא אור \"שולחן מטבח\". בדקו את שם האריח");
-            return;
-        }
+        if (keep < 0) return;
         for (int i = 0; i < tiles.size(); i++) {
             Model.Tile t = tiles.get(i);
             if (t.sw.pending) continue;
@@ -1257,7 +1291,6 @@ public class MainActivity extends Activity {
             boolean want = i == keep;
             if (t.sw.on != want) setSwitch(t, want, findHolder(content, t));
         }
-        showGoodnight(false);
     }
 
     private TileView findHolder(View v, Model.Tile t) {
