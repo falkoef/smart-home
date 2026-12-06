@@ -228,19 +228,22 @@ final class ScreenSaver extends FrameLayout {
         ImageView v = layers[in];
         // Close to the screen's shape: fill it. Much taller or wider (e.g. a portrait photo): show it whole.
         float ratio = (b.getWidth() / (float) b.getHeight()) / (w / (float) h);
-        v.setScaleType(ratio > 0.75f && ratio < 1.35f ? ImageView.ScaleType.CENTER_CROP : ImageView.ScaleType.FIT_CENTER);
+        boolean fit = !(ratio > 0.75f && ratio < 1.35f);
+        v.setScaleType(fit ? ImageView.ScaleType.FIT_CENTER : ImageView.ScaleType.CENTER_CROP);
+        // Portrait photos (shown whole, with side bars) are zoomed to 125%: bigger, with a little cropped top and bottom.
+        float base = fit && b.getHeight() > b.getWidth() ? 1.25f : 1f;
         v.setImageBitmap(b);
         shown[in] = b;
         v.animate().cancel();
-        v.setScaleX(1f);
-        v.setScaleY(1f);
+        v.setScaleX(base);
+        v.setScaleY(base);
         v.setTranslationX(0);
         v.setTranslationY(0);
         photoBox.bringChildToFront(v);
         float dx = (Math.random() < 0.5 ? -1 : 1) * w * 0.015f, dy = (Math.random() < 0.5 ? -1 : 1) * h * 0.015f;
         v.setAlpha(0f);
         v.animate().alpha(1f).setDuration(FADE_MS).start();
-        v.animate().scaleX(1.07f).scaleY(1.07f).translationX(dx).translationY(dy)
+        v.animate().scaleX(base * 1.07f).scaleY(base * 1.07f).translationX(dx).translationY(dy)
                 .setDuration(SLIDE_MS + FADE_MS).setInterpolator(new android.view.animation.LinearInterpolator()).start();
         if (active >= 0) {
             ImageView old = layers[active];
