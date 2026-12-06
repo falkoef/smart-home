@@ -33,6 +33,23 @@ public class ModelTest {
 
     @SuppressWarnings("unchecked")
     public static void main(String[] a) throws Exception {
+        // End of Shabbat in Tel Aviv vs. published Hebcal times (8.5 degrees), within a minute.
+        String[][] sh = {{"2026-12-12", "17:17"}, {"2026-12-19", "17:19"}, {"2027-03-13", "18:23"}, {"2027-06-19", "20:32"}, {"2027-09-11", "19:29"}};
+        for (String[] e : sh) {
+            String[] p = e[0].split("-");
+            long ms = (Long) call("Shabbat", "endMs", new Class[]{int.class, int.class, int.class},
+                    Integer.parseInt(p[0]), Integer.parseInt(p[1]) - 1, Integer.parseInt(p[2]));
+            String got = (String) call("Shabbat", "endLabel", new Class[]{long.class}, ms - 3600_000L);
+            String[] g = got.split(":"), w = e[1].split(":");
+            int diff = Math.abs(Integer.parseInt(g[0]) * 60 + Integer.parseInt(g[1]) - Integer.parseInt(w[0]) * 60 - Integer.parseInt(w[1]));
+            check(diff <= 1, "Shabbat end " + e[0] + " " + got + " ~ " + e[1]);
+        }
+        Calendar fri = Calendar.getInstance(TimeZone.getTimeZone("Asia/Jerusalem"));
+        fri.clear(); fri.set(2026, 11, 11, 12, 0, 0);
+        check(call("Shabbat", "endLabel", new Class[]{long.class}, fri.getTimeInMillis()) == null, "no label on Friday");
+        fri.set(2026, 11, 13, 12, 0, 0);
+        check(call("Shabbat", "endLabel", new Class[]{long.class}, fri.getTimeInMillis()) == null, "no label on Sunday");
+
         Device kitchen = dev("k1", "מתגים מטבח", "kg", true, "switch_1", "switch_2", "countdown_1");
         Device plug = dev("p1", "שעון שבת", "cz", true, "switch_1");
         Device bath = dev("b1", "מתגים אמבטיה", "kg", false, "switch_1", "switch_2", "switch_3");

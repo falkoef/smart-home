@@ -42,6 +42,15 @@ public class ShotTest {
     /** Screen saver over sample photos (drawn here, no real photos), on the tablet and on a phone. */
     @Test public void saverTablet() throws Exception { saver("iw-w960dp-h520dp-land-xhdpi", 1920, 1040, "saver_tablet8"); }
     @Test public void saverPhone() throws Exception { saver("iw-w392dp-h850dp-port-xxhdpi", 1176, 2550, "saver_phone"); }
+    /** The same on a Saturday (fixed time, Sat 2026-12-12 15:42 Tel Aviv): the end-of-Shabbat time next to the clock. */
+    @Test public void saverShabbatTablet() throws Exception { shabbat(); saver("iw-w960dp-h520dp-land-xhdpi", 1920, 1040, "saver_shabbat_tablet8"); }
+    @Test public void saverShabbatPhone() throws Exception { shabbat(); saver("iw-w392dp-h850dp-port-xxhdpi", 1176, 2550, "saver_shabbat_phone"); }
+    static void shabbat() {
+        java.util.Calendar c = java.util.Calendar.getInstance(java.util.TimeZone.getTimeZone("Asia/Jerusalem"));
+        c.clear(); c.set(2026, 11, 12, 15, 42, 0);
+        ScreenSaver.fixedNow = c.getTimeInMillis();
+        java.util.TimeZone.setDefault(java.util.TimeZone.getTimeZone("Asia/Jerusalem")); // the clock shows device time
+    }
     /** The settings page, scrolled to the screen saver card. */
     @Test public void settings() throws Exception {
         java.util.Locale.setDefault(new java.util.Locale("he","IL"));
@@ -102,6 +111,7 @@ public class ShotTest {
         fixHs(s);
         snap(s, w, h, name);
         s.stop();
+        ScreenSaver.fixedNow = -1;
     }
 
     static void snap(View root, int w, int h, String name) throws Exception {

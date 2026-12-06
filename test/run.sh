@@ -12,5 +12,5 @@ if [ ! -f "$JSON" ]; then
   [ -f "$JSON" ] || { echo "could not download org.json" >&2; exit 1; }
 fi
 OUT="$(mktemp -d)"
-javac -d "$OUT" -cp "$JSON" src/com/elchanan/smarthome/{Device,Model,Weather,SharedAlbum}.java test/ModelTest.java
+javac -d "$OUT" -cp "$JSON" src/com/elchanan/smarthome/{Device,Model,Weather,SharedAlbum,Shabbat}.java test/ModelTest.java
 java -cp "$OUT:$JSON" ModelTest
