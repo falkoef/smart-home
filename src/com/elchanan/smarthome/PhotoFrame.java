@@ -329,6 +329,7 @@ final class PhotoFrame {
         boolean failed = prefs.getLong(PREF_ALBUM_SYNCED, 0) < tried;
         if (failed && System.currentTimeMillis() - tried < ALBUM_RETRY_MS) return false;
         if (albumLink(prefs).isEmpty()) return false;
+        if (!prefs.getBoolean(PREF_VIDEO_SWEEP, false)) return true; // once after the update, see syncAlbum
         String[] names = dir(c).list((d, n) -> n.endsWith(".jpg"));
         if (names == null || names.length == 0) return true;
         synchronized (PhotoFrame.class) {
@@ -384,8 +385,11 @@ final class PhotoFrame {
                             skipped.add(name); // counted as shown below, or the round never ends
                             continue;
                         }
+                    } catch (java.io.IOException e) {
+                        if (!here) continue; // no answer: not sure
                     } catch (Exception e) {
-                        if (!here) continue;
+                        // Google answered something unexpected (not a redirect or 404): trust the album page's own
+                        // video marker, which already passed, so a changed answer never stops the photos coming.
                     }
                     chosen.add(name);
                 }
@@ -423,6 +427,7 @@ final class PhotoFrame {
                 if (fs != null) for (File f : fs) {
                     if (!wanted.contains(f.getName()) && f.delete()) removed++;
                 }
+                prefs.edit().putBoolean(PREF_VIDEO_SWEEP, true).apply(); // old video thumbnails are gone now
                 int now = count(app);
                 if (now == 0) throw new Msg("לא הצלחתי להוריד אף תמונה מהאלבום.");
                 if (batch.reset) clearShown(app);
@@ -463,53 +468,8 @@ final class PhotoFrame {
         }
     }
 
+    /** Set after the first sync that probed for videos: until then one sync is due, to drop old video thumbnails. */
     static final String PREF_VIDEO_SWEEP = "g_video_sweep_v1";
-
-    /**
-     * Once after the update: removes video thumbnails an older version already downloaded (they would stay on the
-     * screen saver until their whole batch had been shown). Runs again at the next start if it could not finish.
-     */
-    static void sweepVideos(Context app, SharedPreferences prefs) {
-        if (busy || prefs.getBoolean(PREF_VIDEO_SWEEP, false)) return;
-        String link = albumLink(prefs);
-        if (link.isEmpty()) return;
-        busy = true;
-        new Thread(() -> {
-            try {
-                SharedAlbum.Album album = cachedAlbum(app, link, false);
-                if (album == null) {
-                    album = readAlbum(link);
-                    saveAlbumCache(app, link, album);
-                }
-                java.util.Map<String, SharedAlbum.Item> byName = new java.util.HashMap<>();
-                for (SharedAlbum.Item it : album.items) byName.put(SharedAlbum.fileName(it.id), it);
-                File[] fs = dir(app).listFiles((d, n) -> n.endsWith(".jpg"));
-                if (fs == null) return;
-                boolean sure = !album.partial;
-                List<File> gone = new ArrayList<>();
-                for (File f : fs) {
-                    SharedAlbum.Item it = byName.get(f.getName());
-                    if (it == null) { // not an album photo any more, or a video the listing already skips
-                        gone.add(f);
-                        continue;
-                    }
-                    try {
-                        if (isVideoUrl(it.url)) gone.add(f);
-                    } catch (Exception e) {
-                        sure = false;
-                    }
-                }
-                if (gone.size() < fs.length) { // never empty the screen saver: a sync fills it again
-                    for (File f : gone) if (f.delete()) markShown(app, f.getName());
-                }
-                if (sure) prefs.edit().putBoolean(PREF_VIDEO_SWEEP, true).apply();
-            } catch (Exception ignored) {
-                // no network now: tried again at the next start
-            } finally {
-                busy = false;
-            }
-        }, "video-sweep").start();
-    }
 
     /** The album's photo list is kept this long, so a new batch every few minutes does not re-read 18 pages. */
     static final long ALBUM_CACHE_MS = 60 * 60_000;
