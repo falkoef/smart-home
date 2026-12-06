@@ -215,11 +215,11 @@ public class MainActivity extends Activity {
         List<java.io.File> photos = PhotoFrame.photos(this);
         if (photos.isEmpty()) return;
         saver = new ScreenSaver(this, photos, () -> PhotoFrame.albumLink(prefs).isEmpty()
-                ? new java.util.HashSet<String>() : PhotoFrame.shownCopy(prefs));
+                ? new java.util.HashSet<String>() : PhotoFrame.shownCopy(this));
         saver.setOnShown(f -> {
             // Album photos only: the history decides which photos the next batch may bring.
             if (PhotoFrame.albumLink(prefs).isEmpty()) return;
-            PhotoFrame.markShown(prefs, f.getName());
+            PhotoFrame.markShown(this, f.getName());
             maybeSyncAlbum();
         });
         saver.setAlpha(0f);
