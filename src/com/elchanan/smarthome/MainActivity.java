@@ -1020,10 +1020,10 @@ public class MainActivity extends Activity {
         });
     }
 
-    /** One button style for the whole AC card: same size, glass rounded square, amber glass when active. */
+    /** One button style for the AC card: glass rounded square, amber glass when active. */
     private View acButton(View inner, boolean on, String desc, View.OnClickListener click) {
         FrameLayout f = new FrameLayout(this);
-        f.setBackground(on ? Glass.onCard(pal, dp(14), density()) : Glass.chip(pal, dp(14), density()));
+        f.setBackground(on ? Glass.onCard(pal, dp(AC_BTN_DP / 2), density()) : Glass.chip(pal, dp(AC_BTN_DP / 2), density()));
         f.addView(inner, new FrameLayout.LayoutParams(-2, -2, Gravity.CENTER));
         f.setContentDescription(desc);
         f.setOnClickListener(click);
@@ -1031,105 +1031,113 @@ public class MainActivity extends Activity {
         return f;
     }
 
-    private static final int AC_BTN_DP = 48;
+    private static final int AC_BTN_DP = 44;
+    /** Mode order in the bar (Tuya enum values: 0 cool, 1 heat, 4 dry, 3 fan, 2 auto) and each one's icon and highlight. */
+    private static final int[] AC_BAR_MODES = {0, 1, 4, 3, 2};
+    private static final String[] AC_BAR_ICONS = {"w_snow", "sun", "water", "fan", "ac"};
+    private static final int[] AC_BAR_COLORS = {0xCC3E8FD6, 0xCCE0902A, 0xCC4FA89B, 0xCC8A93A6, 0xCC7C6FD0};
 
-    /** Air-conditioner card: power, set temperature, mode and fan speed. Dimmed while the unit is off. */
+    /** Segmented bar: all the modes at once, the current one lit. */
+    private View acModeBar() {
+        LinearLayout bar = new LinearLayout(this);
+        bar.setBackground(Glass.chip(pal, dp(16), density()));
+        bar.setPadding(dp(3), dp(3), dp(3), dp(3));
+        for (int i = 0; i < AC_BAR_MODES.length; i++) {
+            final int m = AC_BAR_MODES[i];
+            boolean sel = acKnown && acPower && acMode == m;
+            LinearLayout cell = column();
+            cell.setGravity(Gravity.CENTER);
+            cell.setPadding(0, dp(4), 0, dp(4));
+            if (sel) cell.setBackground(Views.shape(AC_BAR_COLORS[i], 0, 0, dp(13)));
+            cell.addView(Views.icon3d(this, AC_BAR_ICONS[i], 22));
+            TextView t = Views.text(this, Model.acModeName(m), 11, sel ? Color.WHITE : pal.sub, sel);
+            t.setSingleLine(true);
+            t.setGravity(Gravity.CENTER);
+            cell.addView(t, new LinearLayout.LayoutParams(-2, -2));
+            cell.setContentDescription("מצב: " + Model.acModeName(m));
+            cell.setOnClickListener(v -> {
+                if (!editMode && acPower) acChange(() -> acMode = m, AC_DEBOUNCE_MS);
+            });
+            bar.addView(cell, new LinearLayout.LayoutParams(0, -2, 1));
+        }
+        return bar;
+    }
+
+    /** Air-conditioner card: name and state, big set temperature with -/+, power, fan speed and a bar of modes. */
     private View acWidget(boolean wide) {
         Device d = acRemoteDevice(devices);
         LinearLayout card = glassCard();
         card.setPadding(dp(14), dp(10), dp(14), dp(10));
         if (acPower) card.setBackground(Glass.card(pal, dp(20), density()));
 
-        LinearLayout head = new LinearLayout(this);
-        head.setGravity(Gravity.CENTER_VERTICAL);
-        head.addView(Views.icon3d(this, "ac", 40));
         LinearLayout names = column();
-        names.setPadding(dp(10), 0, dp(10), 0);
         TextView title = Views.text(this, d == null || d.name.isEmpty() ? "מזגן" : d.name, 16, pal.text, true);
         shadow(title);
         title.setSingleLine(true);
         title.setEllipsize(android.text.TextUtils.TruncateAt.END);
-        names.addView(title);
-        String st = acError != null ? "לא זמין" : !acKnown ? "טוען…" : acPower ? "פועל" : "כבוי";
-        if (acError == null && acKnown && acPower) st += " · " + Model.acModeName(acMode) + " · " + Model.acWindName(acWind);
-        names.addView(Views.text(this, st, 11, acError != null ? 0xFFE5534B : pal.sub, false));
-        head.addView(names, new LinearLayout.LayoutParams(0, -2, 1));
+        title.setTextAlignment(View.TEXT_ALIGNMENT_VIEW_START);
+        names.addView(title, new LinearLayout.LayoutParams(-1, -2));
+        String st = acError != null ? "לא זמין" : !acKnown ? "טוען…" : !acPower ? "כבוי"
+                : "מצב: " + Model.acModeName(acMode) + " | מהירות: " + Model.acWindName(acWind);
+        TextView stv = Views.text(this, st, 11, acError != null ? 0xFFE5534B : pal.sub, false);
+        stv.setTextAlignment(View.TEXT_ALIGNMENT_VIEW_START);
+        names.addView(stv, new LinearLayout.LayoutParams(-1, -2));
 
-        LinearLayout controls = new LinearLayout(this);
-        controls.setGravity(Gravity.CENTER_VERTICAL);
-        controls.setLayoutDirection(View.LAYOUT_DIRECTION_LTR);   // minus on the left, plus on the right, like the Smart Life panel
-        TextView minus = Views.text(this, "−", 26, pal.text, false);
-        TextView plus = Views.text(this, "+", 26, pal.text, false);
-        TextView temp = Views.text(this, acTemp + "°", 40, pal.text, false);
+        LinearLayout temps = new LinearLayout(this);
+        temps.setGravity(Gravity.CENTER_VERTICAL);
+        temps.setLayoutDirection(View.LAYOUT_DIRECTION_LTR);   // minus on the left, plus on the right
+        TextView minus = Views.text(this, "−", 24, pal.text, false);
+        TextView plus = Views.text(this, "+", 24, pal.text, false);
+        TextView temp = Views.text(this, acTemp + "°", 38, pal.text, false);
         temp.setTypeface(android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL));
         temp.setIncludeFontPadding(false);
         temp.setGravity(Gravity.CENTER);
         shadow(temp);
-        controls.addView(acButton(minus, false, "הורדת טמפרטורה", v -> {
+        temps.addView(acButton(minus, false, "הורדת טמפרטורה", v -> {
             if (!editMode && acPower && acTemp > Model.AC_MIN_TEMP) acChange(() -> acTemp = Model.acClampTemp(acTemp - 1), AC_DEBOUNCE_MS);
         }));
-        controls.addView(temp, new LinearLayout.LayoutParams(dp(78), -2));
-        controls.addView(acButton(plus, false, "העלאת טמפרטורה", v -> {
+        temps.addView(temp, new LinearLayout.LayoutParams(dp(74), -2));
+        temps.addView(acButton(plus, false, "העלאת טמפרטורה", v -> {
             if (!editMode && acPower && acTemp < Model.AC_MAX_TEMP) acChange(() -> acTemp = Model.acClampTemp(acTemp + 1), AC_DEBOUNCE_MS);
         }));
         minus.setGravity(Gravity.CENTER);
         plus.setGravity(Gravity.CENTER);
 
-        View mode = acButton(Views.icon3d(this, Model.acModeIcon(acMode), 28), false, "מצב: " + Model.acModeName(acMode), v -> {
-            if (!editMode && acPower) acChange(() -> acMode = Model.acNextMode(acMode), AC_DEBOUNCE_MS);
-        });
-        View wind = acButton(Views.icon3d(this, "fan", 28), false, "מהירות: " + Model.acWindName(acWind), v -> {
+        View wind = acButton(Views.icon3d(this, "fan", 24), false, "מהירות: " + Model.acWindName(acWind), v -> {
             if (!editMode && acPower) acChange(() -> acWind = Model.acNextWind(acWind), AC_DEBOUNCE_MS);
         });
-        View power = acButton(Views.icon3d(this, "power", 28), acPower, "הפעלה וכיבוי", v -> { if (!editMode) acChange(() -> acPower = !acPower, 0); });
+        View power = acButton(Views.icon3d(this, "power", 24), acPower, "הפעלה וכיבוי", v -> { if (!editMode) acChange(() -> acPower = !acPower, 0); });
 
-        LinearLayout opts = new LinearLayout(this);
-        opts.setGravity(Gravity.CENTER_VERTICAL);
-        LinearLayout.LayoutParams olp = new LinearLayout.LayoutParams(-2, -2);
-        olp.setMarginEnd(dp(8));
-        opts.addView(mode, olp);
-        opts.addView(wind, new LinearLayout.LayoutParams(-2, -2));
-
-        View rest;
+        LinearLayout top = new LinearLayout(this);
+        top.setGravity(Gravity.CENTER_VERTICAL);
+        top.addView(names, new LinearLayout.LayoutParams(0, -2, 1));
+        LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(-2, -2);
+        tlp.setMarginStart(dp(8));
+        top.addView(temps, tlp);
         if (wide) {
-            // One row: name, temperature, options, power (like the mockup).
-            LinearLayout.LayoutParams hlp = new LinearLayout.LayoutParams(0, -2, 1);   // the name gives way, never the controls
-            hlp.setMarginEnd(dp(10));
-            LinearLayout row = new LinearLayout(this);
-            row.setGravity(Gravity.CENTER_VERTICAL);
-            row.addView(head, hlp);
-            LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(-2, -2);
-            clp.setMarginEnd(dp(10));
-            row.addView(controls, clp);
-            LinearLayout.LayoutParams oplp = new LinearLayout.LayoutParams(-2, -2);
-            oplp.setMarginEnd(dp(10));
-            row.addView(opts, oplp);
-            row.addView(power, new LinearLayout.LayoutParams(dp(AC_BTN_DP), dp(AC_BTN_DP)));
-            rest = row;
-        } else {
-            LinearLayout col = column();
-            LinearLayout top = new LinearLayout(this);
-            top.setGravity(Gravity.CENTER_VERTICAL);
-            top.addView(head, new LinearLayout.LayoutParams(0, -2, 1));
-            top.addView(power, new LinearLayout.LayoutParams(dp(AC_BTN_DP), dp(AC_BTN_DP)));
-            col.addView(top);
-            LinearLayout mid = new LinearLayout(this);
-            mid.setGravity(Gravity.CENTER_VERTICAL);
-            mid.setPadding(0, dp(8), 0, 0);
-            mid.addView(controls, new LinearLayout.LayoutParams(0, -2, 1));
-            mid.addView(opts, new LinearLayout.LayoutParams(-2, -2));
-            col.addView(mid);
-            rest = col;
+            LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(dp(60), dp(44));
+            ilp.setMarginStart(dp(12));
+            top.addView(Views.icon3d(this, "ac", 56), ilp);
         }
-        card.addView(rest, new LinearLayout.LayoutParams(-1, -2));
+        LinearLayout.LayoutParams wlp = new LinearLayout.LayoutParams(dp(AC_BTN_DP), dp(AC_BTN_DP));
+        wlp.setMarginStart(dp(12));
+        top.addView(wind, wlp);
+        LinearLayout.LayoutParams plp = new LinearLayout.LayoutParams(dp(AC_BTN_DP), dp(AC_BTN_DP));
+        plp.setMarginStart(dp(8));
+        top.addView(power, plp);
+        card.addView(top, new LinearLayout.LayoutParams(-1, -2));
+
+        View bar = acModeBar();
+        LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(-1, -2);
+        blp.topMargin = dp(8);
+        card.addView(bar, blp);
         if (acError != null) {
             TextView err = Views.text(this, acError, 12, 0xFFE5534B, false);
             err.setPadding(0, dp(6), 0, 0);
             card.addView(err);
         }
         float dim = acPower || !acKnown ? 1f : 0.55f;
-        for (View v : new View[]{controls, opts}) v.setAlpha(dim);
-        head.setAlpha(dim);
+        for (View v : new View[]{temps, wind, bar, names}) v.setAlpha(dim);
 
         FrameLayout wrap = new FrameLayout(this);
         wrap.addView(card, new FrameLayout.LayoutParams(-1, -2));
