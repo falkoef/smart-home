@@ -375,6 +375,7 @@ final class PhotoFrame {
                 List<SharedAlbum.Item> missing = new ArrayList<>();
                 for (String name : batch.chosen) if (!new File(dir, name).isFile()) missing.add(byName.get(name));
                 int got = 0;
+                List<String> skipped = new ArrayList<>();
                 for (int i = 0; i < missing.size(); i++) {
                     report("מוריד תמונות חדשות… " + (i + 1) + " מתוך " + missing.size(), false, false);
                     SharedAlbum.Item it = missing.get(i);
@@ -382,7 +383,7 @@ final class PhotoFrame {
                     try {
                         byte[] img = get(it.url + "=w" + side + "-h" + side, null);
                         if (!SharedAlbum.isImage(img)) { // never keep anything but a picture (a video is not saved)
-                            markShown(app, SharedAlbum.fileName(it.id)); // else it stays unshown and the round never ends
+                            skipped.add(SharedAlbum.fileName(it.id)); // counted as shown below, or the round never ends
                             continue;
                         }
                         try (FileOutputStream o = new FileOutputStream(part)) {
@@ -393,6 +394,13 @@ final class PhotoFrame {
                         part.delete(); // one photo failed: the next sync tries again
                     }
                 }
+                boolean haveAny = false;
+                for (String name : wanted) if (new File(dir, name).isFile()) haveAny = true;
+                if (!haveAny) { // nothing usable in the new batch: keep the old photos
+                    if (batch.reset) clearShown(app);
+                    for (String name : skipped) markShown(app, name);
+                    throw new Msg("לא הצלחתי להוריד אף תמונה מהאלבום.");
+                }
                 int removed = 0;
                 File[] fs = dir.listFiles();
                 if (fs != null) for (File f : fs) {
@@ -401,6 +409,7 @@ final class PhotoFrame {
                 int now = count(app);
                 if (now == 0) throw new Msg("לא הצלחתי להוריד אף תמונה מהאלבום.");
                 if (batch.reset) clearShown(app);
+                for (String name : skipped) markShown(app, name); // after a reset, so it is not wiped
                 prefs.edit().putString(PREF_ALBUM_TITLE, album.title)
                         .putLong(PREF_ALBUM_SYNCED, System.currentTimeMillis()).apply();
                 report("ירדו " + now + " תמונות אקראיות מתוך " + byName.size() + " באלבום."
