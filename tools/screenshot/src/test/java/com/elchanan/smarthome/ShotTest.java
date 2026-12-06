@@ -39,11 +39,84 @@ public class ShotTest {
     @Test public void tablet8() throws Exception { run("iw-w960dp-h520dp-land-xhdpi", 1920, 1040, "tablet8"); }
     /** A phone in portrait, to check that the narrow layout (shared code) still works. */
     @Test public void phone() throws Exception { run("iw-w392dp-h850dp-port-xxhdpi", 1176, 2550, "phone"); }
+    /** Screen saver over sample photos (drawn here, no real photos), on the tablet and on a phone. */
+    @Test public void saverTablet() throws Exception { saver("iw-w960dp-h520dp-land-xhdpi", 1920, 1040, "saver_tablet8"); }
+    @Test public void saverPhone() throws Exception { saver("iw-w392dp-h850dp-port-xxhdpi", 1176, 2550, "saver_phone"); }
+    /** The settings page, scrolled to the screen saver card. */
+    @Test public void settings() throws Exception {
+        java.util.Locale.setDefault(new java.util.Locale("he","IL"));
+        RuntimeEnvironment.setQualifiers("iw-w960dp-h520dp-land-xhdpi");
+        RuntimeEnvironment.setFontScale(1f);
+        MainActivity a = Robolectric.buildActivity(MainActivity.class).create().get();
+        java.lang.reflect.Method sm = MainActivity.class.getDeclaredMethod("showSettings", Palette.class);
+        sm.setAccessible(true); sm.invoke(a, (Object) null);
+        View root = (View) get(a, "root");
+        int w = 1920, h = 1040;
+        android.widget.ScrollView sv = (android.widget.ScrollView) ((android.view.ViewGroup) root).getChildAt(0);
+        android.view.ViewGroup col = (android.view.ViewGroup) sv.getChildAt(0);
+        for (int pass = 0; pass < 3; pass++) {
+            root.measure(View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(h, View.MeasureSpec.EXACTLY));
+            root.layout(0, 0, w, h);
+            ShadowLooper.idleMainLooper();
+            fixHs(root);
+        }
+        sv.scrollTo(0, col.getChildAt(4).getTop() - 40); // 0 title, 1 look, 2 tuya, 3 weather, 4 saver
+        snap(root, w, h, "settings_saver");
+    }
+
+    static void battery() {
+        android.content.Intent b = new android.content.Intent(android.content.Intent.ACTION_BATTERY_CHANGED);
+        b.putExtra(android.os.BatteryManager.EXTRA_LEVEL, 76); b.putExtra(android.os.BatteryManager.EXTRA_SCALE, 100);
+        b.putExtra(android.os.BatteryManager.EXTRA_STATUS, android.os.BatteryManager.BATTERY_STATUS_CHARGING);
+        b.putExtra(android.os.BatteryManager.EXTRA_PLUGGED, 1);
+        RuntimeEnvironment.getApplication().sendStickyBroadcast(b);
+    }
+
+    /** A made-up "photo": sky gradient, sun, hills. Landscape, so it fills the tablet. */
+    static void samplePhoto(java.io.File f, int w, int h) throws Exception {
+        Bitmap b = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
+        Canvas c = new Canvas(b);
+        android.graphics.Paint p = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+        p.setShader(new android.graphics.LinearGradient(0, 0, 0, h, 0xFF3B6FB6, 0xFFF2B880, android.graphics.Shader.TileMode.CLAMP));
+        c.drawRect(0, 0, w, h, p); p.setShader(null);
+        p.setColor(0xFFFFE7A8); c.drawCircle(w * 0.68f, h * 0.38f, h * 0.09f, p);
+        p.setColor(0xFF4F7A45); c.drawOval(-w * 0.2f, h * 0.62f, w * 0.7f, h * 1.4f, p);
+        p.setColor(0xFF2F5A34); c.drawOval(w * 0.35f, h * 0.7f, w * 1.3f, h * 1.5f, p);
+        try (FileOutputStream o = new FileOutputStream(f)) { b.compress(Bitmap.CompressFormat.JPEG, 90, o); }
+    }
+
+    void saver(String q, int w, int h, String name) throws Exception {
+        java.util.Locale.setDefault(new java.util.Locale("he","IL"));
+        RuntimeEnvironment.setQualifiers(q);
+        RuntimeEnvironment.setFontScale(1f);
+        battery();
+        MainActivity a = Robolectric.buildActivity(MainActivity.class).create().get();
+        java.io.File dir = PhotoFrame.dir(a); dir.mkdirs();
+        samplePhoto(new java.io.File(dir, "0000.jpg"), 1600, 1000);
+        ScreenSaver s = new ScreenSaver(a, PhotoFrame.photos(a));
+        s.measure(View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(h, View.MeasureSpec.EXACTLY));
+        s.layout(0, 0, w, h);
+        s.start();
+        for (int i = 0; i < 40; i++) { Thread.sleep(50); ShadowLooper.idleMainLooper(); }
+        ShadowLooper.idleMainLooper(2, java.util.concurrent.TimeUnit.SECONDS);
+        fixHs(s);
+        snap(s, w, h, name);
+        s.stop();
+    }
+
+    static void snap(View root, int w, int h, String name) throws Exception {
+        root.measure(View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(h, View.MeasureSpec.EXACTLY));
+        root.layout(0, 0, w, h);
+        Bitmap bm = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
+        root.draw(new Canvas(bm));
+        try (FileOutputStream o = new FileOutputStream(System.getProperty("shot.dir", "target") + "/" + name + ".png")) { bm.compress(Bitmap.CompressFormat.PNG, 100, o); }
+    }
 
     void run(String q, int w, int h, String name) throws Exception {
         java.util.Locale.setDefault(new java.util.Locale("he","IL"));
         RuntimeEnvironment.setQualifiers(q);
         RuntimeEnvironment.setFontScale(1f);
+        battery();
         MainActivity a = Robolectric.buildActivity(MainActivity.class).create().get();
         Object store = get(a, "store");
         List<Device> ds = new ArrayList<>();
