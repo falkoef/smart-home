@@ -326,7 +326,7 @@ public class MainActivity extends Activity {
         page.setOnLongClickListener(editLc);
 
         status = Views.text(this, "", 12, pal.sub, false);
-        status.setPadding(dp(6), dp(4), dp(6), dp(2));
+        status.setPadding(dp(6), dp(4), dp(96), dp(2)); // right side: keep clear of the battery chip
         status.setMaxLines(3);
         status.setOnLongClickListener(editLc);
         page.addView(status);
