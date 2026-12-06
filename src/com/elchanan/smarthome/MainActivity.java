@@ -353,7 +353,7 @@ public class MainActivity extends Activity {
         content.removeAllViews();
         onChip = null;
 
-        List<Model.Tile> tiles = visibleTiles();
+        List<Model.Tile> tiles = visibleTiles(editMode);   // edit mode also lists hidden tiles, dimmed, so they can be restored
         shownTiles = tiles;
 
         if (wide()) {
@@ -432,15 +432,19 @@ public class MainActivity extends Activity {
 
     /** In the user's order, hiding offline devices. */
     private List<Model.Tile> visibleTiles() {
+        return visibleTiles(false);
+    }
+
+    private List<Model.Tile> visibleTiles(boolean withHidden) {
         List<Model.Tile> all = allTiles();
         java.util.Map<String, Model.Tile> byId = new java.util.HashMap<>();
         for (Model.Tile t : all) byId.put(t.id(), t);
         List<Model.Tile> out = new ArrayList<>();
         for (String id : store.tileOrder) {
             Model.Tile t = byId.remove(id);
-            if (t != null && t.device.online) out.add(t);
+            if (t != null && t.device.online && (withHidden || !store.hiddenTiles.contains(id))) out.add(t);
         }
-        for (Model.Tile t : all) if (byId.containsKey(t.id()) && t.device.online) out.add(t);
+        for (Model.Tile t : all) if (byId.containsKey(t.id()) && t.device.online && (withHidden || !store.hiddenTiles.contains(t.id()))) out.add(t);
         return out;
     }
 
@@ -472,6 +476,7 @@ public class MainActivity extends Activity {
         ImageView icon;
         TextView sub, state;
         ImageView chevron;
+        TextView hideBtn;
         Model.Tile tile;
         boolean big;
     }
@@ -517,6 +522,20 @@ public class MainActivity extends Activity {
         h.chevron = Views.icon(this, "chev_l", 15, pal.text);
         h.chevron.setVisibility(editMode ? View.GONE : View.VISIBLE);
         bottom.addView(h.chevron);
+        if (editMode) {
+            boolean hid = store.hiddenTiles.contains(t.id());
+            h.hideBtn = Views.text(this, hid ? "הצג" : "הסתר", 13, 0xFFFFFFFF, true);
+            h.hideBtn.setGravity(Gravity.CENTER);
+            h.hideBtn.setPadding(dp(10), dp(5), dp(10), dp(5));
+            h.hideBtn.setBackground(Views.shape(0xCC000000, 0, 0, dp(14)));
+            h.hideBtn.setOnClickListener(v -> {
+                if (!store.hiddenTiles.remove(t.id())) store.hiddenTiles.add(t.id());
+                store.save();
+                editResize = true;
+                render();
+            });
+            bottom.addView(h.hideBtn);
+        }
         card.addView(bottom, new LinearLayout.LayoutParams(-1, -2));
 
         // Bigger icon and text when there are few tiles (the grid makes the rows taller).
@@ -551,7 +570,7 @@ public class MainActivity extends Activity {
         h.icon.setColorFilter(on ? null : Glass.offFilter(pal.dark));
         h.sub.setTextColor(on ? pal.onSub : pal.sub);
         h.state.setText(on ? "דלוק" : "כבוי");
-        h.card.setAlpha(h.tile.sw.pending ? 0.65f : 1f);
+        h.card.setAlpha(editMode && store.hiddenTiles.contains(h.tile.id()) ? 0.4f : h.tile.sw.pending ? 0.65f : 1f);
         updateOnChip();
         h.card.setContentDescription(nameOf(h.tile) + ": " + (on ? "דלוק" : "כבוי")
                 + (editMode ? ". גררו לשינוי מיקום, הקישו לבחירת אייקון ושם" : ""));
