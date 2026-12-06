@@ -366,19 +366,13 @@ public class MainActivity extends Activity {
         if (quiet || batterySleep()) {
             getWindow().clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
             hideSaver(false);
-        } else {
+        } else if (goodnight == null || !goodnight.isFinished()) { // a black screen after the scene may time out
             getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         }
         if (startNight) {
-            // The start of the window: the house goes to sleep, then the lights switch as in night mode, the screen goes
-            // black and is locked (device admin) or times out.
-            if (goodnight != null && goodnight.isFinished()) { // already black (night mode just before)
-                applyNight();
-                lockScreenNow();
-            } else {
-                afterGoodnight = this::applyNight;
-                showGoodnight(true);
-            }
+            // The start of the window: the scene only (no switching), then black and locked (device admin) or timed out.
+            if (goodnight != null && goodnight.isFinished()) lockScreenNow(); // already black (night mode just before)
+            else showGoodnight(true);
         } else if (was && !quiet) {
             hideGoodnight(); // morning: a black screen left from the night must not stay
         } else if (tick && quiet && !was && canForceLock()) {
@@ -417,11 +411,13 @@ public class MainActivity extends Activity {
         ((ViewGroup) getWindow().getDecorView()).addView(g, new FrameLayout.LayoutParams(-1, -1));
     }
 
-    /** The end of the scene: black screen, then the switches, then the lock (scheduled only). */
+    /** The end of the scene: black screen, then the switches (night mode only), then the tablet goes off. */
     private final Runnable endGoodnight = () -> {
         if (goodnight != null) goodnight.finish();
         runAfterGoodnight();
-        boolean lock = lockAfterGoodnight && inQuietHours();
+        // The tablet goes off: locked now with device admin, otherwise the system timeout (nothing holds the screen on).
+        getWindow().clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        boolean lock = lockAfterGoodnight;
         lockAfterGoodnight = false;
         if (lock) lockScreenNow();
     };
@@ -431,6 +427,9 @@ public class MainActivity extends Activity {
         GoodnightView g = goodnight;
         goodnight = null;
         if (g != null) ((ViewGroup) getWindow().getDecorView()).removeView(g);
+        if (g != null && g.isFinished() && !quiet && !batterySleep()) {
+            getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON); // back to the dashboard
+        }
         runAfterGoodnight();
     }
 
@@ -1263,7 +1262,8 @@ public class MainActivity extends Activity {
 
     /**
      * Night mode: the kitchen table light stays on (turned on if needed), everything else goes off, all at once,
-     * when the 5-second "לילה טוב" scene ends (or right away if the scene is cut short, e.g. the screen goes off).
+     * when the 5-second "לילה טוב" scene ends (or right away if the scene is cut short, e.g. the screen goes off);
+     * then the tablet goes off like at the start of the quiet hours.
      */
     private void nightMode() {
         List<String> names = new ArrayList<>();
@@ -1273,7 +1273,7 @@ public class MainActivity extends Activity {
             return;
         }
         afterGoodnight = this::applyNight;
-        showGoodnight(false);
+        showGoodnight(true); // then the tablet goes off, as at the scheduled time
         if (goodnight == null) runAfterGoodnight(); // not shown (activity not in front): switch now
     }
 

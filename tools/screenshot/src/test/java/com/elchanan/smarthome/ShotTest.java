@@ -265,7 +265,7 @@ public class ShotTest {
         org.junit.Assert.assertTrue("vapour is cut at the edge of its view (alpha " + edge + ")", edge <= 8);
     }
 
-    /** Night mode switches the lights only when the scene ends, not when the pill is tapped. */
+    /** Night mode switches the lights only when the scene ends, not when the pill is tapped; then the screen may go off. */
     @Test public void nightModeSwitchesAtEnd() throws Exception {
         MainActivity a = sample("iw-w960dp-h520dp-land-hdpi");
         java.lang.reflect.Method sm = MainActivity.class.getDeclaredMethod("showMain", boolean.class);
@@ -291,6 +291,13 @@ public class ShotTest {
         org.junit.Assert.assertFalse("night mode turns the living room off at the end", salon.on);
         GoodnightView g = (GoodnightView) get(a, "goodnight");
         org.junit.Assert.assertTrue("ends on a black screen", g != null && g.isFinished() && !g.getKeepScreenOn());
+        int keep = android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON;
+        org.junit.Assert.assertEquals("then the tablet may go off (no keep-screen-on)", 0, a.getWindow().getAttributes().flags & keep);
+        long now = android.os.SystemClock.uptimeMillis();
+        g.dispatchTouchEvent(android.view.MotionEvent.obtain(now, now, android.view.MotionEvent.ACTION_DOWN, 10, 10, 0));
+        g.dispatchTouchEvent(android.view.MotionEvent.obtain(now, now, android.view.MotionEvent.ACTION_UP, 10, 10, 0));
+        org.junit.Assert.assertNull(get(a, "goodnight"));
+        org.junit.Assert.assertEquals("a tap brings back the dashboard that stays on", keep, a.getWindow().getAttributes().flags & keep);
     }
 
     /** The scene must turn black by the timer even when nothing draws it (Robolectric never draws here); a tap ends it. */
