@@ -104,6 +104,22 @@ final class Model {
         return true;
     }
 
+    /**
+     * Night mode keeps one light on: the kitchen table. Index of the first name with both "שולחן" and
+     * "מטבח", else the only name with "שולחן"; -1 when there is no clear match (then nothing is switched).
+     */
+    static int nightKeeper(List<String> names) {
+        int onlyTable = -1, tables = 0;
+        for (int i = 0; i < names.size(); i++) {
+            String n = names.get(i) == null ? "" : names.get(i);
+            if (!n.contains("שולחן")) continue;
+            if (n.contains("מטבח")) return i;
+            tables++;
+            onlyTable = i;
+        }
+        return tables == 1 ? onlyTable : -1;
+    }
+
     // ---------------- grid sizing ----------------
 
     /** Columns for n tiles: few tiles get big ones (1-2 -> n, <=4 -> 2, <=6 -> 3, <=8 -> 4, else 5). */

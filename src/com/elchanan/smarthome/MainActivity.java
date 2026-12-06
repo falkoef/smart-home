@@ -61,10 +61,16 @@ public class MainActivity extends Activity {
     static final String NO_ROOM = "ללא חדר";
     static final long REFRESH_MS = 60_000, WEATHER_MS = 30 * 60_000;
     /** How often an open app checks for a new build, and how long a failed/cancelled build is left alone. */
-    static final long UPDATE_CHECK_MS = 15 * 60_000, UPDATE_RETRY_MS = 6 * 60 * 60_000;
+    static final long UPDATE_CHECK_MS = 55_000, UPDATE_RETRY_MS = 6 * 60 * 60_000;
     static final String[] DAY_LETTERS = {"א׳", "ב׳", "ג׳", "ד׳", "ה׳", "ו׳", "ש׳"};
 
     private final ExecutorService bg = Executors.newSingleThreadExecutor();
+    /** Switch commands run here, in parallel, so one slow device never holds up the others (or refreshes on bg). */
+    private final ExecutorService cmd = Executors.newCachedThreadPool();
+    /** Last command per tile id (UI thread only): a refresh that was already in flight must not undo it. */
+    private final java.util.Map<String, Long> cmdAt = new java.util.HashMap<>();
+    private final java.util.Map<String, Boolean> cmdTarget = new java.util.HashMap<>();
+    private static final long CMD_SETTLE_MS = 4_000;
     private final Handler ui = new Handler(Looper.getMainLooper());
 
     private SharedPreferences prefs;       // credentials: "smarthome"
@@ -160,6 +166,7 @@ public class MainActivity extends Activity {
     protected void onDestroy() {
         stopWiggle();
         bg.shutdownNow();
+        cmd.shutdownNow();
         super.onDestroy();
     }
 
@@ -582,8 +589,10 @@ public class MainActivity extends Activity {
         Device.Switch s = t.sw;
         s.on = target;
         s.pending = true;
+        cmdAt.put(t.id(), System.currentTimeMillis());
+        cmdTarget.put(t.id(), target);
         if (h != null) bindState(h, true);
-        bg.execute(() -> {
+        cmd.execute(() -> {
             try {
                 client.sendCommand(d.id, s.code, target);
                 ui.post(() -> {
@@ -615,19 +624,23 @@ public class MainActivity extends Activity {
         });
     }
 
-    private void allOff() {
-        List<Model.Tile> on = new ArrayList<>();
-        for (Model.Tile t : visibleTiles()) if (t.sw.on && !t.sw.pending) on.add(t);
-        if (on.isEmpty()) {
-            showToast("הכול כבר כבוי");
+    /** Night mode: the kitchen table light stays on (turned on if needed), everything else goes off, all at once. */
+    private void nightMode() {
+        List<Model.Tile> tiles = visibleTiles();
+        List<String> names = new ArrayList<>();
+        for (Model.Tile t : tiles) names.add(nameOf(t));
+        int keep = Model.nightKeeper(names);
+        if (keep < 0) {
+            showToast("לא נמצא אור \"שולחן מטבח\". בדקו את שם האריח");
             return;
         }
-        // Staggered so the rockers flip one after another.
-        for (int i = 0; i < on.size(); i++) {
-            Model.Tile t = on.get(i);
-            ui.postDelayed(() -> setSwitch(t, false, findHolder(content, t)), i * 170L);
+        for (int i = 0; i < tiles.size(); i++) {
+            Model.Tile t = tiles.get(i);
+            if (t.sw.pending) continue;
+            boolean want = i == keep;
+            if (t.sw.on != want) setSwitch(t, want, findHolder(content, t));
         }
-        ui.postDelayed(() -> showToast("הכול כבוי. להתראות!"), on.size() * 170L + 250);
+        showToast("מצב לילה. לילה טוב!");
     }
 
     private TileView findHolder(View v, Model.Tile t) {
@@ -955,7 +968,7 @@ public class MainActivity extends Activity {
         LinearLayout c = glassCard();
         LinearLayout head = new LinearLayout(this);
         head.setGravity(Gravity.CENTER_VERTICAL);
-        TextView t = Views.text(this, "יציאה מהבית", 15, pal.text, true);
+        TextView t = Views.text(this, "מצב לילה", 15, pal.text, true);
         shadow(t);
         head.addView(t, new LinearLayout.LayoutParams(0, -2, 1));
         TextView chip = Views.text(this, "", 12, pal.text, false);
@@ -968,15 +981,15 @@ public class MainActivity extends Activity {
 
         FrameLayout off = new FrameLayout(this);
         off.setBackground(Glass.dangerPill(pal, dp(26), density()));
-        ImageView p = Views.icon(this, "power", 24, 0xFFFFB0A6);
+        ImageView p = Views.icon(this, "moon", 24, 0xFFFFE6A0);
         FrameLayout.LayoutParams plp = new FrameLayout.LayoutParams(dp(24), dp(24), Gravity.CENTER_VERTICAL | Gravity.START);
         plp.setMarginStart(dp(18));
         off.addView(p, plp);
-        TextView label = Views.text(this, "כבה הכול", 18, Color.WHITE, true);
+        TextView label = Views.text(this, "מצב לילה", 18, Color.WHITE, true);
         label.setShadowLayer(dp(2), 0, dp(1), 0x66000000);
         off.addView(label, new FrameLayout.LayoutParams(-2, -2, Gravity.CENTER));
-        off.setContentDescription("כבה הכול, יוצא מהבית");
-        off.setOnClickListener(v -> { if (!editMode) allOff(); });
+        off.setContentDescription("מצב לילה, משאיר את שולחן המטבח דולק ומכבה את השאר");
+        off.setOnClickListener(v -> { if (!editMode) nightMode(); });
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, dp(52));
         lp.topMargin = dp(10);
         c.addView(off, lp);
@@ -1081,6 +1094,11 @@ public class MainActivity extends Activity {
                 ui.post(() -> {
                     loading = false;
                     devices = fresh;
+                    long now = System.currentTimeMillis();
+                    for (Model.Tile t : Model.split(fresh)) {
+                        Long at = cmdAt.get(t.id());
+                        if (at != null && now - at < CMD_SETTLE_MS) t.sw.on = cmdTarget.get(t.id());
+                    }
                     store.gangNames.putAll(newNames);
                     for (String id : newTried) store.gangNamesTried.put(id, true);
                     if (!fresh.isEmpty()) {

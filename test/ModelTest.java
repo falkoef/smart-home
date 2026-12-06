@@ -127,6 +127,13 @@ public class ModelTest {
         check((Integer) call("Model", "rowHeight", rh, 700, 8, 10, 118, 260) == 118, "rowHeight never below min");
         check((Integer) call("Model", "rowHeight", rh, 0, 2, 10, 118, 260) == 118, "rowHeight unknown space -> min");
 
+        // night mode keeper
+        Class<?>[] nk = {List.class};
+        check((Integer) call("Model", "nightKeeper", nk, Arrays.asList("סלון", "שולחן סלון", "שולחן מטבח")) == 2, "nightKeeper prefers table+kitchen");
+        check((Integer) call("Model", "nightKeeper", nk, Arrays.asList("סלון", "שולחן אוכל")) == 1, "nightKeeper single table");
+        check((Integer) call("Model", "nightKeeper", nk, Arrays.asList("שולחן א", "שולחן ב")) == -1, "nightKeeper ambiguous -> none");
+        check((Integer) call("Model", "nightKeeper", nk, Arrays.asList("סלון", "מטבח")) == -1, "nightKeeper no table -> none");
+
         System.out.println(failed == 0 ? "ALL PASSED" : failed + " FAILED");
         System.exit(failed == 0 ? 0 : 1);
     }
