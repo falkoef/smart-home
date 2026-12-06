@@ -1092,7 +1092,9 @@ public class MainActivity extends Activity {
         });
 
         ImageView wi = Views.icon(this, "wind", ic, fg);
-        View speed = acBarCell(wi, null, "מהירות " + Model.acWindName(acWind), fg, 0, tight);
+        // Narrow screens: just the value ("אוטומטית"), the wind icon already says it is the speed.
+        String sl = (wide() ? "מהירות " : "") + Model.acWindName(acWind);
+        View speed = acBarCell(wi, null, sl, fg, 0, tight);
         speed.setContentDescription("מהירות: " + Model.acWindName(acWind) + ". לחיצה עוברת למהירות הבאה");
         speed.setOnClickListener(v -> {
             if (!editMode && acPower) acChange(() -> acWind = Model.acNextWind(acWind), AC_DEBOUNCE_MS);
