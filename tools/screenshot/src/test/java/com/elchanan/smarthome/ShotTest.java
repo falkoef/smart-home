@@ -44,6 +44,8 @@ public class ShotTest {
     }
     /** 8" tablet, landscape: 1920x1040 px at 320 dpi = 960x520 dp (usable area, without the system bars). */
     @Test public void tablet8() throws Exception { run("iw-w960dp-h520dp-land-xhdpi", 1920, 1040, "tablet8"); }
+    /** A taller tablet (1920x1200 px at 320 dpi = 960x600 dp, kiosk with no system bars): the side column has spare height. */
+    @Test public void tabletTall() throws Exception { run("iw-w960dp-h600dp-land-xhdpi", 1920, 1200, "tablet_tall"); }
     /** A phone in portrait, to check that the narrow layout (shared code) still works. */
     @Test public void phone() throws Exception { run("iw-w392dp-h850dp-port-xxhdpi", 1176, 2550, "phone"); }
     /** Screen saver over sample photos (drawn here, no real photos), on the tablet and on a phone. */

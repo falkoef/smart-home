@@ -93,6 +93,8 @@ public class MainActivity extends Activity {
     private Weather.Report weather;
     private String weatherError;
     private boolean weatherLoading;
+    /** Wide-column weather card: its height with no spare space (px, -1 = not measured yet), and the spare it was last built for. */
+    private int wxBaseH = -1, wxBuiltSpare;
 
     private FrameLayout root;
     private LinearLayout content;           // swapped by render()
@@ -123,6 +125,7 @@ public class MainActivity extends Activity {
         super.onCreate(saved);
         // A wall tablet: the screen stays on while the app is in front (only then; the flag goes with the window).
         getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        handleWake(getIntent());
         prefs = getSharedPreferences("smarthome", MODE_PRIVATE);
         store = new UiStore(this);
         pal = Palette.of(store.theme);
@@ -130,6 +133,13 @@ public class MainActivity extends Activity {
         loadRoomCache();
         if (makeClient()) showMain(false);
         else showSettings(null);
+    }
+
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        handleWake(intent);
     }
 
     @Override
@@ -206,6 +216,44 @@ public class MainActivity extends Activity {
 
     private boolean quiet;
     private final Runnable quietTick = this::applyQuiet;
+    private final Runnable wakeDone = this::endWake;
+
+    /**
+     * Started by the end-of-quiet-hours alarm: the window itself turns the screen on and shows over the lock screen
+     * (a wake lock alone lights only the lock screen, which goes dark again, and newer Android may ignore it).
+     * Turning on is only for this start, so a relaunch at night (update, reboot) keeps the screen dark.
+     */
+    @SuppressWarnings("deprecation")
+    private void handleWake(Intent i) {
+        if (i == null || !i.getBooleanExtra(QuietWakeReceiver.EXTRA_WAKE, false)) return;
+        i.removeExtra(QuietWakeReceiver.EXTRA_WAKE);
+        try {
+            if (Build.VERSION.SDK_INT >= 27) {
+                setShowWhenLocked(true);
+                setTurnScreenOn(true);
+            } else {
+                getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED
+                        | android.view.WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON
+                        | android.view.WindowManager.LayoutParams.FLAG_DISMISS_KEYGUARD);
+            }
+            android.app.KeyguardManager km = (android.app.KeyguardManager) getSystemService(KEYGUARD_SERVICE);
+            // A swipe lock is removed; a code lock stays (the dashboard is shown over it until the next unlock).
+            if (Build.VERSION.SDK_INT >= 26 && km != null && !km.isKeyguardSecure()) km.requestDismissKeyguard(this, null);
+        } catch (RuntimeException ignored) {
+        }
+        ui.removeCallbacks(wakeDone);
+        ui.postDelayed(wakeDone, 15_000);
+    }
+
+    @SuppressWarnings("deprecation")
+    private void endWake() {
+        try {
+            if (Build.VERSION.SDK_INT >= 27) setTurnScreenOn(false);
+            else getWindow().clearFlags(android.view.WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON
+                    | android.view.WindowManager.LayoutParams.FLAG_DISMISS_KEYGUARD);
+        } catch (RuntimeException ignored) {
+        }
+    }
 
     private boolean inQuietHours() {
         return store.quietOn && QuietHours.isQuiet(store.quietFrom, store.quietTo, System.currentTimeMillis());
@@ -1227,7 +1275,7 @@ public class MainActivity extends Activity {
             if (store.hiddenWidgets.contains(id)) continue;
             View card;
             if (UiStore.W_CLOCK.equals(id)) card = clockWidget();
-            else if (UiStore.W_WEATHER.equals(id)) card = weatherWidget();
+            else if (UiStore.W_WEATHER.equals(id)) card = weatherWidget(wideColumn);
             else if (id.startsWith(UiStore.SENSOR_PREFIX)) {
                 Device sd = sensorDevice(id);
                 if (sd == null) continue;
@@ -1680,7 +1728,11 @@ public class MainActivity extends Activity {
         return c;
     }
 
-    private View weatherWidget() {
+    /**
+     * @param fill the card fills the wide column's leftover height. Spare height then goes to the content
+     *             (bigger current icon and temperature, taller forecast chips) instead of blank gaps.
+     */
+    private View weatherWidget(boolean fill) {
         LinearLayout c = glassCard();
         if (store.city.isEmpty() || store.lat == 0 && store.lon == 0) {
             TextView hint = Views.text(this, "הגדירו עיר בהגדרות כדי לראות מזג אוויר", 15, pal.sub, false);
@@ -1702,6 +1754,12 @@ public class MainActivity extends Activity {
         // and the spacers below share it out, so the forecast chips keep their own (equal) height.
         frame.addView(c, new FrameLayout.LayoutParams(-1, -1));
 
+        // How much of the spare height to spend on the content: 0 = the compact sizes, 1 = full size.
+        // Measured from the last layout (see below); about 150dp of spare grows everything fully, the rest stays as gaps.
+        int spare = fill && wxBaseH > 0 ? wxBuiltSpare : 0;
+        float g = Math.max(0f, Math.min(1f, spare / (float) dp(150)));
+        boolean sh = shortScreen();
+
         LinearLayout head = new LinearLayout(this);
         head.setGravity(Gravity.CENTER_VERTICAL);
         TextView title = Views.text(this, store.place.isEmpty() ? "מזג אוויר" : "מזג אוויר · " + store.place, 15, pal.text, true);
@@ -1711,12 +1769,13 @@ public class MainActivity extends Activity {
 
         LinearLayout now = new LinearLayout(this);
         now.setGravity(Gravity.CENTER_VERTICAL);
-        now.setPadding(0, dp(shortScreen() ? 2 : 8), 0, dp(shortScreen() ? 2 : 8));
-        ImageView big = Views.icon3d(this, Weather.icon3d(w.code), shortScreen() ? 44 : 76);
+        int nowPad = lerp(sh ? 2 : 8, 12, g);
+        now.setPadding(0, dp(nowPad), 0, dp(nowPad));
+        ImageView big = Views.icon3d(this, Weather.icon3d(w.code), lerp(sh ? 44 : 76, 104, g));
         now.addView(big);
         LinearLayout tcol = column();
         tcol.setPadding(dp(12), 0, 0, 0);
-        TextView temp = Views.text(this, Math.round(w.temp) + "°", shortScreen() ? 34 : 46, pal.text, false);
+        TextView temp = Views.text(this, Math.round(w.temp) + "°", lerp(sh ? 34 : 46, 62, g), pal.text, false);
         temp.setTypeface(android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL));
         temp.setIncludeFontPadding(false);
         temp.setTextAlignment(View.TEXT_ALIGNMENT_VIEW_START);
@@ -1724,55 +1783,81 @@ public class MainActivity extends Activity {
         tcol.addView(temp, new LinearLayout.LayoutParams(-1, -2));
         String label = Weather.label(w.code);
         if (!label.isEmpty()) {
-            TextView cond = Views.text(this, label, 17, pal.text, true);
+            TextView cond = Views.text(this, label, lerp(17, 20, g), pal.text, true);
             cond.setTextAlignment(View.TEXT_ALIGNMENT_VIEW_START);
             shadow(cond);
             tcol.addView(cond, new LinearLayout.LayoutParams(-1, -2));
         }
         now.addView(tcol, new LinearLayout.LayoutParams(0, -2, 1));
         c.addView(now);
-        c.addView(new View(this), new LinearLayout.LayoutParams(1, 0, 1));
+        View gap1 = new View(this);
+        c.addView(gap1, new LinearLayout.LayoutParams(1, 0, 1));
 
         LinearLayout facts = new LinearLayout(this);
-        facts.addView(fact("לחות", w.humidity >= 0 ? w.humidity + "%" : "—", pal.text), new LinearLayout.LayoutParams(0, -2, 1));
+        facts.addView(fact("לחות", w.humidity >= 0 ? w.humidity + "%" : "—", pal.text, g), new LinearLayout.LayoutParams(0, -2, 1));
         View sp = new View(this);
         facts.addView(sp, new LinearLayout.LayoutParams(dp(8), 1));
-        facts.addView(fact("איכות אוויר", Weather.aqiLabel(w.aqi), Weather.aqiColor(w.aqi)), new LinearLayout.LayoutParams(0, -2, 1));
+        facts.addView(fact("איכות אוויר", Weather.aqiLabel(w.aqi), Weather.aqiColor(w.aqi), g), new LinearLayout.LayoutParams(0, -2, 1));
         c.addView(facts);
-        c.addView(new View(this), new LinearLayout.LayoutParams(1, 0, 1));
+        View gap2 = new View(this);
+        c.addView(gap2, new LinearLayout.LayoutParams(1, 0, 1));
 
         if (w.days.length > 0) {
             LinearLayout strip = new LinearLayout(this);
             strip.setBaselineAligned(false);
-            strip.setPadding(0, dp(shortScreen() ? 6 : 8), 0, 0);
+            strip.setPadding(0, dp(sh ? 6 : 8), 0, 0);
             for (int i = 0; i < w.days.length; i++) {
                 Weather.Day d = w.days[i];
                 LinearLayout col = column();
                 col.setGravity(Gravity.CENTER_HORIZONTAL);
-                col.setPadding(dp(4), dp(shortScreen() ? 3 : 6), dp(4), dp(shortScreen() ? 3 : 6));
+                int cpad = lerp(sh ? 3 : 6, 12, g);
+                col.setPadding(dp(4), dp(cpad), dp(4), dp(cpad));
                 FrameLayout chipFrame = new FrameLayout(this);
                 chipFrame.setBackground(Glass.chip(pal, dp(14), density()));
                 chipFrame.setClipToOutline(true);
                 if (Weather.isRain(d.code)) chipFrame.addView(new RainView(this, 7, 0.55f), new FrameLayout.LayoutParams(-1, -1));
                 chipFrame.addView(col, new FrameLayout.LayoutParams(-1, -2));
-                TextView dl = centered(Views.text(this, i == 0 ? "היום" : dayLetter(d.date), 13, pal.text, true));
+                TextView dl = centered(Views.text(this, i == 0 ? "היום" : dayLetter(d.date), lerp(13, 15, g), pal.text, true));
                 shadow(dl);
                 col.addView(dl);
-                int icSize = shortScreen() ? 26 : 30;
+                int icSize = lerp(sh ? 26 : 30, 46, g);
                 ImageView ic = Views.icon3d(this, Weather.icon3d(d.code), icSize);
                 LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(dp(icSize), dp(icSize));
-                ilp.topMargin = dp(3);
-                ilp.bottomMargin = dp(3);
+                ilp.topMargin = dp(lerp(3, 6, g));
+                ilp.bottomMargin = dp(lerp(3, 6, g));
                 col.addView(ic, ilp);
-                col.addView(centered(Views.text(this, Math.round(d.max) + "°", 15, pal.text, true)));
-                col.addView(centered(Views.text(this, Math.round(d.min) + "°", 12, pal.sub, false)));
+                col.addView(centered(Views.text(this, Math.round(d.max) + "°", lerp(15, 18, g), pal.text, true)));
+                col.addView(centered(Views.text(this, Math.round(d.min) + "°", lerp(12, 14, g), pal.sub, false)));
                 LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(0, -2, 1);
                 if (i > 0) clp.setMarginStart(dp(5));
                 strip.addView(chipFrame, clp);
             }
             c.addView(strip);
         }
+        if (fill) {
+            // After layout: the two gaps show what is spare. Built at the compact sizes (g == 0) they give the card's
+            // natural height; from then on the spare is the card's height minus that. Rebuild only when it really
+            // changed, so the second layout settles and nothing loops.
+            final boolean compact = g == 0f;
+            frame.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
+                int h = b - t;
+                if (h <= 0) return;
+                if (compact) {
+                    int base = h - gap1.getHeight() - gap2.getHeight();
+                    if (wxBaseH < 0 || Math.abs(base - wxBaseH) > dp(4)) wxBaseH = base;
+                }
+                int want = Math.max(0, h - wxBaseH);
+                if (want < dp(6)) want = 0;
+                int built = compact ? 0 : wxBuiltSpare;
+                wxBuiltSpare = want;
+                if (Math.abs(want - built) > dp(6)) ui.post(this::render);
+            });
+        }
         return frame;
+    }
+
+    private static int lerp(int a, int b, float t) {
+        return Math.round(a + (b - a) * t);
     }
 
     /** Full-width, centred text: stops digit-only strings drifting to one edge of a chip in an RTL layout. */
@@ -1785,13 +1870,18 @@ public class MainActivity extends Activity {
     }
 
     private View fact(String label, String value, int valueColor) {
+        return fact(label, value, valueColor, 0f);
+    }
+
+    /** @param g 0..1: how much bigger to draw it (the weather card in a tall column). */
+    private View fact(String label, String value, int valueColor, float g) {
         LinearLayout f = column();
-        f.setPadding(dp(12), dp(6), dp(12), dp(6));
+        f.setPadding(dp(12), dp(lerp(6, 10, g)), dp(12), dp(lerp(6, 10, g)));
         f.setBackground(Glass.chip(pal, dp(14), density()));
-        TextView lb = Views.text(this, label, 12, pal.sub, false);
+        TextView lb = Views.text(this, label, lerp(12, 14, g), pal.sub, false);
         lb.setTextAlignment(View.TEXT_ALIGNMENT_VIEW_START);
         f.addView(lb, new LinearLayout.LayoutParams(-1, -2));
-        TextView v = Views.text(this, value, 17, valueColor, true);
+        TextView v = Views.text(this, value, lerp(17, 20, g), valueColor, true);
         v.setTextAlignment(View.TEXT_ALIGNMENT_VIEW_START);
         shadow(v);
         f.addView(v, new LinearLayout.LayoutParams(-1, -2));
@@ -1889,6 +1979,7 @@ public class MainActivity extends Activity {
                     }
                     weatherLoading = false;
                     weather = r;
+                    wxBaseH = -1; // new data can change the card's natural height: measure again
                     weatherError = null;
                     try { store.weatherJson = Weather.toJson(r); } catch (Exception ignored) { }
                     store.weatherAt = r.fetchedAt;
@@ -2313,14 +2404,7 @@ public class MainActivity extends Activity {
             LinearLayout.LayoutParams relp = new LinearLayout.LayoutParams(-1, dp(50));
             relp.topMargin = dp(10);
             upd.addView(relaunch, relp);
-            relaunch.setOnClickListener(v -> leaveLock(() -> {
-                try {
-                    startActivity(new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
-                            Uri.parse("package:" + getPackageName())));
-                } catch (ActivityNotFoundException e) {
-                    android.widget.Toast.makeText(this, "לא ניתן לפתוח את מסך ההרשאה", android.widget.Toast.LENGTH_LONG).show();
-                }
-            }));
+            relaunch.setOnClickListener(v -> openOverlayPermission());
         }
         c.addView(upd, cardLp());
 
@@ -2394,12 +2478,45 @@ public class MainActivity extends Activity {
             if (timeout < 0 || timeout > 30 * 60_000) warn.append("זמן כיבוי המסך של המערכת ארוך מדי (הגדרות, תצוגה, זמן קצוב למסך). ");
         } catch (RuntimeException ignored) {
         }
+        try {
+            // Android's own screensaver ("daydream") on charge replaces sleep: the screen never goes dark.
+            android.content.ContentResolver cr = getContentResolver();
+            if (Settings.Secure.getInt(cr, "screensaver_enabled", 0) != 0
+                    && (Settings.Secure.getInt(cr, "screensaver_activate_on_sleep", 0) != 0
+                    || Settings.Secure.getInt(cr, "screensaver_activate_on_dock", 0) != 0))
+                warn.append("שומר המסך של המערכת מופעל (הגדרות, תצוגה, שומר מסך), ובטעינה הוא מוצג במקום שהמסך ייכבה. ");
+        } catch (RuntimeException ignored) {
+        }
         if (!QuietWakeReceiver.exactAllowed(this)) warn.append("אין הרשאה להתראות מדויקות (הגדרות, אפליקציות, גישה מיוחדת, התראות ותזכורות), ההדלקה עלולה להתעכב כמה דקות. ");
+        // Bringing the dashboard back from the background is a background start: Android 10+ allows it only with this.
+        if (!canRelaunch()) warn.append("חסרה ההרשאה \"הצגה מעל אפליקציות אחרות\", ובלעדיה הדשבורד לא יכול לחזור ולהדליק את המסך. ");
         if (warn.length() > 0) {
             TextView w = Views.text(this, warn.toString().trim(), 13, pal.error, false);
             w.setPadding(0, dp(8), 0, 0);
             box.addView(w);
         }
+        if (!canRelaunch()) {
+            Button ov = primary("אישור הצגה מעל אפליקציות אחרות");
+            ov.setOnClickListener(v -> openOverlayPermission());
+            box.addView(ov, topLp(-1, dp(48), dp(10)));
+        }
+        // What the system actually holds, so a failure can be told apart: no alarm, or an alarm that did not light the screen.
+        java.text.SimpleDateFormat df = new java.text.SimpleDateFormat("EEEE d.M HH:mm", new java.util.Locale("he"));
+        StringBuilder diag = new StringBuilder();
+        long last = prefs.getLong(QuietWakeReceiver.PREF_LAST, 0);
+        diag.append("האלארם הופעל לאחרונה: ").append(last > 0 ? df.format(new java.util.Date(last)) : "עוד לא");
+        long lastTest = prefs.getLong(QuietWakeReceiver.PREF_LAST_TEST, 0);
+        if (lastTest > 0) diag.append("\nבדיקה אחרונה הופעלה: ").append(df.format(new java.util.Date(lastTest)));
+        try {
+            android.app.AlarmManager am = (android.app.AlarmManager) getSystemService(ALARM_SERVICE);
+            android.app.AlarmManager.AlarmClockInfo ac = am == null ? null : am.getNextAlarmClock();
+            if (ac != null && ac.getShowIntent() != null && getPackageName().equals(ac.getShowIntent().getCreatorPackage()))
+                diag.append("\nאלארם רשום במערכת ל: ").append(df.format(new java.util.Date(ac.getTriggerTime())));
+        } catch (RuntimeException ignored) {
+        }
+        TextView dv = Views.text(this, diag.toString(), 13, pal.sub, false);
+        dv.setPadding(0, dp(8), 0, 0);
+        box.addView(dv);
         Button test = secondary("בדיקת התעוררות");
         test.setOnClickListener(v -> {
             long at = QuietWakeReceiver.scheduleTest(this);
@@ -2937,6 +3054,18 @@ public class MainActivity extends Activity {
                 status.setTextColor(err ? pal.error : pal.sub);
                 status.setText(m);
             });
+        });
+    }
+
+    /** The system screen for "display over other apps" (behind the admin code: it leaves the app). */
+    private void openOverlayPermission() {
+        leaveLock(() -> {
+            try {
+                startActivity(new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                        Uri.parse("package:" + getPackageName())));
+            } catch (ActivityNotFoundException e) {
+                android.widget.Toast.makeText(this, "לא ניתן לפתוח את מסך ההרשאה", android.widget.Toast.LENGTH_LONG).show();
+            }
         });
     }
 
