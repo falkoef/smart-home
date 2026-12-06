@@ -144,7 +144,8 @@ public class ShotTest {
         try (FileOutputStream o = new FileOutputStream(System.getProperty("shot.dir", "target") + "/" + name + ".png")) { bm.compress(Bitmap.CompressFormat.PNG, 100, o); }
     }
 
-    void run(String q, int w, int h, String name) throws Exception {
+    /** The activity with the sample data in place, before the main screen is built. */
+    MainActivity sample(String q) throws Exception {
         java.util.Locale.setDefault(new java.util.Locale("he","IL"));
         RuntimeEnvironment.setQualifiers(q);
         RuntimeEnvironment.setFontScale(1f);
@@ -171,6 +172,11 @@ public class ShotTest {
         set(a, "weather", r); set(a, "devices", ds);
         set(a, "acPower", true); set(a, "acMode", 1); set(a, "acTemp", 24); set(a, "acKnown", true); set(a, "acWind", 1);
         ((UiStore) store).acRemote = "ac1";
+        return a;
+    }
+
+    void run(String q, int w, int h, String name) throws Exception {
+        MainActivity a = sample(q);
         java.lang.reflect.Method sm = MainActivity.class.getDeclaredMethod("showMain", boolean.class);
         sm.setAccessible(true); sm.invoke(a, false);
         View root = (View) get(a, "root");
@@ -186,6 +192,83 @@ public class ShotTest {
         Bitmap bm = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
         root.draw(new Canvas(bm));
         try (FileOutputStream o = new FileOutputStream(System.getProperty("shot.dir", "target") + "/" + name + ".png")) { bm.compress(Bitmap.CompressFormat.PNG, 100, o); }
+    }
+
+    /**
+     * Frames of the AC vapour for a short video: a grid of real AC cards, rows = mode (cool, heat, fan) and
+     * columns = fan speed (low, mid, high). Runs only when SHOT_VIDEO names the frame folder (see README);
+     * the clock moves 1/30 s between frames. Theme from SHOT_VIDEO_THEME (dark by default).
+     */
+    @Test public void acVideo() throws Exception {
+        String out = System.getenv("SHOT_VIDEO");
+        org.junit.Assume.assumeTrue(out != null && !out.isEmpty());
+        String theme = System.getenv("SHOT_VIDEO_THEME") == null ? "dark" : System.getenv("SHOT_VIDEO_THEME");
+        MainActivity a = sample("iw-w960dp-h520dp-land-hdpi");
+        Object store = get(a, "store");
+        ((UiStore) store).theme = theme;
+        set(a, "pal", Palette.of(theme));
+        java.lang.reflect.Method sm = MainActivity.class.getDeclaredMethod("showMain", boolean.class);
+        sm.setAccessible(true); sm.invoke(a, false);
+        View root = (View) get(a, "root");
+        java.lang.reflect.Method aw = MainActivity.class.getDeclaredMethod("acWidget", boolean.class);
+        aw.setAccessible(true);
+        float d = a.getResources().getDisplayMetrics().density;
+        Palette pal = Palette.of(theme);
+        android.widget.LinearLayout grid = new android.widget.LinearLayout(a);
+        grid.setOrientation(android.widget.LinearLayout.VERTICAL);
+        grid.setBackground(root.getBackground());
+        grid.setPadding((int) (12 * d), (int) (8 * d), (int) (12 * d), (int) (8 * d));
+        int[] modes = {0, 1, 3}; int[] winds = {1, 2, 3};
+        String[] mn = {"קירור", "חימום", "מאוורר"}; String[] wn = {"נמוכה", "בינונית", "גבוהה"};
+        for (int m = 0; m < 3; m++) {
+            android.widget.LinearLayout row = new android.widget.LinearLayout(a);
+            row.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+            for (int k = 0; k < 3; k++) {
+                set(a, "acMode", modes[m]); set(a, "acWind", winds[k]);
+                android.widget.LinearLayout cell = new android.widget.LinearLayout(a);
+                cell.setOrientation(android.widget.LinearLayout.VERTICAL);
+                cell.addView(Views.text(a, mn[m] + " · מהירות " + wn[k], 15, pal.text, true));
+                cell.addView((View) aw.invoke(a, true), new android.widget.LinearLayout.LayoutParams(-1, -2));
+                android.widget.LinearLayout.LayoutParams lp = new android.widget.LinearLayout.LayoutParams(0, -2, 1);
+                lp.setMargins((int) (6 * d), (int) (4 * d), (int) (6 * d), (int) (4 * d));
+                row.addView(cell, lp);
+            }
+            grid.addView(row);
+        }
+        int w = (int) (1400 * d) & ~1;
+        grid.measure(View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED));
+        int h = grid.getMeasuredHeight() & ~1;
+        for (int pass = 0; pass < 3; pass++) {
+            grid.measure(View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(h, View.MeasureSpec.EXACTLY));
+            grid.layout(0, 0, w, h);
+            fixHs(grid);
+        }
+        new java.io.File(out).mkdirs();
+        Bitmap bm = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
+        List<AirflowView> airs = new ArrayList<>();
+        findAir(grid, airs);
+        int edge = 0;   // the strongest alpha that reaches the left, right or bottom edge of any AirflowView
+        for (int f = 0; f < 180; f++) {
+            org.robolectric.shadows.ShadowSystemClock.advanceBy(java.time.Duration.ofMillis(33));
+            for (AirflowView v : airs) {
+                Bitmap ab = Bitmap.createBitmap(v.getWidth(), v.getHeight(), Bitmap.Config.ARGB_8888);
+                v.draw(new Canvas(ab));
+                int aw2 = ab.getWidth(), ah = ab.getHeight();
+                for (int y = 0; y < ah; y++) edge = Math.max(edge, Math.max(ab.getPixel(0, y) >>> 24, ab.getPixel(aw2 - 1, y) >>> 24));
+                for (int x = 0; x < aw2; x++) edge = Math.max(edge, ab.getPixel(x, ah - 1) >>> 24);
+            }
+            bm.eraseColor(0);
+            grid.draw(new Canvas(bm));
+            try (FileOutputStream o = new FileOutputStream(String.format("%s/f%04d.png", out, f))) { bm.compress(Bitmap.CompressFormat.PNG, 100, o); }
+        }
+        System.err.println("acVideo: max vapour alpha at the view edges = " + edge + "/255");
+        org.junit.Assert.assertTrue("vapour is cut at the edge of its view (alpha " + edge + ")", edge <= 8);
+    }
+
+    static void findAir(View v, List<AirflowView> out) {
+        if (v instanceof AirflowView) out.add((AirflowView) v);
+        if (v instanceof android.view.ViewGroup)
+            for (int i = 0; i < ((android.view.ViewGroup) v).getChildCount(); i++) findAir(((android.view.ViewGroup) v).getChildAt(i), out);
     }
     /**
      * Robolectric's native text layout puts a single-line, centred TextView's text a million pixels to the right
