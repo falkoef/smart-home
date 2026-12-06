@@ -22,6 +22,8 @@ public class QuietWakeReceiver extends BroadcastReceiver {
     static final String EXTRA_WAKE = "quiet_wake";
     /** Plain "smarthome" prefs (not the UiStore schema): when the alarm last fired, for the settings card. */
     static final String PREF_LAST = "quiet_last_fire", PREF_LAST_TEST = "quiet_last_test";
+    /** When the dashboard last got the wake-up start, and why the start failed (empty when it worked). */
+    static final String PREF_WAKE_UI = "quiet_last_wake_ui", PREF_START_ERR = "quiet_start_err";
 
     /** (Re)sets the daily wake-up from the saved settings, or cancels it when quiet hours are off. */
     static void schedule(Context ctx) {
@@ -103,8 +105,17 @@ public class QuietWakeReceiver extends BroadcastReceiver {
                     // front and the intent (with EXTRA_WAKE) never reaches onNewIntent.
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED
                             | Intent.FLAG_ACTIVITY_SINGLE_TOP));
-        } catch (RuntimeException ignored) {
+            startError(ctx, "");
+        } catch (RuntimeException e) {
+            startError(ctx, e.getClass().getSimpleName());
             // Blocked from the background: the screen is on anyway and the app is usually still in front.
+        }
+    }
+
+    private static void startError(Context ctx, String err) {
+        try {
+            ctx.getSharedPreferences("smarthome", Context.MODE_PRIVATE).edit().putString(PREF_START_ERR, err).apply();
+        } catch (RuntimeException ignored) {
         }
     }
 }
