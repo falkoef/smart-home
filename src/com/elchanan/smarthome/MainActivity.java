@@ -1127,6 +1127,9 @@ public class MainActivity extends Activity {
 
     // ---------------- refresh ----------------
 
+    /** Devices whose Smart Life switch names were already fetched since this launch. */
+    private final Set<String> gangSynced = java.util.Collections.synchronizedSet(new HashSet<>());
+
     private void refresh() {
         if (loading || client == null) return;
         loading = true;
@@ -1152,23 +1155,26 @@ public class MainActivity extends Activity {
                     d.room = room == null ? NO_ROOM : room;
                 }
                 // Per-gang names the user gave in Smart Life; best effort, only for multi-gang devices.
-                // Collected locally and applied on the UI thread: the store is not thread-safe.
-                final Map<String, String> newNames = new java.util.HashMap<>();
-                final Set<String> newTried = new HashSet<>();
+                // Fetched once per app launch (so renames in Smart Life arrive on the next open); a name
+                // typed in the app (override) still wins in nameOf(). Collected locally and applied on
+                // the UI thread: the store is not thread-safe.
+                final Map<String, Map<String, String>> fetched = new java.util.HashMap<>();
                 for (Device d : fresh) {
-                    if (d.switches.size() < 2 || store.gangNamesTried.containsKey(d.id)) continue;
+                    if (d.switches.size() < 2 || gangSynced.contains(d.id)) continue;
                     try {
+                        Map<String, String> names = new java.util.HashMap<>();
                         for (Map.Entry<String, String> e : client.gangNames(d.id).entrySet()) {
-                            newNames.put(d.id + "/" + e.getKey(), e.getValue());
+                            names.put(d.id + "/" + e.getKey(), e.getValue());
                         }
-                        newTried.add(d.id);
+                        fetched.put(d.id, names);
+                        gangSynced.add(d.id);
                     } catch (TuyaClient.ApiException e) {
-                        newTried.add(d.id); // endpoint not available for this device
+                        gangSynced.add(d.id); // endpoint not available for this device: retry on next launch
                     } catch (Exception ignored) {
-                        // network hiccup: try again next time
+                        // network hiccup: try again on the next refresh
                     }
                 }
-                final boolean saveNames = !newTried.isEmpty();
+                final boolean saveNames = !fetched.isEmpty();
                 ui.post(() -> {
                     loading = false;
                     devices = fresh;
@@ -1177,8 +1183,11 @@ public class MainActivity extends Activity {
                         Long at = cmdAt.get(t.id());
                         if (at != null && now - at < CMD_SETTLE_MS) t.sw.on = cmdTarget.get(t.id());
                     }
-                    store.gangNames.putAll(newNames);
-                    for (String id : newTried) store.gangNamesTried.put(id, true);
+                    for (Map.Entry<String, Map<String, String>> f : fetched.entrySet()) {
+                        // Replace this device's names so renames and cleared names both apply.
+                        store.gangNames.keySet().removeIf(k -> k.startsWith(f.getKey() + "/"));
+                        store.gangNames.putAll(f.getValue());
+                    }
                     if (!fresh.isEmpty()) {
                         // Never wipe the saved order because of an empty answer.
                         List<String> merged = Model.mergeOrder(store.tileOrder, Model.knownIds(fresh, store.tileOrder));
