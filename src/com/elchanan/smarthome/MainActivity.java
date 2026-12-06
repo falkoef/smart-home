@@ -1591,21 +1591,43 @@ public class MainActivity extends Activity {
         head.addView(chip);
         c.addView(head);
 
-        FrameLayout off = new FrameLayout(this);
-        off.setBackground(Glass.dangerPill(pal, dp(26), density()));
-        ImageView p = Views.icon(this, "moon", 24, 0xFFFFE6A0);
-        FrameLayout.LayoutParams plp = new FrameLayout.LayoutParams(dp(24), dp(24), Gravity.CENTER_VERTICAL | Gravity.START);
-        plp.setMarginStart(dp(18));
-        off.addView(p, plp);
-        TextView label = Views.text(this, "מצב לילה", 18, Color.WHITE, true);
-        label.setShadowLayer(dp(2), 0, dp(1), 0x66000000);
-        off.addView(label, new FrameLayout.LayoutParams(-2, -2, Gravity.CENTER));
-        off.setContentDescription("מצב לילה, משאיר את שולחן המטבח דולק ומכבה את השאר");
-        off.setOnClickListener(v -> { if (!editMode) nightMode(); });
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, dp(shortScreen() ? 44 : 52));
-        lp.topMargin = dp(shortScreen() ? 6 : 10);
-        c.addView(off, lp);
+        LinearLayout row = new LinearLayout(this);
+        int h = dp(shortScreen() ? 44 : 52);
+        LinearLayout.LayoutParams rowLp = new LinearLayout.LayoutParams(-1, h);
+        rowLp.topMargin = dp(shortScreen() ? 6 : 10);
+
+        View night = quickPill("moon", "מצב לילה", 0xFFFFE6A0, Glass.nightPill(pal, dp(26), density()),
+                "מצב לילה, משאיר את שולחן המטבח דולק ומכבה את השאר");
+        night.setOnClickListener(v -> { if (!editMode) nightMode(); });
+        row.addView(night, new LinearLayout.LayoutParams(0, -1, 1));
+
+        View saverBtn = quickPill("photo", "שומר מסך", Color.WHITE, Glass.accentPill(pal, dp(26), density()),
+                "שומר מסך, מציג עכשיו את התמונות מ-Google Photos");
+        saverBtn.setOnClickListener(v -> {
+            if (editMode) return;
+            if (PhotoFrame.count(this) == 0) showToast("אין עדיין תמונות לשומר המסך. מוסיפים אלבום בהגדרות");
+            else showSaver();
+        });
+        LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(0, -1, 1);
+        slp.setMarginStart(dp(10));
+        row.addView(saverBtn, slp);
+        c.addView(row, rowLp);
         return c;
+    }
+
+    /** A quick-action pill: icon and label centred together. */
+    private View quickPill(String icon, String text, int iconTint, android.graphics.drawable.Drawable bg, String desc) {
+        LinearLayout pill = new LinearLayout(this);
+        pill.setGravity(Gravity.CENTER);
+        pill.setBackground(bg);
+        pill.setContentDescription(desc);
+        pill.addView(Views.icon(this, icon, 22, iconTint));
+        TextView label = Views.text(this, text, 17, Color.WHITE, true);
+        label.setShadowLayer(dp(2), 0, dp(1), 0x66000000);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, -2);
+        lp.setMarginStart(dp(8));
+        pill.addView(label, lp);
+        return pill;
     }
 
     private static String dayLetter(String date) {

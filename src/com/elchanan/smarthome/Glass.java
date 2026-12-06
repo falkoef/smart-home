@@ -57,6 +57,15 @@ final class Glass {
         return g;
     }
 
+    /** Turquoise pill for night mode (deep enough that white text stays readable). */
+    static GradientDrawable nightPill(Palette p, float radiusPx, float density) {
+        GradientDrawable g = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
+                p.dark ? new int[]{0xE620B8C8, 0xCC0E8C9A} : new int[]{0xFF17A5B5, 0xFF0C7F8D});
+        g.setCornerRadius(radiusPx);
+        g.setStroke(Math.round(1.5f * density), p.dark ? 0xFF7FF0E4 : 0xFF0A6A76);
+        return g;
+    }
+
     /** Small inner box (weather facts, forecast cells). */
     static GradientDrawable chip(Palette p, float radiusPx, float density) {
         GradientDrawable g = new GradientDrawable();
