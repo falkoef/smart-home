@@ -377,6 +377,7 @@ final class PhotoFrame {
                 // thumbnail is a normal JPEG with a play button burned in, so the bytes cannot tell. Not sure
                 // (network error): a photo already on disk stays, a new one waits for the next sync.
                 List<String> chosen = new ArrayList<>();
+                boolean unsure = false; // a photo kept without an answer: the old-video cleanup is not finished
                 for (String name : batch.chosen) {
                     boolean here = new File(dir, name).isFile();
                     try {
@@ -387,6 +388,7 @@ final class PhotoFrame {
                         }
                     } catch (java.io.IOException e) {
                         if (!here) continue; // no answer: not sure
+                        unsure = true;
                     } catch (Exception e) {
                         // Google answered something unexpected (not a redirect or 404): trust the album page's own
                         // video marker, which already passed, so a changed answer never stops the photos coming.
@@ -427,7 +429,7 @@ final class PhotoFrame {
                 if (fs != null) for (File f : fs) {
                     if (!wanted.contains(f.getName()) && f.delete()) removed++;
                 }
-                prefs.edit().putBoolean(PREF_VIDEO_SWEEP, true).apply(); // old video thumbnails are gone now
+                if (!unsure) prefs.edit().putBoolean(PREF_VIDEO_SWEEP, true).apply(); // old video thumbnails are gone now
                 int now = count(app);
                 if (now == 0) throw new Msg("לא הצלחתי להוריד אף תמונה מהאלבום.");
                 if (batch.reset) clearShown(app);
