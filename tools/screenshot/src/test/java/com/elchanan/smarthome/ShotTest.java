@@ -120,12 +120,18 @@ public class ShotTest {
         java.util.TimeZone.setDefault(DEFAULT_TZ);
     }
 
+    /** Portrait ("לאורך") shots are saved at 125% zoom; landscape ones stay 1:1. */
+    static void save(Bitmap bm, String name) throws Exception {
+        if (bm.getHeight() > bm.getWidth()) bm = Bitmap.createScaledBitmap(bm, Math.round(bm.getWidth() * 1.25f), Math.round(bm.getHeight() * 1.25f), true);
+        try (FileOutputStream o = new FileOutputStream(System.getProperty("shot.dir", "target") + "/" + name + ".png")) { bm.compress(Bitmap.CompressFormat.PNG, 100, o); }
+    }
+
     static void snap(View root, int w, int h, String name) throws Exception {
         root.measure(View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(h, View.MeasureSpec.EXACTLY));
         root.layout(0, 0, w, h);
         Bitmap bm = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
         root.draw(new Canvas(bm));
-        try (FileOutputStream o = new FileOutputStream(System.getProperty("shot.dir", "target") + "/" + name + ".png")) { bm.compress(Bitmap.CompressFormat.PNG, 100, o); }
+        save(bm, name);
     }
 
     void run(String q, int w, int h, String name) throws Exception {
@@ -169,7 +175,7 @@ public class ShotTest {
         root.layout(0, 0, w, h);
         Bitmap bm = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
         root.draw(new Canvas(bm));
-        try (FileOutputStream o = new FileOutputStream(System.getProperty("shot.dir", "target") + "/" + name + ".png")) { bm.compress(Bitmap.CompressFormat.PNG, 100, o); }
+        save(bm, name);
     }
     /**
      * Robolectric's native text layout puts a single-line, centred TextView's text a million pixels to the right
