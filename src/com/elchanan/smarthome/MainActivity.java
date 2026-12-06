@@ -99,6 +99,7 @@ public class MainActivity extends Activity {
     private TextView status;
     private Button doneBtn;
     private TextView toast;
+    private BatteryChip battery;           // top-right corner: battery level + charging
     private LinearLayout headerBar;         // "done" + settings, shown only in edit mode
     private boolean updating;               // an update download/install is in progress
     private boolean editResize;             // edit mode just showed the header: re-fit the tiles once
@@ -130,6 +131,7 @@ public class MainActivity extends Activity {
         super.onResume();
         resumed = true;
         applyImmersive();
+        if (battery != null) battery.start();
         gangSynced.clear(); // coming back to the app counts as opening it: re-read Smart Life switch names
         if (onMain) {
             refresh();
@@ -142,6 +144,7 @@ public class MainActivity extends Activity {
     @Override
     protected void onPause() {
         resumed = false;
+        if (battery != null) battery.stop();
         ui.removeCallbacks(tick);
         super.onPause();
     }
@@ -342,6 +345,14 @@ public class MainActivity extends Activity {
         FrameLayout.LayoutParams tlp = new FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
         tlp.bottomMargin = dp(36);
         root.addView(toast, tlp);
+
+        if (battery != null) battery.stop();
+        battery = new BatteryChip(this, pal);
+        FrameLayout.LayoutParams blp2 = new FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.RIGHT);
+        blp2.topMargin = dp(8);
+        blp2.rightMargin = dp(12);
+        root.addView(battery, blp2);
+        if (resumed) battery.start();
 
         setContentView(root);
         applyImmersive();
@@ -729,6 +740,7 @@ public class MainActivity extends Activity {
         editMode = true;
         editResize = true;   // the header takes height from the tiles; no drag can be running yet
         if (headerBar != null) headerBar.setVisibility(View.VISIBLE);
+        if (battery != null) battery.setVisibility(View.GONE);   // the header's "done" button takes that corner
         render();
     }
 
@@ -736,6 +748,7 @@ public class MainActivity extends Activity {
         editMode = false;
         editResize = false;
         if (headerBar != null) headerBar.setVisibility(View.GONE);
+        if (battery != null) battery.setVisibility(View.VISIBLE);
         render();
         refresh();
     }
