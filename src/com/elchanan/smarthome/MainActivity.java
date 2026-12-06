@@ -1423,6 +1423,7 @@ public class MainActivity extends Activity {
     // ---------------- holiday mode (spike) ----------------
 
     private static final String ENABLED_FIXED = "מצב ההפעלה השתנה בעדכון ותוקן";
+    private static final String NOTHING_TO_RESTORE = "nothing-to-restore";
     private boolean holidayBusy;
 
     /** One automation found in the account, for the picker. */
@@ -1573,16 +1574,38 @@ public class MainActivity extends Activity {
         holidayStatus("מעדכן…", true);
         cmd.execute(() -> {
             String result;
+            boolean dropBackup = false;
             try {
                 client.updateAutomation(entry.homeId, entry.id, body);
                 result = holidayCheck(entry.homeId, entry.id, body, original);
                 if (result == null) result = "הוסף יום שלישי ל„" + entry.name + "“.";
             } catch (Exception e) {
-                result = "העדכון נכשל (" + holidayError(e) + "). הגרסה המקורית שמורה: כיבוי המתג יחזיר אותה.";
+                if (holidayUnchanged(entry.homeId, entry.id, original)) {
+                    dropBackup = true;   // Tuya refused the write and nothing changed: no switch stuck on
+                    result = "העדכון נכשל והאוטומציה לא שונתה (" + holidayError(e) + ").";
+                } else {
+                    result = "העדכון נכשל (" + holidayError(e) + ") והאוטומציה אולי השתנתה. הגרסה המקורית שמורה: כיבוי המתג יחזיר אותה.";
+                }
             }
             final String m = result;
-            ui.post(() -> holidayStatus(m, false));
+            final boolean drop = dropBackup;
+            ui.post(() -> {
+                if (drop) {
+                    store.holiday = "";
+                    store.save();
+                }
+                holidayStatus(m, false);
+            });
         });
+    }
+
+    /** True when the automation in the cloud already equals the saved original (nothing to restore). */
+    private boolean holidayUnchanged(long homeId, String id, org.json.JSONObject original) {
+        try {
+            return HolidayMode.verify(HolidayMode.copyBody(original), client.getAutomation(homeId, id)) == null;
+        } catch (Exception e) {
+            return false;
+        }
     }
 
     /** Reads the automation back; fixes the enabled flag if the write flipped it. Returns a problem text or null. */
@@ -1627,15 +1650,21 @@ public class MainActivity extends Activity {
                 String id = saved.getString("id");
                 org.json.JSONObject original = saved.getJSONObject("original");
                 org.json.JSONObject body = HolidayMode.copyBody(original);
-                client.updateAutomation(home, id, body);
-                String problem = holidayCheck(home, id, body, original);
-                final boolean ok = problem == null || problem.equals(ENABLED_FIXED);
+                String problem;
+                if (holidayUnchanged(home, id, original)) {
+                    problem = NOTHING_TO_RESTORE;   // never changed (or already restored): no write needed
+                } else {
+                    client.updateAutomation(home, id, body);
+                    problem = holidayCheck(home, id, body, original);
+                }
+                final boolean ok = problem == null || problem.equals(ENABLED_FIXED) || problem.equals(NOTHING_TO_RESTORE);
                 ui.post(() -> {
                     if (ok) {   // verified: drop the backup. Otherwise keep it so the user can try again.
                         store.holiday = "";
                         store.save();
                     }
-                    holidayStatus(ok ? "הוחזר למצב המקורי." : "ההחזרה לא אומתה (" + problem + "). המקור עדיין שמור.", false);
+                    holidayStatus(NOTHING_TO_RESTORE.equals(problem) ? "לא היה מה להחזיר: האוטומציה כבר זהה למקור."
+                            : ok ? "הוחזר למצב המקורי." : "ההחזרה לא אומתה (" + problem + "). המקור עדיין שמור.", false);
                 });
             } catch (Exception e) {
                 final String m = holidayError(e);
