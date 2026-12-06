@@ -238,6 +238,20 @@ public class MainActivity extends Activity {
         return onBattery && store.chargeOnly;
     }
 
+    /** What the app sees right now: charger, whether the window holds the screen on, and the system timeout. */
+    private String powerDiag() {
+        boolean flag = (getWindow().getAttributes().flags & android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) != 0;
+        String timeout;
+        try {
+            int t = android.provider.Settings.System.getInt(getContentResolver(), android.provider.Settings.System.SCREEN_OFF_TIMEOUT, 60_000);
+            timeout = t < 0 || t > 3_600_000 * 24 ? "אף פעם" : (t >= 60_000 ? (t / 60_000) + " דקות" : (t / 1000) + " שניות");
+        } catch (RuntimeException e) {
+            timeout = "לא ידוע";
+        }
+        return "מצב עכשיו: " + (onBattery ? "ללא מטען" : "מחובר למטען") + ". האפליקציה "
+                + (flag ? "מחזיקה" : "לא מחזיקה") + " את המסך דלוק. זמן כיבוי המסך של המערכת: " + timeout + ".";
+    }
+
     private static boolean isOnBattery(Intent i) {
         return i != null && i.getIntExtra(android.os.BatteryManager.EXTRA_PLUGGED, 0) == 0;
     }
@@ -2697,6 +2711,9 @@ public class MainActivity extends Activity {
             fillSaverSection(box);
         }), new LinearLayout.LayoutParams(0, dp(48), 1));
         box.addView(seg2, topLp(-1, -2, dp(8)));
+        TextView diag = Views.text(this, powerDiag(), 12, pal.sub, false);
+        diag.setPadding(0, dp(8), 0, 0);
+        box.addView(diag);
 
         int n = PhotoFrame.count(this);
         TextView count = Views.text(this, n == 0 ? "עדיין אין תמונות. בלי תמונות שומר המסך לא מופיע."
