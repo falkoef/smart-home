@@ -155,6 +155,7 @@ final class ScreenSaver extends FrameLayout {
         long now = fixedNow >= 0 ? fixedNow : System.currentTimeMillis();
         SimpleDateFormat f = new SimpleDateFormat("HH:mm", Locale.US);
         clock.setText(f.format(new Date(now)));
+        ColonBlink.apply(clock, (now / 1000) % 2 == 0);
         String end = Shabbat.text(now);
         shabbatEnd.setVisibility(end == null ? View.GONE : View.VISIBLE);
         LayoutParams cl = (LayoutParams) clock.getLayoutParams();
@@ -162,7 +163,7 @@ final class ScreenSaver extends FrameLayout {
         if (cl.bottomMargin != mb) { cl.bottomMargin = mb; clock.setLayoutParams(cl); }
         if (end != null) shabbatEnd.setText(end);
         now = System.currentTimeMillis();
-        if (running) ui.postDelayed(this::updateClock, 60_000 - now % 60_000 + 50);
+        if (running) ui.postDelayed(this::updateClock, 1000 - now % 1000 + 5);
     }
 
     private final Runnable advance = this::next;

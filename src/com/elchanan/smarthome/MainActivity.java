@@ -1443,6 +1443,7 @@ public class MainActivity extends Activity {
         time.setIncludeFontPadding(false);
         time.setGravity(Gravity.CENTER);
         shadow(time);
+        ColonBlink.attach(time);
         c.addView(time, new LinearLayout.LayoutParams(-1, -2));
         TextClock date = new TextClock(this);
         date.setFormat24Hour("EEEE, d MMMM");
