@@ -158,6 +158,96 @@ public final class HolidayMode {
         }
     }
 
+
+    // ---- one-time copies for a holiday (the real automations are never touched) ----
+
+    /** What a holiday needs from one source automation. */
+    public static final class CopyPlan {
+        /** Body of the temporary automation to create, or null when nothing is needed or it is not supported. */
+        public JSONObject body;
+        /** One line per firing: "yyyyMMdd HH:mm". */
+        public final List<String> firings = new ArrayList<>();
+        public final List<String> warnings = new ArrayList<>();
+    }
+
+    /**
+     * Plans a temporary one-time copy of a Shabbat automation for one holiday: a timer that runs on Friday fires
+     * on the evening before the holiday (erev), a timer that runs on Saturday fires on each holiday day. A date
+     * whose weekday the original timer already covers is left to the original, and past dates are dropped.
+     * Only automations whose conditions are all timers are supported.
+     */
+    public static CopyPlan planCopy(JSONObject detail, YomTov.Segment seg, String todayYmd) throws Exception {
+        CopyPlan p = new CopyPlan();
+        JSONArray conds = detail.optJSONArray("conditions");
+        if (conds == null || conds.length() == 0) {
+            p.warnings.add("אין תנאים באוטומציה");
+            return p;
+        }
+        for (int i = 0; i < conds.length(); i++) {
+            JSONObject c = conds.optJSONObject(i);
+            if (c == null || c.optInt("entity_type", -1) != 6) {
+                p.warnings.add("יש תנאי שאינו טיימר: האוטומציה לא נתמכת");
+                return p;
+            }
+        }
+        JSONArray timers = new JSONArray();
+        for (int i = 0; i < conds.length(); i++) {
+            JSONObject t = conds.getJSONObject(i);
+            JSONObject disp = t.optJSONObject("display");
+            String loops = disp == null ? "" : disp.optString("loops", "");
+            if (!valid(loops) || loops.equals("0000000")) {
+                p.warnings.add("טיימר חד-פעמי או לא מוכר: לא מועתק");
+                continue;
+            }
+            boolean fri = loops.charAt(5) == '1', sat = loops.charAt(6) == '1';
+            if (!fri && !sat) {
+                p.warnings.add("טיימר שלא בשישי או בשבת (" + daysLabel(loops) + "): לא מועתק");
+                continue;
+            }
+            List<String> dates = new ArrayList<>();
+            if (fri) dates.add(seg.erev);
+            if (sat) dates.addAll(seg.days);
+            for (String d : dates) {
+                if (d.compareTo(todayYmd) < 0) continue;
+                if (loops.charAt(YomTov.weekday(d) - 1) == '1') continue;   // the original timer already runs that day
+                String time = disp.optString("time", "");
+                String key = d + " " + time;
+                if (p.firings.contains(key)) continue;
+                p.firings.add(key);
+                JSONObject copy = new JSONObject(t.toString());
+                JSONObject cd = copy.getJSONObject("display");
+                cd.put("date", d);
+                cd.put("loops", "0000000");
+                copy.put("order_num", timers.length() + 1);
+                timers.put(copy);
+            }
+        }
+        for (String d : seg.days) {
+            int wd = YomTov.weekday(d);
+            if (wd == java.util.Calendar.FRIDAY || wd == java.util.Calendar.SATURDAY) {
+                p.warnings.add("החג צמוד לשבת: טיימרים של שבת רגילה ממשיכים לרוץ כרגיל");
+                break;
+            }
+        }
+        if (timers.length() == 0) return p;
+        JSONObject body = copyBody(detail);
+        body.put("name", detail.optString("name") + " (חג " + seg.name + ")");
+        body.put("conditions", timers);
+        body.put("match_type", 1);
+        body.remove("condition_rule");
+        JSONArray pre = body.optJSONArray("preconditions");
+        if (pre != null) {
+            for (int i = 0; i < pre.length(); i++) {
+                JSONObject o = pre.optJSONObject(i);
+                if (o != null && "timeCheck".equals(o.optString("cond_type")) && o.optJSONObject("display") != null) {
+                    o.getJSONObject("display").put("loops", "1111111");   // the one-time dates must not be blocked by the weekday window
+                }
+            }
+        }
+        p.body = body;
+        return p;
+    }
+
     /**
      * Checks the automation after a write against what was sent. Returns a problem text, or null when all is
      * well: same number of actions, same name, same loops as {@code expected}.

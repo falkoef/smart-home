@@ -420,6 +420,42 @@ public class ModelTest {
             check(HolidayMode.plan(none, 2).body == null && !HolidayMode.plan(none, 2).notes.isEmpty(), "holiday: no timer -> nothing to do, with a note");
         }
 
+
+        // ---- YomTov table and one-time holiday copies ----
+        {
+            java.util.List<YomTov.Segment> yrh = YomTov.segments("20260901", "20260915");
+            check(yrh.size() == 1 && yrh.get(0).days.size() == 2 && "20260911".equals(yrh.get(0).erev)
+                    && "20260912".equals(yrh.get(0).days.get(0)), "yomtov: Rosh Hashana 2026 is Sat-Sun 12-13.9, erev Fri 11.9");
+            check(YomTov.segments("20270101", "20271231").size() == 7, "yomtov: 2027 has 7 holiday segments in Israel");
+            check(YomTov.weekday("20270422") == Calendar.THURSDAY && "20270421".equals(YomTov.addDays("20270422", -1)), "yomtov: weekday and addDays");
+            check(YomTov.segments("20450101", "20451231").size() == 7, "yomtov: table reaches 2045");
+
+            String src = "{\"name\":\"הדלקת\",\"background\":\"b\",\"match_type\":1,"
+                    + "\"conditions\":[{\"entity_id\":\"timer\",\"entity_type\":6,\"order_num\":1,\"display\":{\"date\":\"20260101\",\"loops\":\"0000010\",\"time\":\"16:30\",\"timezone_id\":\"Asia/Jerusalem\"}},"
+                    + "{\"entity_id\":\"timer\",\"entity_type\":6,\"order_num\":2,\"display\":{\"date\":\"20260101\",\"loops\":\"0000001\",\"time\":\"09:00\",\"timezone_id\":\"Asia/Jerusalem\"}}],"
+                    + "\"preconditions\":[{\"cond_type\":\"timeCheck\",\"display\":{\"start\":\"00:00\",\"end\":\"23:59\",\"loops\":\"0000011\"}}],\"actions\":[{\"action_executor\":\"dpIssue\"}]}";
+            JSONObject ya = new JSONObject(src);
+            YomTov.Segment pesach = YomTov.segments("20270401", "20270425").get(0);   // Thu 22.4.2027, erev Wed
+            HolidayMode.CopyPlan cp = HolidayMode.planCopy(ya, pesach, "20270301");
+            check(cp.firings.size() == 2 && cp.firings.contains("20270421 16:30") && cp.firings.contains("20270422 09:00"),
+                    "copy: Friday timer -> erev Wed, Saturday timer -> chag Thu");
+            JSONArray cc = cp.body.getJSONArray("conditions");
+            check(cc.length() == 2 && "0000000".equals(cc.getJSONObject(0).getJSONObject("display").getString("loops"))
+                    && "20270421".equals(cc.getJSONObject(0).getJSONObject("display").getString("date")), "copy: one-time timers with dates");
+            check(cp.body.getString("name").startsWith("הדלקת (חג") && cp.body.getInt("match_type") == 1, "copy: name marked, match any");
+            check("1111111".equals(cp.body.getJSONArray("preconditions").getJSONObject(0).getJSONObject("display").getString("loops")),
+                    "copy: weekday window opened");
+            check("0000010".equals(ya.getJSONArray("conditions").getJSONObject(0).getJSONObject("display").getString("loops")), "copy: source not mutated");
+
+            YomTov.Segment rh2 = YomTov.segments("20260901", "20260915").get(0);
+            HolidayMode.CopyPlan yc2 = HolidayMode.planCopy(ya, rh2, "20260901");
+            check(yc2.firings.size() == 1 && yc2.firings.contains("20260913 09:00") && !yc2.warnings.isEmpty(),
+                    "copy: Sat-Sun holiday leaves Fri/Sat to the original, only Sunday needs a copy, with a warning");
+            check(HolidayMode.planCopy(ya, pesach, "20270430").body == null, "copy: past dates are dropped");
+            JSONObject dev = new JSONObject("{\"name\":\"n\",\"conditions\":[{\"entity_type\":1,\"display\":{}}],\"actions\":[]}");
+            check(HolidayMode.planCopy(dev, pesach, "20270301").body == null, "copy: non-timer condition is not supported");
+        }
+
         System.out.println(failed == 0 ? "ALL PASSED" : failed + " FAILED");
         System.exit(failed == 0 ? 0 : 1);
     }
