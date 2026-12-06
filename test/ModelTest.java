@@ -412,6 +412,10 @@ public class ModelTest {
             check("".equals(HolidayMode.copyBody(new JSONObject("{\"name\":\"n\"}")).opt("background")), "holiday: missing background is sent as empty string");
             check("x.png".equals(HolidayMode.copyBody(auto).opt("background")), "holiday: a real background is kept");
 
+            JSONObject withDev = new JSONObject("{\"conditions\":[{\"entity_id\":\"timer\",\"entity_type\":6},{\"entity_id\":\"dc\",\"entity_type\":1},{\"entity_id\":\"w\",\"entity_type\":3}],"
+                    + "\"actions\":[{\"action_executor\":\"dpIssue\",\"entity_id\":\"d1\"},{\"action_executor\":\"delay\"},{\"action_executor\":\"dpIssue\",\"entity_id\":\"d1\"},{\"action_executor\":\"irIssue\",\"entity_id\":\"d2\"}]}");
+            check(HolidayMode.deviceIds(withDev).equals(java.util.Arrays.asList("d1", "d2", "dc")), "holiday: deviceIds = action devices + device conditions, no timer/weather");
+
             JSONObject once = new JSONObject("{\"name\":\"n\",\"match_type\":1,\"conditions\":[{\"entity_type\":6,\"display\":{\"loops\":\"0000000\",\"time\":\"10:00\"}}],\"actions\":[]}");
             check(HolidayMode.plan(once, HolidayMode.TUESDAY).body == null, "holiday: one-time timer is skipped");
             JSONObject rule3 = new JSONObject("{\"name\":\"n\",\"match_type\":3,\"condition_rule\":\"1&&2\",\"conditions\":[{\"entity_type\":6,\"display\":{\"loops\":\"0000010\"}}],\"actions\":[]}");
