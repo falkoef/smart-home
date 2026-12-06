@@ -1193,7 +1193,7 @@ public class MainActivity extends Activity {
             left.addView(sub, new LinearLayout.LayoutParams(-1, -2));
         }
 
-        // Set temperature: "24" with a small degree sign on top and ".0" under it (−/+ are in the bar below).
+        // Set temperature: "24" with a small degree sign at the top (−/+ are in the bar below).
         LinearLayout temps = new LinearLayout(this);
         temps.setGravity(Gravity.CENTER_VERTICAL);
         temps.setLayoutDirection(View.LAYOUT_DIRECTION_LTR);
@@ -1201,21 +1201,14 @@ public class MainActivity extends Activity {
         temp.setIncludeFontPadding(false);
         temp.setTextDirection(View.TEXT_DIRECTION_LTR);
         shadow(temp);
-        LinearLayout sup = column();
         TextView deg = Views.text(this, "°", 26, pal.text, true);
         deg.setIncludeFontPadding(false);
-        TextView dec = Views.text(this, ".0", 18, pal.text, true);
-        dec.setIncludeFontPadding(false);
-        for (TextView t : new TextView[]{deg, dec}) {
-            t.setTextDirection(View.TEXT_DIRECTION_LTR);
-            t.setTextAlignment(View.TEXT_ALIGNMENT_VIEW_START);
-            shadow(t);
-        }
-        sup.addView(deg, new LinearLayout.LayoutParams(-2, -2));
-        sup.addView(new View(this), new LinearLayout.LayoutParams(1, dp(tight ? 10 : 16)));
-        sup.addView(dec, new LinearLayout.LayoutParams(-2, -2));
+        deg.setTextDirection(View.TEXT_DIRECTION_LTR);
+        shadow(deg);
         temps.addView(temp);
-        temps.addView(sup, new LinearLayout.LayoutParams(-2, -2));
+        LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(-2, -2);
+        dlp.gravity = Gravity.TOP;
+        temps.addView(deg, dlp);
         LinearLayout.LayoutParams tmlp = new LinearLayout.LayoutParams(-2, -2);
         tmlp.topMargin = dp(tight ? 2 : 6);
         left.addView(temps, tmlp);
