@@ -345,6 +345,13 @@ public class ModelTest {
             check(o.size() == 20 && !"p3.jpg".equals(o.get(0)), "saver order: the photo on screen is not next (seed " + r + ")");
         }
 
+        String h = (String) call("AdminPin", "hash", new Class[]{String.class}, "1234");
+        check((Boolean) call("AdminPin", "verify", new Class[]{String.class, String.class}, "1234", h), "admin pin: right code accepted");
+        check(!(Boolean) call("AdminPin", "verify", new Class[]{String.class, String.class}, "1235", h), "admin pin: wrong code refused");
+        check(!(Boolean) call("AdminPin", "verify", new Class[]{String.class, String.class}, "12345", h), "admin pin: 5 digits refused");
+        check(!(Boolean) call("AdminPin", "valid", new Class[]{String.class}, "12a4"), "admin pin: only digits");
+        check(!h.contains("1234"), "admin pin: stored as a hash");
+
         System.out.println(failed == 0 ? "ALL PASSED" : failed + " FAILED");
         System.exit(failed == 0 ? 0 : 1);
     }

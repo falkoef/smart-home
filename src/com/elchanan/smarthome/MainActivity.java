@@ -139,6 +139,7 @@ public class MainActivity extends Activity {
         applyImmersive();
         if (battery != null) battery.start();
         bumpIdle();
+        lockKiosk();
         gangSynced.clear(); // coming back to the app counts as opening it: re-read Smart Life switch names
         if (onMain) {
             refresh();
@@ -250,8 +251,179 @@ public class MainActivity extends Activity {
         } else if (!onMain && client != null) {
             showMain(false);
             refresh();
+        } else if (pinSet()) {
+            askPin("יציאה מהאפליקציה", this::exitApp);
         } else {
             super.onBackPressed();
+        }
+    }
+
+    // ---------------- kiosk lock: the app can be left only with the 4-digit admin code ----------------
+
+    private static final String PREF_PIN = "admin_pin", PREF_PIN_FAILS = "admin_pin_fails", PREF_PIN_UNTIL = "admin_pin_until";
+    private boolean pinAsked;   // screen pinning is requested once per start (and again after a trip outside)
+
+    private boolean pinSet() {
+        return !prefs.getString(PREF_PIN, "").isEmpty();
+    }
+
+    private boolean deviceOwner() {
+        android.app.admin.DevicePolicyManager dpm = (android.app.admin.DevicePolicyManager) getSystemService(DEVICE_POLICY_SERVICE);
+        return dpm != null && dpm.isDeviceOwnerApp(getPackageName());
+    }
+
+    /** With a code set: lock task (device owner: no way out at all; otherwise screen pinning, asked once). */
+    @SuppressWarnings("deprecation")
+    private void lockKiosk() {
+        if (!pinSet()) return;
+        try {
+            android.app.ActivityManager am = (android.app.ActivityManager) getSystemService(ACTIVITY_SERVICE);
+            if (am.getLockTaskModeState() != android.app.ActivityManager.LOCK_TASK_MODE_NONE) return;
+            boolean owner = deviceOwner();
+            if (owner) {
+                ((android.app.admin.DevicePolicyManager) getSystemService(DEVICE_POLICY_SERVICE)).setLockTaskPackages(
+                        new android.content.ComponentName(this, KioskAdmin.class), new String[]{getPackageName()});
+            } else if (pinAsked) {
+                return;
+            }
+            pinAsked = true;
+            startLockTask();
+        } catch (RuntimeException ignored) {
+            // Not allowed on this device: the Back button is still guarded by the code.
+        }
+    }
+
+    private void unlockKiosk() {
+        pinAsked = false;
+        try {
+            stopLockTask();
+        } catch (RuntimeException ignored) {
+        }
+    }
+
+    private void exitApp() {
+        unlockKiosk();
+        finishAndRemoveTask();
+    }
+
+    /** Runs {@code then} after the admin code (no code set: at once). */
+    private void askPin(String title, Runnable then) {
+        if (!pinSet()) {
+            then.run();
+            return;
+        }
+        long wait = prefs.getLong(PREF_PIN_UNTIL, 0) - System.currentTimeMillis();
+        if (wait > 0) {
+            showToast("יותר מדי ניסיונות. אפשר לנסות שוב בעוד " + (wait / 1000 + 1) + " שניות");
+            return;
+        }
+        EditText code = pinField();
+        AlertDialog d = new AlertDialog.Builder(this, android.R.style.Theme_Material_Light_Dialog_Alert)
+                .setTitle(title)
+                .setMessage("קוד מנהל (4 ספרות)")
+                .setView(code)
+                .setPositiveButton("אישור", null)
+                .setNegativeButton("ביטול", null)
+                .create();
+        d.setOnShowListener(x -> {
+            d.getWindow().setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_VISIBLE);
+            d.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
+                if (AdminPin.verify(code.getText().toString(), prefs.getString(PREF_PIN, ""))) {
+                    prefs.edit().remove(PREF_PIN_FAILS).remove(PREF_PIN_UNTIL).apply();
+                    d.dismiss();
+                    then.run();
+                    return;
+                }
+                int fails = prefs.getInt(PREF_PIN_FAILS, 0) + 1;
+                SharedPreferences.Editor ed = prefs.edit();
+                if (fails >= AdminPin.MAX_TRIES) {
+                    ed.putInt(PREF_PIN_FAILS, 0).putLong(PREF_PIN_UNTIL, System.currentTimeMillis() + AdminPin.LOCKOUT_MS);
+                    d.dismiss();
+                    showToast("הקוד שגוי. הכניסה נחסמה לדקה");
+                } else {
+                    ed.putInt(PREF_PIN_FAILS, fails);
+                    code.setText("");
+                    code.setError("קוד שגוי");
+                }
+                ed.apply();
+            });
+        });
+        d.setOnDismissListener(x -> applyImmersive());
+        d.show();
+    }
+
+    private EditText pinField() {
+        EditText e = new EditText(this);
+        e.setSingleLine(true);
+        e.setInputType(InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_VARIATION_PASSWORD);
+        e.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(4)});
+        e.setTextDirection(View.TEXT_DIRECTION_LTR);
+        e.setGravity(Gravity.CENTER);
+        e.setTextSize(TypedValue.COMPLEX_UNIT_SP, 20);
+        return e;
+    }
+
+    /** The system screens (permissions, browser sign-in) are other apps: they need the lock off, so behind the code. */
+    private void leaveLock(Runnable then) {
+        askPin("יציאה זמנית מהנעילה", () -> {
+            unlockKiosk();
+            then.run();
+        });
+    }
+
+    /** Settings > admin code: set it (the lock starts with it), change it, or remove it, and leave the app. */
+    private void fillPinSection(LinearLayout box) {
+        box.removeAllViews();
+        boolean has = pinSet();
+        box.addView(Views.text(this, has
+                ? "האפליקציה נעולה: אי אפשר לצאת ממנה או לסגור אותה בלי הקוד."
+                : "אין קוד מנהל, ולכן אפשר לצאת מהאפליקציה בחופשיות. הגדרת קוד (4 ספרות) נועלת אותה: "
+                + "יציאה וסגירה רק אחרי הקוד.", 13, pal.sub, false));
+        if (has) {
+            box.addView(Views.text(this, deviceOwner() ? "נעילה מלאה (Device Owner) פעילה."
+                    : "נעילה חלקית (הצמדת מסך). לנעילה מלאה ראו את ה-README.", 13, pal.sub, false));
+        }
+        EditText a = pinField(), b = pinField();
+        a.setTextColor(pal.text);
+        b.setTextColor(pal.text);
+        a.setHint("קוד חדש");
+        b.setHint("אימות הקוד");
+        a.setHintTextColor(pal.sub);
+        b.setHintTextColor(pal.sub);
+        TextView res = Views.text(this, "", 13, pal.error, false);
+        box.addView(a, topLp(-1, -2, dp(10)));
+        box.addView(b, topLp(-1, -2, dp(4)));
+        Button set = primary(has ? "שינוי קוד" : "הגדרת קוד ונעילה");
+        box.addView(set, topLp(-1, dp(50), dp(8)));
+        box.addView(res);
+        set.setOnClickListener(v -> {
+            String x = a.getText().toString();
+            if (!AdminPin.valid(x)) {
+                res.setText("הקוד חייב להיות 4 ספרות.");
+            } else if (!x.equals(b.getText().toString())) {
+                res.setText("שני הקודים לא זהים.");
+            } else {
+                Runnable save = () -> {
+                    prefs.edit().putString(PREF_PIN, AdminPin.hash(x)).remove(PREF_PIN_FAILS).remove(PREF_PIN_UNTIL).apply();
+                    showToast("הקוד נשמר");
+                    fillPinSection(box);
+                    lockKiosk();
+                };
+                if (has) askPin("שינוי קוד", save);
+                else save.run();
+            }
+        });
+        if (has) {
+            Button out = secondary("יציאה מהאפליקציה");
+            box.addView(out, topLp(-1, dp(50), dp(10)));
+            out.setOnClickListener(v -> askPin("יציאה מהאפליקציה", this::exitApp));
+            Button off = secondary("הסרת הקוד ופתיחת הנעילה");
+            box.addView(off, topLp(-1, dp(50), dp(10)));
+            off.setOnClickListener(v -> askPin("הסרת הקוד", () -> {
+                unlockKiosk();
+                prefs.edit().remove(PREF_PIN).remove(PREF_PIN_FAILS).remove(PREF_PIN_UNTIL).apply();
+                fillPinSection(box);
+            }));
         }
     }
 
@@ -1863,6 +2035,13 @@ public class MainActivity extends Activity {
         look.addView(seg);
         c.addView(look, cardLp());
 
+        // --- admin code / kiosk lock ---
+        LinearLayout lock = section("קוד מנהל ונעילה");
+        LinearLayout lockBody = column();
+        lock.addView(lockBody);
+        fillPinSection(lockBody);
+        c.addView(lock, cardLp());
+
         // --- Tuya ---
         LinearLayout tuya = section("חיבור ל-Tuya Cloud");
         TextView help = Views.text(this, "את הפרטים לוקחים מהפרויקט ב-iot.tuya.com ← Cloud ← Overview "
@@ -2061,7 +2240,11 @@ public class MainActivity extends Activity {
         TextView ures = Views.text(this, "", 13, pal.sub, false);
         ures.setPadding(0, dp(10), 0, 0);
         upd.addView(ures);
-        download.setOnClickListener(v -> startUpdate(download, ures));
+        download.setOnClickListener(v -> {
+            // A first update can show the system's install dialog, which pinning blocks: behind the code.
+            if (!pinSet() || deviceOwner()) startUpdate(download, ures);
+            else leaveLock(() -> startUpdate(download, ures));
+        });
         if (!canRelaunch()) {
             // One-time permission, so the app can reopen itself once an update is installed.
             TextView rhelp = Views.text(this, "כדי שהאפליקציה תיפתח מחדש לבד אחרי עדכון, צריך לאשר פעם אחת "
@@ -2072,14 +2255,14 @@ public class MainActivity extends Activity {
             LinearLayout.LayoutParams relp = new LinearLayout.LayoutParams(-1, dp(50));
             relp.topMargin = dp(10);
             upd.addView(relaunch, relp);
-            relaunch.setOnClickListener(v -> {
+            relaunch.setOnClickListener(v -> leaveLock(() -> {
                 try {
                     startActivity(new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
                             Uri.parse("package:" + getPackageName())));
                 } catch (ActivityNotFoundException e) {
                     android.widget.Toast.makeText(this, "לא ניתן לפתוח את מסך ההרשאה", android.widget.Toast.LENGTH_LONG).show();
                 }
-            });
+            }));
         }
         c.addView(upd, cardLp());
 
@@ -2266,7 +2449,7 @@ public class MainActivity extends Activity {
                 if (PhotoFrame.busy()) return;
                 result.setTextColor(pal.sub);
                 result.setText("פותח את Google Photos…");
-                PhotoFrame.pick(getApplicationContext(), prefs, photoSide(), photoSide(), front);
+                leaveLock(() -> PhotoFrame.pick(getApplicationContext(), prefs, photoSide(), photoSide(), front));
             });
             Button out = secondary("התנתקות מחשבון Google");
             out.setOnClickListener(v -> new AlertDialog.Builder(this, android.R.style.Theme_Material_Light_Dialog_Alert)
@@ -2315,7 +2498,7 @@ public class MainActivity extends Activity {
             prefs.edit().putString(PhotoFrame.PREF_CLIENT_ID, idV).apply();
             result.setTextColor(pal.sub);
             result.setText("פותח דפדפן…");
-            PhotoFrame.signIn(getApplicationContext(), prefs, front);
+            leaveLock(() -> PhotoFrame.signIn(getApplicationContext(), prefs, front));
         });
     }
 
@@ -2573,11 +2756,13 @@ public class MainActivity extends Activity {
         if (Build.VERSION.SDK_INT >= 26 && !getPackageManager().canRequestPackageInstalls()) {
             status.setTextColor(pal.error);
             status.setText("פעם אחת צריך לאשר: במסך שנפתח מפעילים \"התרה מהמקור הזה\", חוזרים ולוחצים שוב.");
-            try {
-                startActivity(new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
-                        Uri.parse("package:" + getPackageName())));
-            } catch (ActivityNotFoundException ignored) {
-            }
+            leaveLock(() -> {
+                try {
+                    startActivity(new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                            Uri.parse("package:" + getPackageName())));
+                } catch (ActivityNotFoundException ignored) {
+                }
+            });
             return;
         }
         button.setEnabled(false);

@@ -76,7 +76,9 @@ public class ShotTest {
             ShadowLooper.idleMainLooper();
             fixHs(root);
         }
-        sv.scrollTo(0, col.getChildAt(4).getTop() - 40); // 0 title, 1 look, 2 tuya, 3 weather, 4 saver
+        sv.scrollTo(0, col.getChildAt(2).getTop() - 40); // 0 title, 1 look, 2 admin code, 3 tuya, 4 weather, 5 saver
+        snap(root, w, h, "settings_lock");
+        sv.scrollTo(0, col.getChildAt(5).getTop() - 40);
         snap(root, w, h, "settings_saver");
     }
 
