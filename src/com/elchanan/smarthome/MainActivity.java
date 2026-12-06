@@ -632,7 +632,7 @@ public class MainActivity extends Activity {
     private FrameLayout newRoot(Palette bgFrom) {
         FrameLayout r = new FrameLayout(this);
         r.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
-        Glass.Background g = new Glass.Background(pal);
+        Glass.Background g = new Glass.Background(getResources(), pal);
         r.setBackground(g);
         if (bgFrom != pal) {
             g.setColors(bgFrom.top, bgFrom.bottom);

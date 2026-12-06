@@ -1,5 +1,8 @@
 package com.elchanan.smarthome;
 
+import android.content.res.Resources;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
 import android.graphics.Canvas;
 import android.graphics.ColorFilter;
 import android.graphics.ColorMatrix;
@@ -15,8 +18,7 @@ import android.graphics.drawable.GradientDrawable;
 
 /**
  * The "warm glass" look. Real backdrop blur is not available on a plain View, so the background is
- * drawn already soft (radial glows, like an out-of-focus lamp-lit room) and the cards are
- * translucent with a light border. Works from API 24.
+ * a photo blurred offline and the cards are translucent with a light border. Works from API 24.
  */
 final class Glass {
     private Glass() {}
@@ -89,16 +91,24 @@ final class Glass {
         return new ColorMatrixColorFilter(m);
     }
 
-    /** Soft, out-of-focus room behind the glass. */
+    /**
+     * Blurred painting (res/drawable-nodpi/bg_sails.jpg, blurred offline) behind the glass, drawn
+     * centre-crop, with a theme-coloured scrim on top so the cards and text stay readable.
+     */
     static final class Background extends Drawable {
-        private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private static Bitmap photo; // decoded once, shared by every rebuild of the root view
+        private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
+        private final Rect src = new Rect();
         private int top, bottom;
         private final Palette p;
+        private final Bitmap bmp;
 
-        Background(Palette p) {
+        Background(Resources res, Palette p) {
             this.p = p;
             top = p.top;
             bottom = p.bottom;
+            if (photo == null) photo = BitmapFactory.decodeResource(res, R.drawable.bg_sails);
+            bmp = photo;
         }
 
         void setColors(int top, int bottom) {
@@ -111,30 +121,30 @@ final class Glass {
         public void draw(Canvas c) {
             Rect b = getBounds();
             float w = b.width(), h = b.height();
-            paint.setShader(new LinearGradient(0, 0, 0, h, top, bottom, Shader.TileMode.CLAMP));
+            if (w <= 0 || h <= 0) return;
+            if (bmp != null) {
+                // centre-crop: the largest part of the bitmap with the screen's aspect ratio
+                float bw = bmp.getWidth(), bh = bmp.getHeight();
+                float k = Math.min(bw / w, bh / h);
+                int sw = Math.round(w * k), sh = Math.round(h * k);
+                int sx = Math.round((bw - sw) / 2f), sy = Math.round((bh - sh) / 2f);
+                src.set(sx, sy, sx + sw, sy + sh);
+                c.drawBitmap(bmp, src, b, paint);
+            } else {
+                paint.setShader(new LinearGradient(0, 0, 0, h, top, bottom, Shader.TileMode.CLAMP));
+                c.drawRect(b, paint);
+            }
+            // scrim in the theme colours (animated by setColors when the theme changes)
+            int a = p.dark ? 0x80000000 : 0x59000000;
+            paint.setShader(new LinearGradient(0, 0, 0, h, (top & 0x00FFFFFF) | a, (bottom & 0x00FFFFFF) | a,
+                    Shader.TileMode.CLAMP));
             c.drawRect(b, paint);
-            // window light (left), lamp glow (centre-right), small lamp, teal reflection, warm floor
-            glow(c, w * 0.17f, h * 0.30f, w * 0.20f, p.glowCool);
-            glow(c, w * 0.62f, h * 0.33f, w * 0.24f, p.glowWarm);
-            glow(c, w * 0.85f, h * 0.27f, w * 0.10f, p.glowWarm);
-            glow(c, w * 0.43f, h * 0.83f, w * 0.13f, p.glowTeal);
-            glow(c, w * 0.70f, h * 0.78f, w * 0.26f, (p.glowWarm & 0x00FFFFFF) | 0x40000000);
-            // bokeh dots
-            glow(c, w * 0.48f, h * 0.12f, w * 0.015f, 0xCCFFD27A);
-            glow(c, w * 0.77f, h * 0.09f, w * 0.012f, 0xB3FFCC70);
             // vignette
             paint.setShader(new RadialGradient(w / 2f, h * 0.42f, Math.max(w, h) * 0.75f,
-                    new int[]{0x00000000, 0x00000000, p.dark ? 0x99000000 : 0x33000000},
+                    new int[]{0x00000000, 0x00000000, p.dark ? 0x99000000 : 0x26000000},
                     new float[]{0f, 0.45f, 1f}, Shader.TileMode.CLAMP));
             c.drawRect(b, paint);
             paint.setShader(null);
-        }
-
-        private void glow(Canvas c, float x, float y, float r, int color) {
-            if (r <= 0) return;
-            paint.setShader(new RadialGradient(x, y, r, new int[]{color, color & 0x00FFFFFF},
-                    null, Shader.TileMode.CLAMP));
-            c.drawCircle(x, y, r, paint);
         }
 
         @Override public void setAlpha(int alpha) { }
