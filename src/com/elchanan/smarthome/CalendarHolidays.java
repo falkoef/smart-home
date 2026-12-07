@@ -29,6 +29,8 @@ final class CalendarHolidays {
     private static final int TISHREI = 1, KISLEV = 3, TEVET = 4, SHEVAT = 5, ADAR = 6, NISAN = 7, IYAR = 8, SIVAN = 9,
             TAMUZ = 10, AV = 11;
 
+    private static final String[] ORD = {"", "ראשון", "שני", "שלישי", "רביעי", "חמישי", "שישי", "שביעי", "שמיני"};
+
     private static final int FRIDAY = 5, SATURDAY = 6, SUNDAY = 0, MONDAY = 1;
 
     /** The items of the day with this Rata Die, in the order they should be shown. */
@@ -53,7 +55,7 @@ final class CalendarHolidays {
             case TEVET: {
                 long first = HebrewDate.ofHebrew(hy, 3, 25);   // 25 Kislev
                 long n = rd - first + 1;
-                if (n >= 1 && n <= 8) out.add(new Item("חנוכה · נר " + n, MOED, ""));
+                if (n >= 1 && n <= 8) out.add(new Item("יום " + ORD[(int) n] + " של חנוכה", MOED, ""));
                 if (m == TEVET && hd == 10) out.add(new Item("עשרה בטבת", FAST, "fast"));
                 break;
             }
@@ -61,9 +63,7 @@ final class CalendarHolidays {
                 if (hd == 15) out.add(new Item("ט״ו בשבט", MOED, ""));
                 break;
             case ADAR:
-                if (adar1) {
-                    if (hd == 14) out.add(new Item("פורים קטן", MOED, ""));
-                } else {
+                if (!adar1) {
                     boolean esther = HebrewDate.weekday(HebrewDate.ofHebrew(hy, pos, 13)) == SATURDAY;
                     if (hd == (esther ? 11 : 13)) out.add(new Item("תענית אסתר", FAST, "fast"));
                     if (hd == 14) out.add(new Item("פורים", MOED, ""));

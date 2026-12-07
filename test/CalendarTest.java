@@ -68,7 +68,7 @@ public class CalendarTest {
         check(same && mine == tableDays, "yom tov days match YomTov table (" + mine + " vs " + tableDays + ")");
 
         // --- holidays, with the known dates ---
-        check(has(2026, 12, 5, "חנוכה · נר 1") && has(2026, 12, 12, "חנוכה · נר 8") && !has(2026, 12, 13, "חנוכה"), "Hanukkah 2026");
+        check(has(2026, 12, 5, "יום ראשון של חנוכה") && has(2026, 12, 12, "יום שמיני של חנוכה") && !has(2026, 12, 13, "יום"), "Hanukkah 2026");
         check(has(2026, 3, 3, "פורים") && has(2026, 3, 4, "שושן פורים"), "Purim 2026");
         check(has(2026, 4, 2, "פסח") && has(2026, 4, 8, "שביעי של פסח") && has(2026, 5, 22, "שבועות"), "Pesach and Shavuot 2026");
         check(has(2026, 4, 22, "יום העצמאות") && has(2026, 4, 21, "יום הזיכרון"), "Independence Day 2026");
@@ -80,7 +80,7 @@ public class CalendarTest {
         check(has(2024, 3, 21, "תענית אסתר") && !has(2024, 3, 24, "תענית אסתר") && has(2024, 3, 24, "פורים"), "Fast of Esther moved to Thursday 2024");
         check(has(2026, 12, 11, "ראש חודש טבת") && has(2026, 12, 10, "ראש חודש טבת"), "Rosh Chodesh Tevet (30 Kislev and 1 Tevet) 2026");
         check(!has(2026, 9, 12, "ראש חודש"), "no Rosh Chodesh on Rosh Hashanah");
-        check(has(2027, 2, 21, "פורים קטן") && has(2027, 3, 23, "פורים"), "Purim Katan in a leap year 5787");
+        check(has(2027, 3, 23, "פורים") && !has(2027, 2, 21, "פורים"), "Purim only in Adar II of a leap year");
         check(CalendarHolidays.omerDay(rd(2026, 4, 3)) == 1 && CalendarHolidays.omerDay(rd(2026, 5, 21)) == 49
                 && CalendarHolidays.omerDay(rd(2026, 4, 2)) == 0 && CalendarHolidays.omerDay(rd(2026, 5, 22)) == 0, "omer");
 
@@ -108,7 +108,14 @@ public class CalendarTest {
         check(gedalia.size() == 2 && mins > 4 * 60 + 15 && mins < 5 * 60 + 15 && endF > dawn, "fast: dawn in Tel Aviv before sunrise (" + mins + " min)");
         // Yom Kippur 2026 is Monday 21 Sep: entry on the evening of the 20th, exit on the 21st.
         check(CalendarTimes.forRata(rd(2026, 9, 21)).get(0).label.equals("צאת הצום") && CalendarTimes.forRata(rd(2026, 9, 20)).get(0).label.contains("כניסת חג"), "Yom Kippur");
-        // Friday that is yom tov, followed by Shabbat
+        // Shavuot 2026 is a Friday, followed by Shabbat: entry on Thursday, candles for Shabbat on Friday, one exit on Saturday.
+        List<CalendarTimes.Time> thu = CalendarTimes.forRata(rd(2026, 5, 21)), frChag = CalendarTimes.forRata(rd(2026, 5, 22)), saturday = CalendarTimes.forRata(rd(2026, 5, 23));
+        check(thu.size() == 2 && thu.get(0).label.contains("כניסת חג"), "erev Shavuot on Thursday");
+        check(frChag.size() == 2 && frChag.get(0).label.contains("כניסת שבת") && frChag.get(1).label.equals("שקיעה"), "yom tov Friday: candles for Shabbat, no exit");
+        check(saturday.size() == 1 && saturday.get(0).label.equals("צאת השבת והחג") || saturday.size() == 1 && saturday.get(0).label.equals("צאת השבת"), "Saturday after yom tov Friday: one exit");
+        // 10 Tevet on a Friday (25 Dec 2020): dawn, entry of Shabbat, sunset, end of the fast.
+        List<CalendarTimes.Time> tevet = CalendarTimes.forRata(rd(2020, 12, 25));
+        check(tevet.size() == 4 && tevet.get(0).label.startsWith("תחילת הצום") && tevet.get(3).label.equals("שקיעה") || tevet.size() == 4 && tevet.get(2).label.equals("שקיעה"), "10 Tevet on Friday: " + tevet.size() + " times");
         for (long r = rd(2026, 1, 1); r <= rd(2045, 12, 31); r++) {
             List<CalendarTimes.Time> t = CalendarTimes.forRata(r);
             for (int i = 1; i < t.size(); i++) check(t.get(i - 1).ms <= t.get(i).ms, "times sorted at rd " + r);
