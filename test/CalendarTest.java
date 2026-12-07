@@ -121,6 +121,30 @@ public class CalendarTest {
             for (int i = 1; i < t.size(); i++) check(t.get(i - 1).ms <= t.get(i).ms, "times sorted at rd " + r);
         }
 
+        // --- upcoming-events list ---
+        {
+            long today = rd(2026, 12, 7);   // Monday, 3rd day of Hanukkah
+            CalendarEvents ce = new CalendarEvents();
+            ce.add("עבר", today - 1, CalendarEvents.ALL_DAY);
+            ce.add("רופא", today + 2, 16 * 60);
+            List<CalendarAgenda.Row> rows = CalendarAgenda.build(today, ce, new FamilyEvents());
+            int hanukkah = 0, tevet10 = 0, past = 0, doctor = 0;
+            long prev = 0;
+            boolean sorted = true;
+            for (CalendarAgenda.Row r : rows) {
+                if (r.text.equals("חנוכה")) { hanukkah++; check(r.rd == today && r.endRd == rd(2026, 12, 12), "Hanukkah range " + r.rd + ".." + r.endRd); }
+                if (r.text.equals("עשרה בטבת")) tevet10++;
+                if (r.text.equals("עבר")) past++;
+                if (r.text.equals("רופא")) doctor++;
+                if (r.text.startsWith("ראש חודש")) check(false, "Rosh Chodesh in list");
+                if (r.rd < prev) sorted = false;
+                prev = r.rd;
+            }
+            check(hanukkah == 1 && tevet10 == 1 && past == 0 && doctor == 1, "agenda rows: " + hanukkah + tevet10 + past + doctor);
+            check(sorted, "agenda sorted by day");
+            check(CalendarAgenda.relative(today, today).equals("היום") && CalendarAgenda.relative(today, today + 1).equals("מחר")
+                    && CalendarAgenda.relative(today, today + 5).equals("בעוד 5 ימים"), "relative day text");
+        }
         if (failed > 0) {
             System.out.println(failed + " calendar test(s) failed");
             System.exit(1);

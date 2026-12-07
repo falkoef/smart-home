@@ -776,6 +776,8 @@ public class ShotTest {
     @Test public void calendarEventDialogTablet8() throws Exception { calendarData("iw-w960dp-h520dp-land-xhdpi", 1920, 1040, "calendar_event_dialog_tablet8", 0, 0, "event"); }
     @Test public void calendarEventDialogPhone() throws Exception { calendarData("iw-w392dp-h850dp-port-xxhdpi", 1176, 2550, "calendar_event_dialog_phone", 0, 0, "event"); }
     @Test public void calendarFamilyListTablet8() throws Exception { calendarData("iw-w960dp-h520dp-land-xhdpi", 1920, 1040, "calendar_family_list_tablet8", 1, 0, "familylist"); }
+    @Test public void calendarAgendaTablet8() throws Exception { calendarData("iw-w960dp-h520dp-land-xhdpi", 1920, 1040, "calendar_agenda_tablet8", 1, 0, "agenda"); }
+    @Test public void calendarAgendaPhone() throws Exception { calendarData("iw-w392dp-h850dp-port-xxhdpi", 1176, 2550, "calendar_agenda_phone", 1, 0, "agenda"); }
     @Test public void calendarFamilyEditTablet8() throws Exception { calendarData("iw-w960dp-h520dp-land-xhdpi", 1920, 1040, "calendar_family_edit_tablet8", 1, 0, "familyedit"); }
     @Test public void calendarFamilyEditHebrewTablet8() throws Exception { calendarData("iw-w960dp-h520dp-land-xhdpi", 1920, 1040, "calendar_family_edit_hebrew_tablet8", 1, 0, "familyhebrew"); }
     @Test public void calendarFamilyEditHebrewPhone() throws Exception { calendarData("iw-w392dp-h850dp-port-xxhdpi", 1176, 2550, "calendar_family_edit_hebrew_phone", 1, 0, "familyhebrew"); }
@@ -811,6 +813,11 @@ public class ShotTest {
         set(a, "calAnchor", (Long) get(a, "calAnchor") + dayOffset);
         java.lang.reflect.Method rd = MainActivity.class.getDeclaredMethod("render");
         rd.setAccessible(true); rd.invoke(a);
+        if ("agenda".equals(what)) {
+            java.lang.reflect.Method tg = MainActivity.class.getDeclaredMethod("render");
+            set(a, "calListOpen", true);
+            tg.setAccessible(true); tg.invoke(a);
+        }
         if ("event".equals(what)) {
             for (java.lang.reflect.Method m : MainActivity.class.getDeclaredMethods()) if (m.getName().equals("eventDialog")) { m.setAccessible(true); m.invoke(a, "e1", HebrewDate.rata(2026, 12, 7), null); }
         } else if (what != null && what.startsWith("family")) {

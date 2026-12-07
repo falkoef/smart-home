@@ -4338,6 +4338,8 @@ public class MainActivity extends Activity {
     private long calAnchor;
     /** A day was tapped: show the day view this once, without changing the remembered view. */
     private boolean calDayOnce;
+    /** The upcoming-events list is shown in place of the calendar body (not saved). */
+    private boolean calListOpen;
 
     /** Today's Rata Die in Tel Aviv (the fixed clock of the screenshot renders when set). */
     private long calToday() {
@@ -4369,12 +4371,18 @@ public class MainActivity extends Activity {
 
     private void openCalendar() {
         calendarOpen = true;
+        calListOpen = false;
         calDayOnce = false;
         calAnchor = calToday();
         render();
     }
 
     private void closeCalendar() {
+        if (calListOpen) {   // back from the events list goes to the calendar first
+            calListOpen = false;
+            render();
+            return;
+        }
         if (schoolSheet != null) schoolSheet.dismiss();
         schoolSheet = null;
         calendarOpen = false;
@@ -4767,10 +4775,11 @@ public class MainActivity extends Activity {
     }
 
     private void buildCalendar() {
-        CalendarScreen.build(this, pal, content, calDayOnce ? CalendarScreen.DAY : store.calendarView, calAnchor, calToday(), wide(), new CalendarScreen.Host() {
+        CalendarScreen.build(this, pal, content, calDayOnce ? CalendarScreen.DAY : store.calendarView, calAnchor, calToday(), wide(), calListOpen, new CalendarScreen.Host() {
             @Override public void back() { closeCalendar(); }
             @Override public void setView(int view) {
                 calDayOnce = false;
+                calListOpen = false;
                 store.calendarView = view;
                 store.save();
                 render();
@@ -4784,6 +4793,7 @@ public class MainActivity extends Activity {
                 render();
             }
             @Override public void openDay(long rd) {
+                calListOpen = false;
                 calAnchor = rd;
                 calDayOnce = true;   // shown once, not saved as the chosen view
                 render();
@@ -4796,6 +4806,11 @@ public class MainActivity extends Activity {
                 if (e != null) eventDialog(id, e.rd, null);
             }
             @Override public void openFamily() { familyList(); }
+            @Override public void toggleList() {
+                calListOpen = !calListOpen;
+                render();
+            }
+            @Override public List<CalendarAgenda.Row> agenda() { return CalendarAgenda.build(calToday(), calEvents(), family()); }
         });
     }
 
