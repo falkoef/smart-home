@@ -141,15 +141,15 @@ final class ScreenSaver extends FrameLayout {
         // Holiday greeting, top centre (only on holiday days).
         holiday = new android.widget.LinearLayout(c);
         holiday.setOrientation(android.widget.LinearLayout.HORIZONTAL);
-        holiday.setLayoutDirection(View.LAYOUT_DIRECTION_RTL); // the icon first, on the right
+        holiday.setLayoutDirection(View.LAYOUT_DIRECTION_RTL); // reads right to left: the text, then the icon at its end
         holiday.setGravity(Gravity.CENTER_VERTICAL);
         holiday.setVisibility(View.GONE);
         holidayIcon = new HolidayIcon(c);
-        holiday.addView(holidayIcon, new android.widget.LinearLayout.LayoutParams(-2, dp(big ? 46 : 32)));
         holidayText = greetingText(c, big ? 26 : 17);
-        android.widget.LinearLayout.LayoutParams tlp = new android.widget.LinearLayout.LayoutParams(-2, -2);
-        tlp.rightMargin = dp(10);
-        holiday.addView(holidayText, tlp);
+        holiday.addView(holidayText, new android.widget.LinearLayout.LayoutParams(-2, -2));
+        android.widget.LinearLayout.LayoutParams ilp = new android.widget.LinearLayout.LayoutParams(-2, dp(big ? 46 : 32));
+        ilp.setMarginStart(dp(10)); // the icon after the text (to its left, as the text reads right to left)
+        holiday.addView(holidayIcon, ilp);
         // Phone: under the battery chip (which sits top right and would be too close to a centred line); tablet: top.
         LayoutParams hlp = new LayoutParams(-2, -2, Gravity.TOP | Gravity.CENTER_HORIZONTAL);
         hlp.topMargin = dp(big ? 18 : 64);
