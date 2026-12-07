@@ -171,6 +171,8 @@ final class ScreenSaver extends FrameLayout {
         hlp.topMargin = dp(big ? 18 : 64);
         addView(holiday, hlp);
         familyLine = greetingText(c, big ? 24 : 16);
+        familyLine.setSingleLine(false);
+        familyLine.setMaxLines(2);
         familyLine.setVisibility(View.GONE);
         addView(familyLine, new LayoutParams(-2, -2, Gravity.TOP | Gravity.CENTER_HORIZONTAL));
         shadeTopDp = big ? 84 : 112;

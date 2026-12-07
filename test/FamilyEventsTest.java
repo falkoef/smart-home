@@ -81,12 +81,37 @@ public class FamilyEventsTest {
             if (HebrewDate.isLeap(y) && leapYear == 0) leapYear = y;
             if (HebrewDate.monthLength(y, 2) == 29 && shortCheshvan == 0) shortCheshvan = y;
         }
-        int[] born30Cheshvan = {5700, 2, 30};   // 5700: Cheshvan 30 exists (check below)
-        check(HebrewDate.monthLength(5700, 2) == 30 && shortCheshvan != 0 && plain != 0 && leapYear != 0, "setup: a long Cheshvan and a short one exist");
-        int[] t = FamilyEvents.hebrewTarget(born30Cheshvan, shortCheshvan, false);
+        // 30 Cheshvan: a birthday moves forward to 1 Kislev; a memorial follows the first anniversary (Hebcal hdate).
+        int longOrigin = 0, shortOrigin = 0, longTarget = 0;
+        for (int y = 5700; y < 5800; y++) {
+            boolean cLong = HebrewDate.monthLength(y, 2) == 30, nextLong = HebrewDate.monthLength(y + 1, 2) == 30;
+            if (cLong && !nextLong && shortOrigin == 0) shortOrigin = y;   // first anniversary short
+            if (cLong && nextLong && longOrigin == 0) longOrigin = y;      // first anniversary long
+            if (cLong && longTarget == 0) longTarget = y;
+        }
+        check(shortOrigin != 0 && longOrigin != 0 && shortCheshvan != 0 && plain != 0 && leapYear != 0, "setup: long and short Cheshvan years exist");
+        int[] t = FamilyEvents.hebrewTarget(new int[]{longOrigin, 2, 30}, shortCheshvan, false);
         check(t[0] == 3 && t[1] == 1, "birthday on 30 Cheshvan in a short Cheshvan: 1 Kislev");
-        t = FamilyEvents.hebrewTarget(born30Cheshvan, shortCheshvan, true);
-        check(t[0] == 2 && t[1] == 29, "memorial on 30 Cheshvan in a short year: 29 Cheshvan");
+        t = FamilyEvents.hebrewTarget(new int[]{longOrigin, 2, 30}, shortCheshvan, true);
+        check(t[0] == 3 && t[1] == 1, "memorial 30 Cheshvan, first anniversary long, short target: 1 Kislev");
+        t = FamilyEvents.hebrewTarget(new int[]{shortOrigin, 2, 30}, shortCheshvan, true);
+        check(t[0] == 2 && t[1] == 29, "memorial 30 Cheshvan, first anniversary short, short target: the day before 1 Kislev = 29 Cheshvan");
+        t = FamilyEvents.hebrewTarget(new int[]{shortOrigin, 2, 30}, longTarget, true);
+        check(t[0] == 2 && t[1] == 30, "memorial 30 Cheshvan, first anniversary short, long target: the day before 1 Kislev = 30 Cheshvan");
+        // memorial in Adar of a plain year: Adar I in a leap year (the same month number); Adar II: the last month
+        t = FamilyEvents.hebrewTarget(new int[]{plain, 6, 14}, leapYear, true);
+        check(t[0] == 6 && t[1] == 14, "memorial in Adar of a plain year, leap target: Adar I");
+        t = FamilyEvents.hebrewTarget(new int[]{leapYear, 7, 14}, leapYear, true);
+        check(t[0] == 7 && t[1] == 14, "memorial in Adar II, leap target: Adar II");
+        t = FamilyEvents.hebrewTarget(new int[]{leapYear, 7, 14}, plain, true);
+        check(t[0] == 6 && t[1] == 14, "memorial in Adar II, plain target: Adar");
+        // no memorial in the year of the death; the original day of a birthday is shown once
+        FamilyEvents mm = new FamilyEvents();
+        mm.add("זיכרון", FamilyEvents.MEMORIAL, false, 2020, 5, 5, FamilyEvents.BOTH);
+        check(mm.on(rd(2020, 5, 5)).isEmpty() && mm.on(rd(2021, 5, 5)).size() == 1, "memorial: nothing on the day of death itself");
+        FamilyEvents bb = new FamilyEvents();
+        bb.add("יום הולדת", FamilyEvents.BIRTHDAY, false, 2020, 5, 5, FamilyEvents.BOTH);
+        check(bb.on(rd(2020, 5, 5)).size() == 1, "birthday: the original day appears once");
         int[] adar2 = {leapYear, 7, 14};   // 14 Adar II
         t = FamilyEvents.hebrewTarget(adar2, plain, false);
         check(t[0] == 6 && t[1] == 14, "Adar II origin in a plain year: Adar");

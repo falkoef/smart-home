@@ -620,6 +620,7 @@ public class ShotTest {
     @Test public void calendarEventDialogPhone() throws Exception { calendarData("iw-w392dp-h850dp-port-xxhdpi", 1176, 2550, "calendar_event_dialog_phone", 0, 0, "event"); }
     @Test public void calendarFamilyListTablet8() throws Exception { calendarData("iw-w960dp-h520dp-land-xhdpi", 1920, 1040, "calendar_family_list_tablet8", 1, 0, "familylist"); }
     @Test public void calendarFamilyEditTablet8() throws Exception { calendarData("iw-w960dp-h520dp-land-xhdpi", 1920, 1040, "calendar_family_edit_tablet8", 1, 0, "familyedit"); }
+    @Test public void calendarFamilyEditHebrewTablet8() throws Exception { calendarData("iw-w960dp-h520dp-land-xhdpi", 1920, 1040, "calendar_family_edit_hebrew_tablet8", 1, 0, "familyhebrew"); }
     @Test public void calendarFamilyEditHebrewPhone() throws Exception { calendarData("iw-w392dp-h850dp-port-xxhdpi", 1176, 2550, "calendar_family_edit_hebrew_phone", 1, 0, "familyhebrew"); }
     @Test public void saverFamilyTablet() throws Exception { shabbat(2026, 11, 7, 10, 15); saverFamily = true; saver("iw-w960dp-h520dp-land-xhdpi", 1920, 1040, "saver_family_tablet8"); saverFamily = false; }
     @Test public void saverFamilyPhone() throws Exception { shabbat(2026, 11, 7, 10, 15); saverFamily = true; saver("iw-w392dp-h850dp-port-xxhdpi", 1176, 2550, "saver_family_phone"); saverFamily = false; }

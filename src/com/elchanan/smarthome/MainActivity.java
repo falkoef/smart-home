@@ -4375,7 +4375,8 @@ public class MainActivity extends Activity {
             final int ii = i;
             chips[i] = schoolChip(labels[i], i == selected);
             chips[i].setTextSize(TypedValue.COMPLEX_UNIT_SP, labels.length > 3 ? 14 : 16);
-            chips[i].setPadding(dp(labels.length > 3 ? 6 : 14), dp(6), dp(labels.length > 3 ? 6 : 14), dp(6));
+            chips[i].setPadding(dp(labels.length > 3 ? 6 : 14), dp(wide() ? 2 : 6), dp(labels.length > 3 ? 6 : 14), dp(wide() ? 2 : 6));
+            chips[i].setMinHeight(dp(wide() ? 34 : 40));
             chips[i].setSingleLine(true);
             chips[i].setOnClickListener(v -> {
                 for (int j = 0; j < chips.length; j++) {
@@ -4413,6 +4414,8 @@ public class MainActivity extends Activity {
         if (sh == null) return;
         final EditText name = schoolField("למשל: יום הולדת סבתא", d.name);
         sh.add(name);
+        final java.util.List<EditText> fields = new java.util.ArrayList<>();
+        fields.add(name);
         sh.section("סוג");
         sh.add(optionRow(FamilyEvents.TYPES, d.type, i -> d.type = i));
         sh.section("התאריך המקורי הוא");
@@ -4427,9 +4430,19 @@ public class MainActivity extends Activity {
         final EditText greg = schoolField("יום/חודש/שנה, למשל 15/03/1990", d.greg);
         greg.setTextDirection(View.TEXT_DIRECTION_LTR);
         greg.setInputType(InputType.TYPE_CLASS_DATETIME | InputType.TYPE_DATETIME_VARIATION_DATE);
-        gBox.addView(greg);
         final TextView preview = Views.text(this, "", 13, pal.sub, false);
-        gBox.addView(preview);
+        if (wide()) {
+            // Wide: the date and its Hebrew date side by side, so the whole form fits without scrolling.
+            gBox.setOrientation(LinearLayout.HORIZONTAL);
+            gBox.setGravity(Gravity.CENTER_VERTICAL);
+            gBox.addView(greg, new LinearLayout.LayoutParams(0, -2, 1));
+            LinearLayout.LayoutParams plp = new LinearLayout.LayoutParams(0, -2, 1);
+            plp.setMarginStart(dp(12));
+            gBox.addView(preview, plp);
+        } else {
+            gBox.addView(greg);
+            gBox.addView(preview);
+        }
         greg.addTextChangedListener(new android.text.TextWatcher() {
             @Override public void beforeTextChanged(CharSequence c, int a, int b, int n) { }
             @Override public void onTextChanged(CharSequence c, int a, int b, int n) { }
@@ -4439,10 +4452,10 @@ public class MainActivity extends Activity {
             }
         });
         gBox.setVisibility(d.hebrew ? View.GONE : View.VISIBLE);
-        final EditText hday = schoolField("יום (1-30)", d.hday);
+        final EditText hday = schoolField("יום", d.hday);
         hday.setInputType(InputType.TYPE_CLASS_NUMBER);
         hday.setTextDirection(View.TEXT_DIRECTION_LTR);
-        final EditText hyear = schoolField("שנה עברית, למשל 5750", d.hyear);
+        final EditText hyear = schoolField("שנה, 5750", d.hyear);
         hyear.setInputType(InputType.TYPE_CLASS_NUMBER);
         hyear.setTextDirection(View.TEXT_DIRECTION_LTR);
         final TextView month = schoolChip(HEB_MONTHS[d.hmonth], false);
@@ -4451,15 +4464,27 @@ public class MainActivity extends Activity {
             month.setText(HEB_MONTHS[d.hmonth]);
         });
         month.setContentDescription("חודש עברי, לחיצה מחליפה לחודש הבא");
-        hBox.addView(hday);
-        hBox.addView(month, new LinearLayout.LayoutParams(-1, -2));
-        hBox.addView(hyear);
+        // Day, month and year in one row.
+        LinearLayout hrow = new LinearLayout(this);
+        hrow.addView(hday, new LinearLayout.LayoutParams(0, -2, 2));
+        LinearLayout.LayoutParams mlp2 = new LinearLayout.LayoutParams(0, -2, 3);
+        mlp2.setMarginStart(dp(6));
+        hrow.addView(month, mlp2);
+        LinearLayout.LayoutParams ylp = new LinearLayout.LayoutParams(0, -2, 3);
+        ylp.setMarginStart(dp(6));
+        hrow.addView(hyear, ylp);
+        hBox.addView(hrow, new LinearLayout.LayoutParams(-1, -2));
         hBox.setVisibility(d.hebrew ? View.VISIBLE : View.GONE);
+        fields.add(greg);
+        fields.add(hday);
+        fields.add(hyear);
+        // Wide screens are short: tighter fields, so that the whole form and its buttons are visible without scrolling.
+        if (wide()) for (EditText fe : fields) fe.setPadding(dp(14), dp(4), dp(14), dp(4));
         sh.add(gBox);
         sh.add(hBox);
         sh.section("חוזר בכל שנה לפי התאריך");
         sh.add(optionRow(REPEATS, d.repeat - 1, i -> d.repeat = i + 1));
-        sh.note("בחירה ב״שניהם״ מוסיפה את האירוע ללוח גם בתאריך הלועזי וגם בתאריך העברי, בעבר ובעתיד.");
+        if (!wide()) sh.note("בחירה ב״שניהם״ מוסיפה את האירוע ללוח גם בתאריך הלועזי וגם בתאריך העברי, בעבר ובעתיד.");
         final Runnable keep = () -> {
             d.name = name.getText().toString();
             d.greg = greg.getText().toString();
