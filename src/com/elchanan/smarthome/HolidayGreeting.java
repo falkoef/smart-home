@@ -87,10 +87,15 @@ public final class HolidayGreeting {
         }
     }
 
-    /** The greeting for an epoch-ms in the device's time zone (same day boundary as the date line), or null. */
+    /**
+     * The greeting for an epoch-ms, or null. The Jewish day starts at sunset (Tel Aviv): from sunset on, the greeting
+     * (and the Hanukkah candles) are those of the next date, so the menorah changes at sunset and not at midnight.
+     */
     public static Result forTime(long nowMs) {
-        Calendar c = Calendar.getInstance();
+        Calendar c = Calendar.getInstance(Shabbat.TZ);
         c.setTimeInMillis(nowMs);
+        long sunset = Shabbat.timeMs(c.get(Calendar.YEAR), c.get(Calendar.MONTH), c.get(Calendar.DAY_OF_MONTH), Shabbat.SUNSET_ZENITH);
+        if (nowMs >= sunset) c.add(Calendar.DAY_OF_MONTH, 1);
         return forDate(c.get(Calendar.YEAR), c.get(Calendar.MONTH) + 1, c.get(Calendar.DAY_OF_MONTH));
     }
 

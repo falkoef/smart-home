@@ -60,6 +60,8 @@ public class ShotTest {
     /** Hanukkah, third day (Mon 2026-12-07 10:15 Tel Aviv): menorah and greeting at the top centre. */
     @Test public void saverHanukkahTablet() throws Exception { shabbat(2026, 11, 7, 10, 15); saver("iw-w960dp-h520dp-land-xhdpi", 1920, 1040, "saver_hanukkah_tablet8"); }
     @Test public void saverHanukkahPhone() throws Exception { shabbat(2026, 11, 7, 10, 15); saver("iw-w392dp-h850dp-port-xxhdpi", 1176, 2550, "saver_hanukkah_phone"); }
+    /** The same evening after sunset (17:30): the fourth candle, "יום רביעי של חנוכה". */
+    @Test public void saverHanukkahEveningTablet() throws Exception { shabbat(2026, 11, 7, 17, 30); saver("iw-w960dp-h520dp-land-xhdpi", 1920, 1040, "saver_hanukkah_evening_tablet8"); }
     /** Sukkot, third day (Mon 2026-09-28): greeting without a menorah. */
     @Test public void saverSukkotTablet() throws Exception { shabbat(2026, 8, 28, 10, 15); saver("iw-w960dp-h520dp-land-xhdpi", 1920, 1040, "saver_sukkot_tablet8"); }
     @Test public void saverSukkotPhone() throws Exception { shabbat(2026, 8, 28, 10, 15); saver("iw-w392dp-h850dp-port-xxhdpi", 1176, 2550, "saver_sukkot_phone"); }

@@ -21,6 +21,13 @@ public class ModelTest {
         return m.invoke(null, args);
     }
 
+    static long atTa(int y, int m0, int d, int h, int mi) {
+        Calendar c = Calendar.getInstance(TimeZone.getTimeZone("Asia/Jerusalem"));
+        c.clear();
+        c.set(y, m0, d, h, mi, 0);
+        return c.getTimeInMillis();
+    }
+
     static long at(int y, int m0, int d, int h, int mi) {
         Calendar c = Calendar.getInstance();
         c.clear();
@@ -634,6 +641,12 @@ public class ModelTest {
                 if (count != 1) indepOk = false;
             }
             check(indepOk, "greeting: Yom Haatzmaut falls on an allowed weekday, once a year, 2026-2045");
+            // The Jewish day starts at sunset: the candles (and the greeting) change then, not at midnight.
+            HolidayGreeting.Result d3 = HolidayGreeting.forTime(atTa(2026, 11, 7, 10, 15)), d3e = HolidayGreeting.forTime(atTa(2026, 11, 7, 17, 30)),
+                    eve1 = HolidayGreeting.forTime(atTa(2026, 11, 4, 17, 30)), d1 = HolidayGreeting.forTime(atTa(2026, 11, 5, 10, 0)),
+                    d8e = HolidayGreeting.forTime(atTa(2026, 11, 12, 17, 30)), before = HolidayGreeting.forTime(atTa(2026, 11, 7, 15, 0));
+            check(d3.candles == 3 && before.candles == 3 && d3e.candles == 4 && "יום רביעי של חנוכה".equals(d3e.title), "greeting: 3 candles by day, 4 after sunset");
+            check(eve1 != null && eve1.candles == 1 && d1.candles == 1 && d8e == null, "greeting: first candle on the eve, none after the eighth evening");
             boolean eight = true, tevet3 = false;
             for (int y = 2026; y <= 2045; y++) {
                 int n = 0, last = 0;
