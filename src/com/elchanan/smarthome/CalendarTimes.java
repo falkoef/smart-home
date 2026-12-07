@@ -34,7 +34,7 @@ final class CalendarTimes {
         int y = g[0], mo = g[1] - 1, d = g[2];
         boolean rest = CalendarHolidays.isRest(rd), nextRest = CalendarHolidays.isRest(rd + 1);
         long sunset = Shabbat.timeMs(y, mo, d, Shabbat.SUNSET_ZENITH);
-        long candles = sunset - Shabbat.CANDLE_MIN * 60_000L - 30_000;   // rounded down, like the dashboard
+        long candles = sunset - Shabbat.candleMin * 60_000L - 30_000;   // rounded down, like the dashboard
         long end = Shabbat.endMs(y, mo, d);
         boolean tomorrowSaturday = HebrewDate.weekday(rd + 1) == 6;
 

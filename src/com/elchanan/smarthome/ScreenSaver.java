@@ -37,7 +37,7 @@ final class ScreenSaver extends FrameLayout {
     private final ImageView[] layers = new ImageView[2];
     private final Bitmap[] shown = new Bitmap[2];
     private final FrameLayout photoBox;   // the two photo layers, below the clock and battery
-    private final TextView clock;
+    private final RollClock clock;
     private final TextView dateLine;   // "יום שבת, 12 בדצמבר 2026", under the clock
     private final android.widget.LinearLayout holiday;   // top centre, one line: icon and "יום שלישי של חנוכה, חנוכה שמח"
     private final HolidayIcon holidayIcon;
@@ -47,6 +47,18 @@ final class ScreenSaver extends FrameLayout {
     private FamilyEvents family;
     private final int shadeTopDp;
     private final View shadeTop;
+    private final TextView news;   // a headline at the bottom, only on Shabbat / yom tov and with news switched on
+    private int newsIndex = -1;
+    private long newsAt;
+    private String newsShown;
+    /** Where the headlines come from; null = none. Called every second on the UI thread, so it must not block. */
+    interface NewsSource {
+        List<NewsFeed.Item> headlines(long now);
+
+        int rotateSec();
+    }
+
+    private NewsSource newsSource;
     private final TextView shabbatEnd;   // "צאת השבת HH:mm", only on Saturdays, under the date
     /** For screenshots/tests: a fixed "now" (ms) instead of the real time; negative = real time. */
     static long fixedNow = -1;
@@ -112,14 +124,11 @@ final class ScreenSaver extends FrameLayout {
         addView(shadeBottom, new LayoutParams(-1, dp(170), Gravity.BOTTOM));
 
         boolean big = getResources().getConfiguration().screenWidthDp >= 700;
-        clock = new TextView(c);
-        clock.setTextColor(Color.WHITE);
-        clock.setTextSize(TypedValue.COMPLEX_UNIT_SP, big ? 84 : 60);
+        clock = new RollClock(c);
+        clock.setColor(Color.WHITE);
+        clock.setTextSp(big ? 84 : 60);
         clock.setTypeface(Typeface.create("sans-serif-light", Typeface.NORMAL));
-        clock.setIncludeFontPadding(false);
-        clock.setSingleLine(true);
-        clock.setShadowLayer(dp(6), 0, dp(1), 0x99000000);
-        clock.setTextDirection(View.TEXT_DIRECTION_LTR);
+        clock.setShadow(dp(6), dp(1), 0x99000000);
         shabbatEnd = new TextView(c);
         shabbatEnd.setTextColor(0xF2FFFFFF);
         shabbatEnd.setTextSize(TypedValue.COMPLEX_UNIT_SP, big ? 28 : 20);
@@ -154,6 +163,38 @@ final class ScreenSaver extends FrameLayout {
         clp.bottomMargin = dp(big ? 26 : 22);
         addView(col, clp);
 
+        // A headline (up to two lines): to the right of the clock on a tablet, above it on a phone.
+        news = new TextView(c);
+        news.setTextColor(Color.WHITE);
+        news.setTextSize(TypedValue.COMPLEX_UNIT_SP, big ? 24 : 17);
+        news.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        news.setIncludeFontPadding(false);
+        news.setMaxLines(3);
+        news.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        news.setShadowLayer(dp(6), 0, dp(1), 0x99000000);
+        news.setTextDirection(View.TEXT_DIRECTION_RTL);
+        news.setGravity(Gravity.BOTTOM | Gravity.RIGHT);
+        news.setVisibility(View.GONE);
+        final LayoutParams nlp = new LayoutParams(-1, -2, Gravity.BOTTOM | Gravity.LEFT);
+        addView(news, nlp);
+        final int colBottom = dp(big ? 26 : 22), colLeft = dp(big ? 36 : 24), gap = dp(big ? 28 : 8);
+        news.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
+            // The width is known only after layout (and changes with the clock column): fit the text to it.
+            if (newsShown != null && !(newsShown + "|" + (r - l)).equals(fittedFor)) fitNews(newsShown);
+        });
+        col.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
+            if (big) {
+                nlp.leftMargin = colLeft + (r - l) + gap;
+                nlp.rightMargin = dp(36);
+                nlp.bottomMargin = colBottom;
+            } else {
+                nlp.leftMargin = colLeft;
+                nlp.rightMargin = colLeft;
+                nlp.bottomMargin = colBottom + (b - t) + gap;
+            }
+            news.setLayoutParams(nlp);
+        });
+
         // Holiday greeting, top centre (only on holiday days).
         holiday = new android.widget.LinearLayout(c);
         holiday.setOrientation(android.widget.LinearLayout.HORIZONTAL);
@@ -186,6 +227,98 @@ final class ScreenSaver extends FrameLayout {
         updateClock();
     }
 
+    /** The headlines for the bottom line (null = none). Shown while the source returns some. */
+    void setNewsSource(NewsSource n) {
+        newsSource = n;
+        updateNews(now());
+    }
+
+    private long now() {
+        return fixedNow >= 0 ? fixedNow : System.currentTimeMillis();
+    }
+
+    private void updateNews(long now) {
+        List<NewsFeed.Item> list = newsSource == null ? null : newsSource.headlines(now);
+        if (list == null || list.isEmpty()) {
+            if (newsShown != null) {
+                if (newsAnim != null) newsAnim.cancel();
+                news.setVisibility(View.GONE);
+            }
+            newsShown = null;
+            newsIndex = -1;
+            return;
+        }
+        if (newsShown != null && now < newsAt && newsAt - now <= 60_000L) return;   // still on its turn
+        newsIndex++;
+        newsAt = now + Math.max(3, newsSource.rotateSec()) * 1000L;
+        NewsFeed.Item it = NewsFeed.item(list, newsIndex);
+        String t = it.dated ? "\u2066" + new SimpleDateFormat("HH:mm", Locale.US).format(new Date(it.timeMs)) + "\u2069 · " + it.title : it.title;
+        if (t.equals(newsShown)) return;
+        boolean had = newsShown != null;
+        newsShown = t;
+        if (newsAnim != null) newsAnim.cancel();
+        final float shift = dp(16), split = 0.375f;   // the first 300 ms of 800: the old headline floats up and out
+        final boolean[] swapped = {!had};
+        final CharSequence old = news.getText();
+        if (!had) {   // the first one only rises in
+            news.setText(t);
+            fitNews(t);
+            news.setVisibility(View.VISIBLE);
+        }
+        android.animation.ValueAnimator an = android.animation.ValueAnimator.ofFloat(had ? 0f : split, 1f);
+        an.setDuration((long) ((1f - (had ? 0f : split)) * 800));
+        an.setInterpolator(new android.view.animation.LinearInterpolator());
+        an.addUpdateListener(v -> {
+            float f = (Float) v.getAnimatedValue();
+            if (f < split) {
+                if (swapped[0]) {   // played backwards (or restarted): the old headline is back
+                    swapped[0] = false;
+                    news.setText(old);
+                }
+                float p = f / split;
+                p *= p;
+                news.setAlpha(1f - p);
+                news.setTranslationY(-shift * p);
+                return;
+            }
+            if (!swapped[0]) {
+                swapped[0] = true;
+                news.setText(t);
+                fitNews(t);
+                news.setVisibility(View.VISIBLE);
+            }
+            float q = (f - split) / (1f - split);
+            q = 1f - (1f - q) * (1f - q);
+            news.setAlpha(q);
+            news.setTranslationY(shift * (1f - q));
+        });
+        newsAnim = an;
+        an.start();
+    }
+
+    private android.animation.ValueAnimator newsAnim;
+
+    /** The biggest text size (of 4) at which the headline fits in 3 lines; the smallest one when none does (then it is cut). */
+    private void fitNews(String t) {
+        int w = news.getWidth();
+        float top = news.getTextSize() / getResources().getDisplayMetrics().scaledDensity;
+        if (newsBaseSp == 0) newsBaseSp = top;
+        if (w <= 0) return;
+        android.text.TextPaint p = new android.text.TextPaint(news.getPaint());
+        float sp = newsBaseSp;
+        for (int i = 0; i < 4; i++, sp *= 0.88f) {
+            p.setTextSize(sp * getResources().getDisplayMetrics().scaledDensity);
+            android.text.StaticLayout l = new android.text.StaticLayout(t, p, w, android.text.Layout.Alignment.ALIGN_NORMAL, 1f, 0f, false);
+            if (l.getLineCount() <= 3 || i == 3) break;
+        }
+        news.setTextSize(TypedValue.COMPLEX_UNIT_SP, sp);
+        fittedFor = t + "|" + w;
+    }
+
+    private String fittedFor = "";
+
+    private float newsBaseSp;
+
     void setOnShown(OnShown l) {
         onShown = l;
     }
@@ -202,6 +335,91 @@ final class ScreenSaver extends FrameLayout {
         next();
     }
 
+    // ---- leaving: a different way out each time ----
+
+    static final int EXIT_STYLES = 8;
+    static final long EXIT_MS = 500;
+    private static int lastExit = -1;
+    private android.animation.ValueAnimator exitAnim;
+
+    /** Plays one of {@link #EXIT_STYLES} exits, never the same as the last one, then runs {@code end}. */
+    void animateOut(Runnable end) {
+        int st;
+        do {
+            st = new java.util.Random().nextInt(EXIT_STYLES);
+        } while (st == lastExit);
+        lastExit = st;
+        animateOut(st, end);
+    }
+
+    void animateOut(int style, Runnable end) {
+        animate().cancel();
+        if (exitAnim != null) exitAnim.cancel();
+        android.animation.ValueAnimator an = android.animation.ValueAnimator.ofFloat(0f, 1f);
+        exitAnim = an;
+        an.setDuration(EXIT_MS);
+        an.setInterpolator(new android.view.animation.LinearInterpolator());
+        an.addUpdateListener(v -> exitFrame(style, (Float) v.getAnimatedValue()));
+        an.addListener(new android.animation.AnimatorListenerAdapter() {
+            private boolean done;
+
+            @Override public void onAnimationEnd(android.animation.Animator a) {
+                if (done) return;
+                done = true;
+                end.run();
+            }
+
+            @Override public void onAnimationCancel(android.animation.Animator a) {
+                done = true;
+                end.run();
+            }
+        });
+        an.start();
+    }
+
+    /** The exit {@code style} at {@code f} (0 = untouched, 1 = gone). Public to the package for the demo video. */
+    void exitFrame(int style, float f) {
+        float w = getWidth(), h = getHeight(), e = f * f;
+        setAlpha(1f);
+        setScaleX(1f);
+        setScaleY(1f);
+        setTranslationX(0f);
+        setTranslationY(0f);
+        setRotationY(0f);
+        switch (style) {
+            case 0:   // fade
+                setAlpha(1f - f);
+                break;
+            case 1:   // shrinks away
+                setScaleX(1f - 0.3f * e);
+                setScaleY(1f - 0.3f * e);
+                setAlpha(1f - f);
+                break;
+            case 2:   // grows towards you and fades
+                setScaleX(1f + 0.35f * e);
+                setScaleY(1f + 0.35f * e);
+                setAlpha(1f - f);
+                break;
+            case 3:   // slides up
+                setTranslationY(-h * e);
+                break;
+            case 4:   // slides down
+                setTranslationY(h * e);
+                break;
+            case 5:   // slides left
+                setTranslationX(-w * e);
+                break;
+            case 6:   // slides right
+                setTranslationX(w * e);
+                break;
+            default:  // turns away like a page
+                setCameraDistance(getResources().getDisplayMetrics().density * 9000f);
+                setRotationY(-90f * e);
+                setAlpha(1f - f * f);
+                break;
+        }
+    }
+
     /** Stops the slideshow and the clock. The view can be faded out and thrown away afterwards. */
     void stop() {
         running = false;
@@ -213,10 +431,10 @@ final class ScreenSaver extends FrameLayout {
     }
 
     private void updateClock() {
-        long now = fixedNow >= 0 ? fixedNow : System.currentTimeMillis();
+        long now = now();
+        updateNews(now);
         SimpleDateFormat f = new SimpleDateFormat("HH:mm", Locale.US);
-        clock.setText(f.format(new Date(now)));
-        ColonBlink.apply(clock, (now / 1000) % 2 == 0);
+        clock.setTime(f.format(new Date(now)), (now / 1000) % 2 == 0);
         String end = Shabbat.text(now);
         shabbatEnd.setVisibility(end == null ? View.GONE : View.VISIBLE);
         dateLine.setText(dateText(now));

@@ -593,6 +593,10 @@ public class MainActivity extends Activity {
             PhotoFrame.dropBroken(this, prefs, f);
             maybeSyncAlbum();
         });
+        saver.setNewsSource(new ScreenSaver.NewsSource() {
+            @Override public List<NewsFeed.Item> headlines(long now) { return NewsTicker.headlines(store, now); }
+            @Override public int rotateSec() { return store.newsRotateSec; }
+        });
         saver.setAlpha(0f);
         ((ViewGroup) getWindow().getDecorView()).addView(saver, new FrameLayout.LayoutParams(-1, -1));
         saver.animate().alpha(1f).setDuration(800).start();
@@ -608,7 +612,7 @@ public class MainActivity extends Activity {
         Runnable remove = () -> {
             if (s.getParent() instanceof ViewGroup) ((ViewGroup) s.getParent()).removeView(s);
         };
-        if (fade) s.animate().alpha(0f).setDuration(300).withEndAction(remove).start();
+        if (fade) s.animateOut(remove);
         else remove.run();
         bumpIdle();
     }
@@ -2648,16 +2652,12 @@ public class MainActivity extends Activity {
         LinearLayout c = glassCard();
         c.setGravity(Gravity.CENTER_HORIZONTAL);
         c.setPadding(dp(16), dp(shortScreen() ? 6 : 14), dp(16), dp(shortScreen() ? 6 : 14));
-        TextClock time = new TextClock(this);
-        time.setFormat24Hour("HH:mm");
-        time.setFormat12Hour("HH:mm");
-        time.setTextSize(TypedValue.COMPLEX_UNIT_SP, shortScreen() ? 40 : 58);
-        time.setTextColor(pal.text);
+        RollClock time = new RollClock(this);
+        time.setTextSp(shortScreen() ? 40 : 58);
+        time.setColor(pal.text);
         time.setTypeface(android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL));
-        time.setIncludeFontPadding(false);
-        time.setGravity(Gravity.CENTER);
-        shadow(time);
-        ColonBlink.attach(time);
+        if (pal.dark) time.setShadow(dp(2), dp(1), pal.shadow);
+        time.autoRun();
         c.addView(time, new LinearLayout.LayoutParams(-1, -2));
         TextClock date = new TextClock(this);
         date.setFormat24Hour("EEEE, d MMMM");
@@ -3089,6 +3089,7 @@ public class MainActivity extends Activity {
     private static final String[][] SETTINGS_MENU = {
             {"look", "מראה", "moon"}, {"lock", "קוד מנהל ונעילה", "lock"}, {"tuya", "חיבור ל-Tuya Cloud", "plug"},
             {"weather", "מזג אוויר", "w_cloud"}, {"saver", "שומר מסך", "photo"}, {"quiet", "שעות כיבוי מסך", "clock"},
+            {"shabbat", "שבת וחג", "sun"},
             {"custom", "אייקונים ושמות", "bulb"}, {"devices", "ניהול מכשירים", "home"}, {"update", "עדכון גרסה", "power"},
             {"alerts", "צבע אדום", "alert"}};
 
@@ -3392,6 +3393,20 @@ public class MainActivity extends Activity {
             c.addView(al, cardLp());
 
         }
+        if ("shabbat".equals(key)) {
+            // --- Shabbat times and news ---
+            LinearLayout st = section("זמני שבת");
+            LinearLayout stBody = column();
+            st.addView(stBody);
+            fillShabbatTimesSection(stBody);
+            c.addView(st, cardLp());
+            LinearLayout nw = section("מבזקי חדשות בשבת ובחג");
+            LinearLayout nwBody = column();
+            nw.addView(nwBody);
+            fillNewsSection(nwBody);
+            c.addView(nw, cardLp());
+
+        }
         if ("quiet".equals(key)) {
             // --- quiet hours ---
             LinearLayout qh = section("שעות כיבוי מסך");
@@ -3603,6 +3618,173 @@ public class MainActivity extends Activity {
         Button b = primary(label);
         paintButton(b, false);
         return b;
+    }
+
+    /** A row of exclusive choices; {@code pick} gets the index of the one pressed. */
+    private LinearLayout segRow(String[] labels, int selected, java.util.function.IntConsumer pick) {
+        LinearLayout row = new LinearLayout(this);
+        for (int i = 0; i < labels.length; i++) {
+            final int idx = i;
+            Button b = segment(labels[i], i == selected, () -> pick.accept(idx));
+            b.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, dp(46), 1);
+            lp.setMarginEnd(i + 1 < labels.length ? dp(6) : 0);
+            row.addView(b, lp);
+        }
+        return row;
+    }
+
+    private static int indexOf(int[] values, int v, int def) {
+        for (int i = 0; i < values.length; i++) if (values[i] == v) return i;
+        return def;
+    }
+
+    private TextView note(String text, int topDp) {
+        TextView t = Views.text(this, text, 13, pal.sub, false);
+        t.setPadding(0, dp(topDp), 0, 0);
+        return t;
+    }
+
+    private static String hhmm(long ms) {
+        java.util.Calendar c = java.util.Calendar.getInstance(Shabbat.TZ, Locale.US);
+        c.setTimeInMillis(ms + 30_000);
+        return String.format(Locale.US, "%02d:%02d", c.get(java.util.Calendar.HOUR_OF_DAY), c.get(java.util.Calendar.MINUTE));
+    }
+
+    /** "הבא: כניסה HH:mm (שישי) · צאת HH:mm (שבת)" for the next window of Shabbat / yom tov, to check the city. */
+    private static String nextWindowText(long now) {
+        for (int d = 0; d < 10; d++) {
+            java.util.Calendar c = java.util.Calendar.getInstance(Shabbat.TZ, Locale.US);
+            c.setTimeInMillis(now + d * 86_400_000L);
+            c.set(java.util.Calendar.HOUR_OF_DAY, 12);
+            c.set(java.util.Calendar.MINUTE, 0);
+            long[] w = Shabbat.restWindow(c.getTimeInMillis());
+            if (w != null && w[1] > now) {
+                return "הבא: כניסה \u2066" + hhmm(w[0]) + "\u2069 · צאת \u2066" + hhmm(w[1]) + "\u2069";
+            }
+        }
+        return "";
+    }
+
+    /** Settings > Shabbat and holidays: the city for candle lighting and nightfall (default Tel Aviv). */
+    private void fillShabbatTimesSection(LinearLayout box) {
+        box.removeAllViews();
+        box.addView(Views.text(this, "כניסת שבת, צאת שבת וחג ושעות מבזקי החדשות מחושבות לפי העיר שנבחרה. ברירת המחדל תל אביב.", 13, pal.sub, false));
+        Shabbat.City[] cs = Shabbat.CITIES;
+        for (int r = 0; r < cs.length; r += 4) {
+            int n = Math.min(4, cs.length - r), base = r;
+            String[] labels = new String[4];
+            for (int i = 0; i < 4; i++) labels[i] = base + i < cs.length ? cs[base + i].name : "";
+            LinearLayout row = segRow(labels, -1, i -> { });
+            for (int i = 0; i < 4; i++) {
+                Button b = (Button) row.getChildAt(i);
+                if (base + i >= cs.length) {
+                    b.setVisibility(View.INVISIBLE);
+                    continue;
+                }
+                final Shabbat.City city = cs[base + i];
+                boolean sel = city.id.equals(store.shabbatCity);
+                paintButton(b, sel);
+                b.setOnClickListener(v -> {
+                    store.shabbatCity = city.id;
+                    store.save();
+                    fillShabbatTimesSection(box);
+                });
+            }
+            box.addView(row, topLp(-1, -2, dp(8)));
+        }
+        Shabbat.City cur = Shabbat.city(store.shabbatCity);
+        box.addView(note("הדלקת נרות לפני השקיעה: מנהג " + cur.name + " הוא " + cur.candleMin + " דקות.", 12));
+        int[] mins = {0, 18, 20, 30, 40};
+        box.addView(segRow(new String[]{"לפי העיר", "18", "20", "30", "40"}, indexOf(mins, store.candleMin, 0), i -> {
+            store.candleMin = mins[i];
+            store.save();
+            fillShabbatTimesSection(box);
+        }), topLp(-1, -2, dp(8)));
+        String next = nextWindowText(System.currentTimeMillis());
+        if (!next.isEmpty()) {
+            TextView t = Views.text(this, next, 15, pal.text, true);
+            t.setPadding(0, dp(12), 0, 0);
+            t.setTextDirection(View.TEXT_DIRECTION_RTL);
+            box.addView(t);
+        }
+    }
+
+    /** Settings > Shabbat and holidays: headlines on the screen saver, only on Shabbat and yom tov. */
+    private void fillNewsSection(LinearLayout box) {
+        box.removeAllViews();
+        box.addView(Views.text(this, "כותרות מתחלפות בתחתית שומר המסך, רק מהדלקת הנרות ועד צאת השבת או החג (חול המועד לא נכלל). "
+                + "הן מופיעות רק כששומר המסך מוצג, לא מדליקות את המסך בשעות כיבוי, ולא יורדות מהרשת מחוץ לשבת ולחג.", 13, pal.sub, false));
+        box.addView(toggleRow("מבזקי חדשות", store.newsOn, on -> {
+            store.newsOn = on;
+            store.save();
+            fillNewsSection(box);
+        }), topLp(-1, dp(64), dp(10)));
+        if (!store.newsOn) return;
+
+        box.addView(note("מקור", 12));
+        boolean custom = NewsFeed.SRC_CUSTOM.equals(store.newsSource);
+        box.addView(segRow(new String[]{"ynet מבזקים", "כתובת אחרת"}, custom ? 1 : 0, i -> {
+            store.newsSource = i == 1 ? NewsFeed.SRC_CUSTOM : NewsFeed.SRC_YNET;
+            store.save();
+            fillNewsSection(box);
+        }), topLp(-1, -2, dp(6)));
+        EditText url = null;
+        if (custom) {
+            url = input(store.newsUrl, false);
+            url.setHint("https://...");
+            url.setTextDirection(View.TEXT_DIRECTION_LTR);
+            LinearLayout.LayoutParams ulp = (LinearLayout.LayoutParams) url.getLayoutParams();
+            ulp.topMargin = dp(8);
+            url.addTextChangedListener(new android.text.TextWatcher() {
+                @Override public void beforeTextChanged(CharSequence x, int a, int b, int c) { }
+                @Override public void onTextChanged(CharSequence x, int a, int b, int c) { }
+                @Override public void afterTextChanged(android.text.Editable e) {
+                    store.newsUrl = e.toString().trim();
+                    store.save();
+                }
+            });
+            box.addView(url);
+            box.addView(note("כתובת של RSS שמתחילה ב-https://", 0));
+        }
+
+        int[] polls = {2, 5, 10, 15}, rot = {5, 8, 12, 20}, ages = {30, 60, 90, 180, 360};
+        box.addView(note("רענון מהרשת (דקות)", 12));
+        box.addView(segRow(new String[]{"2", "5", "10", "15"}, indexOf(polls, store.newsPollMin, 1), i -> {
+            store.newsPollMin = polls[i];
+            store.save();
+            fillNewsSection(box);
+        }), topLp(-1, -2, dp(6)));
+        box.addView(note("החלפת כותרת (שניות)", 12));
+        box.addView(segRow(new String[]{"5", "8", "12", "20"}, indexOf(rot, store.newsRotateSec, 1), i -> {
+            store.newsRotateSec = rot[i];
+            store.save();
+            fillNewsSection(box);
+        }), topLp(-1, -2, dp(6)));
+        box.addView(note("כותרת ישנה יותר מ... (דקות) לא מוצגת", 12));
+        box.addView(segRow(new String[]{"30", "60", "90", "180", "360"}, indexOf(ages, store.newsMaxAgeMin, 2), i -> {
+            store.newsMaxAgeMin = ages[i];
+            store.save();
+            fillNewsSection(box);
+        }), topLp(-1, -2, dp(6)));
+
+        TextView res = Views.text(this, "", 13, pal.sub, false);
+        res.setPadding(0, dp(10), 0, 0);
+        Button test = secondary("בדיקת מקור");
+        test.setOnClickListener(v -> {
+            test.setEnabled(false);
+            res.setTextColor(pal.sub);
+            res.setText("בודק…");
+            bg.execute(() -> {
+                String msg = NewsTicker.test(store);
+                ui.post(() -> {
+                    test.setEnabled(true);
+                    res.setText(msg);
+                });
+            });
+        });
+        box.addView(test, topLp(-1, dp(48), dp(12)));
+        box.addView(res);
     }
 
     private static LinearLayout.LayoutParams topLp(int w, int h, int top) {
