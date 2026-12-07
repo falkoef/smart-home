@@ -101,7 +101,7 @@ public class ShotTest {
         RuntimeEnvironment.setQualifiers(q);
         RuntimeEnvironment.setFontScale(1f);
         MainActivity a = Robolectric.buildActivity(MainActivity.class).create().get();
-        UiStore st = (UiStore) get(a, "store"); st.quietOn = true; st.newsOn = true; st.shabbatCity = "jlm"; // show the quiet-hours card with its time buttons
+        UiStore st = (UiStore) get(a, "store"); st.quietOn = true; st.newsOn = true; st.shabbatCity = "jlm"; st.save(); // show the quiet-hours card with its time buttons
         java.lang.reflect.Method sm = MainActivity.class.getDeclaredMethod("showSettings", Palette.class);
         java.lang.reflect.Method pm = MainActivity.class.getDeclaredMethod("showSettingsPage", String.class, Palette.class);
         sm.setAccessible(true); pm.setAccessible(true);

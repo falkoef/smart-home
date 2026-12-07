@@ -56,6 +56,9 @@ final class NewsFeed {
      * {@code nowMs}. Throws when the document is not XML (a DOCTYPE or an external entity is refused).
      */
     static List<Item> parse(byte[] xml, long nowMs) throws Exception {
+        // Refused up front, whatever the parser on the device supports: no DTD, no entity declarations.
+        String head = new String(xml, 0, Math.min(xml.length, 4096), "ISO-8859-1").toUpperCase(Locale.ROOT);
+        if (head.contains("<!DOCTYPE") || head.contains("<!ENTITY")) throw new Exception("DOCTYPE");
         DocumentBuilderFactory f = DocumentBuilderFactory.newInstance();
         f.setNamespaceAware(false);
         f.setXIncludeAware(false);
