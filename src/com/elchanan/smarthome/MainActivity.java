@@ -926,9 +926,18 @@ public class MainActivity extends Activity {
 
     /** Runs `swap` (which replaces the page) with the old page sliding out: dir +1 opening, -1 closing, 0 none. */
     private void slide(int dir, Runnable swap) {
+        slide(dir, false, swap);
+    }
+
+    /** Like slide, for a move inside a page (a day, a view): taps during it are not swallowed. */
+    private void slideWithin(int dir, Runnable swap) {
+        slide(dir, true, swap);
+    }
+
+    private void slide(int dir, boolean within, Runnable swap) {
         if (pageSlide != null) pageSlide.finish();
         android.view.ViewGroup host = findViewById(android.R.id.content);
-        PageSlide s = PageSlide.begin(host, host == null ? null : host.getChildAt(0), dir);
+        PageSlide s = PageSlide.begin(host, host == null ? null : host.getChildAt(0), dir, within);
         swap.run();
         if (s == null) return;
         pageSlide = s;
@@ -4809,26 +4818,27 @@ public class MainActivity extends Activity {
             @Override public void back() { closeCalendar(); }
             @Override public void setView(int view) {
                 int from = calDayOnce ? CalendarScreen.DAY : store.calendarView;
+                boolean wasList = calListOpen;
                 calDayOnce = false;
                 calListOpen = false;
                 store.calendarView = view;
                 store.save();
-                slide(Integer.compare(view, from), MainActivity.this::render);   // day -> week -> month: left; back: right
+                slideWithin(wasList ? -1 : Integer.compare(view, from), MainActivity.this::render);   // day -> week -> month: left; back: right
             }
             @Override public void move(int step) {
                 calAnchor = CalendarScreen.step(calDayOnce ? CalendarScreen.DAY : store.calendarView, calAnchor, step);
-                slide(Integer.compare(step, 0), MainActivity.this::render);   // the arrows: next moves the page to the left
+                slideWithin(Integer.compare(step, 0), MainActivity.this::render);   // the arrows: next moves the page to the left
             }
             @Override public void today() {
                 long was = calAnchor;
                 calAnchor = calToday();
-                slide(Long.compare(calAnchor, was), MainActivity.this::render);
+                slideWithin(Long.compare(calAnchor, was), MainActivity.this::render);
             }
             @Override public void openDay(long rd) {
                 calListOpen = false;
                 calAnchor = rd;
                 calDayOnce = true;   // shown once, not saved as the chosen view
-                slide(1, MainActivity.this::render);
+                slideWithin(1, MainActivity.this::render);
             }
             @Override public List<CalendarEvents.Event> eventsOn(long rd) { return calEvents().on(rd); }
             @Override public List<FamilyEvents.Occurrence> familyOn(long rd) { return family().on(rd); }
@@ -5001,7 +5011,7 @@ public class MainActivity extends Activity {
             tab.setOnClickListener(v -> {
                 int was = schoolDay;
                 schoolDay = dd;
-                slide(Integer.compare(dd, was), this::render);   // a later day is further to the left in the tab row
+                slideWithin(Integer.compare(dd, was), this::render);   // a later day is further to the left in the tab row
             });
             LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(0, dp(wide ? 46 : 42), 1);
             if (d > 0) tlp.setMarginStart(dp(wide ? 8 : 5));

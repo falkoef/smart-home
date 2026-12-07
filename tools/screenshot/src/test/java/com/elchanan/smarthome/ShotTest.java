@@ -208,7 +208,7 @@ public class ShotTest {
         java.lang.reflect.Method oc = MainActivity.class.getDeclaredMethod("openCalendar");
         java.lang.reflect.Method cc = MainActivity.class.getDeclaredMethod("closeCalendar");
         java.lang.reflect.Method os = MainActivity.class.getDeclaredMethod("openSchool");
-        java.lang.reflect.Method sl = MainActivity.class.getDeclaredMethod("slide", int.class, Runnable.class);
+        java.lang.reflect.Method sl = MainActivity.class.getDeclaredMethod("slideWithin", int.class, Runnable.class);
         java.lang.reflect.Method rd = MainActivity.class.getDeclaredMethod("render");
         for (java.lang.reflect.Method m : new java.lang.reflect.Method[]{sm, oc, cc, os, sl, rd}) m.setAccessible(true);
         sm.invoke(a, false);

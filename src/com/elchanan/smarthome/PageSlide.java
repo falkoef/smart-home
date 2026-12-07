@@ -30,7 +30,7 @@ final class PageSlide {
     private Runnable done;
     private boolean ended;
 
-    private PageSlide(ViewGroup host, View oldPage, int dir) {
+    private PageSlide(ViewGroup host, View oldPage, int dir, boolean within) {
         this.host = host;
         this.dir = dir;
         w = oldPage.getWidth();
@@ -38,7 +38,20 @@ final class PageSlide {
         oldPage.draw(new Canvas(shot));
         old = new ImageView(host.getContext());
         old.setImageBitmap(shot);
-        old.setClickable(true);   // taps during the move go nowhere, so a page is never opened twice
+        if (within) {
+            // A move inside a page: a tap during it must still count (three quick taps on "next" are three steps).
+            // The new page jumps to its place and the tap falls through to it.
+            old.setOnTouchListener((v, ev) -> {
+                if (ev.getActionMasked() == android.view.MotionEvent.ACTION_DOWN) {
+                    freeze();
+                    setProgress(1f);
+                    host.post(this::finish);
+                }
+                return false;
+            });
+        } else {
+            old.setClickable(true);   // opening or closing a page: taps go nowhere, so it is never opened twice
+        }
         FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(w, oldPage.getHeight());
         lp.leftMargin = oldPage.getLeft();
         lp.topMargin = oldPage.getTop();
@@ -46,10 +59,10 @@ final class PageSlide {
     }
 
     /** Takes the picture of `oldPage` (laid out, in `host`); call before the page is swapped. Null when there is nothing to move. */
-    static PageSlide begin(ViewGroup host, View oldPage, int dir) {
+    static PageSlide begin(ViewGroup host, View oldPage, int dir, boolean within) {
         if (host == null || oldPage == null || dir == 0 || oldPage.getWidth() <= 0 || oldPage.getHeight() <= 0) return null;
         try {
-            return new PageSlide(host, oldPage, dir);
+            return new PageSlide(host, oldPage, dir, within);
         } catch (RuntimeException | OutOfMemoryError e) {
             return null;   // no picture of the old page (e.g. a hardware bitmap in it): the page is swapped without the move
         }
