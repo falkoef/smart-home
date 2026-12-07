@@ -10,7 +10,9 @@ import java.util.TimeZone;
  * Only java.util (the app supports API 24, before java.time).
  */
 final class Shabbat {
-    static final double LAT = 32.0853, LON = 34.7818, DEPRESSION = 8.5;
+    static final double DEFAULT_LAT = 32.0853, DEFAULT_LON = 34.7818, DEPRESSION = 8.5;
+    /** Where the times are computed (default Tel Aviv); see {@link #configure}. Read from the UI and background threads. */
+    static volatile double lat = DEFAULT_LAT, lon = DEFAULT_LON;
     static final TimeZone TZ = TimeZone.getTimeZone("Asia/Jerusalem");
 
     private Shabbat() {}
@@ -18,8 +20,49 @@ final class Shabbat {
     static final long AFTER_MS = 30 * 60_000L;
 
     static final double SUNSET_ZENITH = 90.833;
-    /** Minutes before sunset that candles are lit (Tel Aviv, as Hebcal and the local custom). */
+    /** Minutes before sunset that candles are lit in Tel Aviv (as Hebcal and the local custom). */
     static final int CANDLE_MIN = 20;
+    static volatile int candleMin = CANDLE_MIN;
+
+    /** A city for the candle-lighting and nightfall times: coordinates and the local candle-lighting custom. */
+    static final class City {
+        final String id, name;
+        final double lat, lon;
+        final int candleMin;
+
+        City(String id, String name, double lat, double lon, int candleMin) {
+            this.id = id; this.name = name; this.lat = lat; this.lon = lon; this.candleMin = candleMin;
+        }
+    }
+
+    static final String DEFAULT_CITY = "tlv";
+    static final City[] CITIES = {
+            new City("tlv", "תל אביב", 32.0853, 34.7818, 20),
+            new City("jlm", "ירושלים", 31.7683, 35.2137, 40),
+            new City("hfa", "חיפה", 32.7940, 34.9896, 30),
+            new City("bsh", "באר שבע", 31.2530, 34.7915, 20),
+            new City("ptk", "פתח תקווה", 32.0840, 34.8878, 20),
+            new City("rsh", "ראשון לציון", 31.9730, 34.7925, 20),
+            new City("ntn", "נתניה", 32.3215, 34.8532, 20),
+            new City("asd", "אשדוד", 31.8014, 34.6435, 20),
+            new City("tvr", "טבריה", 32.7959, 35.5310, 30),
+            new City("elt", "אילת", 29.5577, 34.9519, 20)};
+
+    static City city(String id) {
+        for (City c : CITIES) if (c.id.equals(id)) return c;
+        return CITIES[0];
+    }
+
+    /**
+     * Sets where the times are computed: the city's coordinates, and the minutes before sunset for the candles
+     * ({@code candleOverride} 0 = the city's custom, otherwise 10-60). An unknown id means Tel Aviv.
+     */
+    static void configure(String cityId, int candleOverride) {
+        City c = city(cityId);
+        lat = c.lat;
+        lon = c.lon;
+        candleMin = candleOverride >= 10 && candleOverride <= 60 ? candleOverride : c.candleMin;
+    }
 
     private static String ymd(Calendar c) {
         return String.format(Locale.US, "%04d%02d%02d", c.get(Calendar.YEAR), c.get(Calendar.MONTH) + 1, c.get(Calendar.DAY_OF_MONTH));
@@ -60,13 +103,37 @@ final class Shabbat {
         // Candle lighting: the evening before a Shabbat or a yom tov. A rest day followed by a yom tov (not Shabbat)
         // is lit from an existing flame after nightfall, so nothing is shown.
         if (restTomorrow && (!restToday || isSaturday(tomorrow))) {
-            long sunset = timeMs(y, mo, d, SUNSET_ZENITH), candles = sunset - CANDLE_MIN * 60_000L;
+            long sunset = timeMs(y, mo, d, SUNSET_ZENITH), candles = sunset - candleMin * 60_000L;
             if (nowMs >= sunset + AFTER_MS) return null;   // stays up for half an hour after sunset
             String what = isSaturday(tomorrow) ? "כניסת שבת" : "כניסת החג";
             return what + " \u2066" + hhmm(candles - 30_000)  /* candle lighting is rounded down, like Hebcal */ + "\u2069 · שקיעה \u2066" + hhmm(sunset) + "\u2069";
         }
         return null;
     }
+
+    /**
+     * The whole run of rest days (Saturday and/or yom tov) that {@code nowMs} is in or about to start, as
+     * {candle lighting on the evening before its first day, nightfall at the end of its last day}; null when
+     * {@code nowMs} is outside it. A run with a yom tov next to Shabbat is one window.
+     */
+    static long[] restWindow(long nowMs) {
+        Calendar c = Calendar.getInstance(TZ, Locale.US);
+        c.setTimeInMillis(nowMs);
+        String today = ymd(c), first = today;
+        if (!isRest(today)) {
+            if (!isRest(YomTov.addDays(today, 1))) return null;
+            first = YomTov.addDays(today, 1);
+        }
+        for (int i = 0; i < 10 && isRest(YomTov.addDays(first, -1)); i++) first = YomTov.addDays(first, -1);
+        String last = first;
+        for (int i = 0; i < 10 && isRest(YomTov.addDays(last, 1)); i++) last = YomTov.addDays(last, 1);
+        String eve = YomTov.addDays(first, -1);
+        long start = timeMs(num(eve, 0, 4), num(eve, 4, 6) - 1, num(eve, 6, 8), SUNSET_ZENITH) - candleMin * 60_000L;
+        long end = endMs(num(last, 0, 4), num(last, 4, 6) - 1, num(last, 6, 8));
+        return nowMs >= start && nowMs < end ? new long[]{start, end} : null;
+    }
+
+    private static int num(String ymd, int from, int to) { return Integer.parseInt(ymd.substring(from, to)); }
 
     /** "HH:mm" of the end of Shabbat / yom tov if {@code nowMs} is on its last rest day (Tel Aviv), else null. */
     static String endLabel(long nowMs) {
@@ -117,10 +184,10 @@ final class Shabbat {
         double omega = 125.04 - 1934.136 * t;
         double app = Math.toRadians(trueLong - 0.00569 - 0.00478 * Math.sin(Math.toRadians(omega)));
         double decl = Math.asin(Math.sin(eps) * Math.sin(app));
-        double lat = Math.toRadians(LAT);
-        double ha = Math.toDegrees(Math.acos(Math.cos(Math.toRadians(zenithDeg)) / (Math.cos(lat) * Math.cos(decl))
-                - Math.tan(lat) * Math.tan(decl)));
-        double minutes = 720 - 4 * (LON - ha) - eqTime; // sunset-side: longitude east is positive
+        double latR = Math.toRadians(lat);
+        double ha = Math.toDegrees(Math.acos(Math.cos(Math.toRadians(zenithDeg)) / (Math.cos(latR) * Math.cos(decl))
+                - Math.tan(latR) * Math.tan(decl)));
+        double minutes = 720 - 4 * (lon - ha) - eqTime; // sunset-side: longitude east is positive
         return minutes;
     }
 }

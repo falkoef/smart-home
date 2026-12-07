@@ -79,6 +79,10 @@ public class ShotTest {
     @Test public void saverChagTablet() throws Exception { shabbat(2027, 3, 22, 12, 0); saver("iw-w960dp-h520dp-land-xhdpi", 1920, 1040, "saver_chag_tablet8"); }
     @Test public void saverChagPhone() throws Exception { shabbat(2027, 3, 22, 12, 0); saver("iw-w392dp-h850dp-port-xxhdpi", 1176, 2550, "saver_chag_phone"); }
     @Test public void saverPortraitPhotoTablet8() throws Exception { portraitPhoto = true; try { saver("iw-w960dp-h520dp-land-xhdpi", 1920, 1040, "saver_portrait_photo_tablet8"); } finally { portraitPhoto = false; } }
+    @Test public void saverNewsTablet() throws Exception { news = "ראש הממשלה הודיע הערב על כינוס הקבינט המדיני־ביטחוני בעקבות ההתפתחויות בצפון, ושרי הממשלה יגיעו לישיבה מיוחדת"; shabbat(11, 0); saver("iw-w960dp-h520dp-land-xhdpi", 1920, 1040, "saver_news_tablet8"); }
+    @Test public void saverNewsPhone() throws Exception { news = "ראש הממשלה הודיע הערב על כינוס הקבינט המדיני־ביטחוני בעקבות ההתפתחויות בצפון, ושרי הממשלה יגיעו לישיבה מיוחדת"; shabbat(2026, 11, 12, 17, 10); saver("iw-w392dp-h850dp-port-xxhdpi", 1176, 2550, "saver_news_phone"); }
+    @Test public void saverNewsShortTablet() throws Exception { news = "מבזק קצר: שריפה בחיפה"; shabbat(2026, 11, 12, 17, 10); saver("iw-w960dp-h520dp-land-xhdpi", 1920, 1040, "saver_news_short_tablet8"); }
+    static String news;
     static boolean portraitPhoto;
     static final java.util.TimeZone DEFAULT_TZ = java.util.TimeZone.getDefault();
     static void shabbat() { shabbat(15, 42); }
@@ -97,14 +101,14 @@ public class ShotTest {
         RuntimeEnvironment.setQualifiers(q);
         RuntimeEnvironment.setFontScale(1f);
         MainActivity a = Robolectric.buildActivity(MainActivity.class).create().get();
-        UiStore st = (UiStore) get(a, "store"); st.quietOn = true; // show the quiet-hours card with its time buttons
+        UiStore st = (UiStore) get(a, "store"); st.quietOn = true; st.newsOn = true; st.shabbatCity = "jlm"; // show the quiet-hours card with its time buttons
         java.lang.reflect.Method sm = MainActivity.class.getDeclaredMethod("showSettings", Palette.class);
         java.lang.reflect.Method pm = MainActivity.class.getDeclaredMethod("showSettingsPage", String.class, Palette.class);
         sm.setAccessible(true); pm.setAccessible(true);
         sm.invoke(a, (Object) null);
         settle(a, w, h);
         snap((View) get(a, "root"), w, h, "settings_menu" + sfx);
-        for (String key : new String[]{"lock", "saver", "quiet"}) {
+        for (String key : new String[]{"lock", "saver", "quiet", "shabbat"}) {
             pm.invoke(a, key, null);
             settle(a, w, h);
             snap((View) get(a, "root"), w, h, "settings_" + key + sfx);
@@ -157,6 +161,13 @@ public class ShotTest {
         ScreenSaver s = new ScreenSaver(a, PhotoFrame.photos(a), () -> new java.util.HashSet<String>());
         s.measure(View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(h, View.MeasureSpec.EXACTLY));
         s.layout(0, 0, w, h);
+        if (news != null) {
+            final java.util.List<NewsFeed.Item> its = java.util.Collections.singletonList(new NewsFeed.Item(news, 0));
+            s.setNewsSource(new ScreenSaver.NewsSource() {
+                @Override public java.util.List<NewsFeed.Item> headlines(long now) { return its; }
+                @Override public int rotateSec() { return 8; }
+            });
+        }
         s.start();
         // Wait (at most 2 s) until the first photo is on screen, instead of a fixed 2 s sleep.
         Object[] shown = (Object[]) get(s, "shown");
@@ -166,6 +177,7 @@ public class ShotTest {
         snap(s, w, h, name);
         s.stop();
         ScreenSaver.fixedNow = -1;
+        news = null;
         java.util.TimeZone.setDefault(DEFAULT_TZ);
     }
 
