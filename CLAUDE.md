@@ -26,6 +26,10 @@
 - `shabbat(y, m0, d, hh, mm)` ב-`ShotTest` מקבל חודש מ-0 (דצמבר = 11).
 - כמה צילומים בבת אחת: `tools/screenshot/montage.sh out.png קבצים...` חותך פס מכל צילום ומדביק לתמונה אחת.
 
+## סרטון של שינוי UI
+
+- כשמבקשים סרטון: הסקיל `ui-video` (`.claude/skills/ui-video`) ו-`tools/screenshot/video.sh`. שולחים את הסרטון לפני מיזוג ל-`main`.
+
 ## בנייה ו-CI
 
 - את הבנייה (`build.sh`) תמיד מריצים לוקאלית, בסשן עצמו, לפני דחיפה.
