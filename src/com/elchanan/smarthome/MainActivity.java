@@ -159,6 +159,8 @@ public class MainActivity extends Activity {
         } catch (RuntimeException ignored) {
         }
         lockKiosk();
+        ui.removeCallbacks(alertTick);
+        ui.post(alertTick);
         gangSynced.clear(); // coming back to the app counts as opening it: re-read Smart Life switch names
         if (onMain) {
             refresh();
@@ -176,6 +178,7 @@ public class MainActivity extends Activity {
         ui.removeCallbacks(tick);
         ui.removeCallbacks(idle);
         ui.removeCallbacks(quietTick);
+        ui.removeCallbacks(alertTick);
         stopPowerWatch();
         hideSaver(false);
         hideGoodnight();
@@ -206,6 +209,17 @@ public class MainActivity extends Activity {
     @Override
     public boolean dispatchTouchEvent(android.view.MotionEvent e) {
         int a = e.getActionMasked();
+        if (a == android.view.MotionEvent.ACTION_DOWN) {
+            // A tap on the alert bar only hides the bar: it must not also wake the saver or switch a tile.
+            android.graphics.Rect r = new android.graphics.Rect();
+            bannerTouch = banner != null && banner.getParent() != null && banner.getGlobalVisibleRect(r)
+                    && r.contains((int) e.getRawX(), (int) e.getRawY());
+        }
+        if (bannerTouch) {
+            if (a == android.view.MotionEvent.ACTION_UP || a == android.view.MotionEvent.ACTION_CANCEL) bannerTouch = false;
+            bumpIdle();
+            return super.dispatchTouchEvent(e);
+        }
         if (saver != null && a == android.view.MotionEvent.ACTION_DOWN) {
             // A touch only wakes the dashboard: it must not also switch the tile under the finger.
             wakingTouch = true;
@@ -218,6 +232,94 @@ public class MainActivity extends Activity {
         }
         if (a == android.view.MotionEvent.ACTION_DOWN || a == android.view.MotionEvent.ACTION_UP) bumpIdle();
         return super.dispatchTouchEvent(e);
+    }
+
+    // ---------------- red-alert banner: polls the Home Front Command feed while the app is open ----------------
+
+    static final long ALERT_POLL_MS = 3_000;
+    private final RedAlert.Tracker alerts = new RedAlert.Tracker();
+    /** Its own thread: a slow Tuya or weather call on bg must never delay an alert. */
+    private final ExecutorService alertNet = Executors.newSingleThreadExecutor();
+    private boolean alertInFlight, bannerTouch;
+    private AlertBanner banner;
+    private final Runnable alertTick = new Runnable() {
+        @Override
+        public void run() {
+            if (!resumed) return;
+            ui.postDelayed(this, ALERT_POLL_MS);
+            if (!store.alertOn) {
+                renderAlert();
+                return;
+            }
+            if (alertInFlight) return;
+            alertInFlight = true;
+            alertNet.execute(() -> {
+                RedAlert.Msg msg = null;
+                boolean ok = false;
+                try {
+                    msg = RedAlert.parse(fetchAlerts());
+                    ok = true;
+                } catch (Exception ignored) {
+                }
+                final RedAlert.Msg m = msg;
+                final boolean good = ok;
+                ui.post(() -> {
+                    alertInFlight = false;
+                    if (good) alerts.onPoll(android.os.SystemClock.elapsedRealtime(), m);
+                    renderAlert();
+                });
+            });
+        }
+    };
+
+    private static String fetchAlerts() throws Exception {
+        java.net.HttpURLConnection c = (java.net.HttpURLConnection) new java.net.URL(RedAlert.URL).openConnection();
+        try {
+            c.setConnectTimeout(4000);
+            c.setReadTimeout(4000);
+            c.setUseCaches(false);
+            c.setRequestProperty("Referer", RedAlert.REFERER);
+            c.setRequestProperty("X-Requested-With", "XMLHttpRequest");
+            c.setRequestProperty("Cache-Control", "no-cache");
+            c.setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android) AppleWebKit/537.36");
+            if (c.getResponseCode() != 200) throw new java.io.IOException("HTTP " + c.getResponseCode());
+            java.io.InputStream in = c.getInputStream();
+            java.io.ByteArrayOutputStream bos = new java.io.ByteArrayOutputStream();
+            byte[] buf = new byte[4096];
+            int n;
+            while ((n = in.read(buf)) > 0 && bos.size() < 2_000_000) bos.write(buf, 0, n);
+            return RedAlert.decode(bos.toByteArray());
+        } finally {
+            c.disconnect();
+        }
+    }
+
+    /** Shows, updates or removes the bar from the tracker's state. It lives on the decor view, above everything. */
+    private void renderAlert() {
+        alerts.setShowPre(store.alertPre);
+        RedAlert.Banner b = store.alertOn ? alerts.current(android.os.SystemClock.elapsedRealtime()) : null;
+        if (b == null) {
+            if (banner != null && banner.getParent() instanceof ViewGroup) ((ViewGroup) banner.getParent()).removeView(banner);
+            return;
+        }
+        if (banner == null) {
+            banner = new AlertBanner(this);
+            banner.setOnClickListener(v -> {
+                alerts.dismiss();
+                renderAlert();
+            });
+        }
+        ViewGroup decor = (ViewGroup) getWindow().getDecorView();
+        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(-1, -2, store.alertTop ? Gravity.TOP : Gravity.BOTTOM);
+        if (banner.getParent() == null) decor.addView(banner, lp);
+        else banner.setLayoutParams(lp);
+        banner.show(b);
+        banner.bringToFront();
+    }
+
+    /** Keeps the bar above a view that was just added to the decor (saver, goodnight). */
+    private void alertToFront() {
+        if (banner != null && banner.getParent() != null) banner.bringToFront();
     }
 
     // ---------------- quiet hours: the screen may sleep, and the alarm wakes it at the end ----------------
@@ -411,6 +513,7 @@ public class MainActivity extends Activity {
         ui.postDelayed(endGoodnight, GoodnightView.DURATION_MS);
         g.setOnBlackTap(this::hideGoodnight);
         ((ViewGroup) getWindow().getDecorView()).addView(g, new FrameLayout.LayoutParams(-1, -1));
+        alertToFront();
     }
 
     /** The end of the scene: black screen, then the switches (night mode only), then the tablet goes off. */
@@ -485,6 +588,7 @@ public class MainActivity extends Activity {
         ((ViewGroup) getWindow().getDecorView()).addView(saver, new FrameLayout.LayoutParams(-1, -1));
         saver.animate().alpha(1f).setDuration(800).start();
         saver.start();
+        alertToFront();
     }
 
     private void hideSaver(boolean fade) {
@@ -2964,7 +3068,8 @@ public class MainActivity extends Activity {
     private static final String[][] SETTINGS_MENU = {
             {"look", "מראה", "moon"}, {"lock", "קוד מנהל ונעילה", "lock"}, {"tuya", "חיבור ל-Tuya Cloud", "plug"},
             {"weather", "מזג אוויר", "w_cloud"}, {"saver", "שומר מסך", "photo"}, {"quiet", "שעות כיבוי מסך", "clock"},
-            {"custom", "אייקונים ושמות", "bulb"}, {"devices", "ניהול מכשירים", "home"}, {"update", "עדכון גרסה", "power"}};
+            {"custom", "אייקונים ושמות", "bulb"}, {"devices", "ניהול מכשירים", "home"}, {"update", "עדכון גרסה", "power"},
+            {"alerts", "צבע אדום", "alert"}};
 
     private String settingsPage;   // null: the menu
 
@@ -3257,6 +3362,15 @@ public class MainActivity extends Activity {
             c.addView(ss, cardLp());
 
         }
+        if ("alerts".equals(key)) {
+            // --- red-alert banner ---
+            LinearLayout al = section("באנר צבע אדום");
+            LinearLayout alBody = column();
+            al.addView(alBody);
+            fillAlertSection(alBody);
+            c.addView(al, cardLp());
+
+        }
         if ("quiet".equals(key)) {
             // --- quiet hours ---
             LinearLayout qh = section("שעות כיבוי מסך");
@@ -3474,6 +3588,90 @@ public class MainActivity extends Activity {
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(w, h);
         lp.topMargin = top;
         return lp;
+    }
+
+    /** Settings > red alert: on/off, pre-alert, position, the connection status and test buttons. */
+    private void fillAlertSection(LinearLayout box) {
+        box.removeAllViews();
+        box.addView(Views.text(this, "פס התרעות בסגנון חדשות, עם רשימת היישובים שפיקוד העורף מתריע עליהם בכל הארץ. "
+                + "מוצג מעל כל מסך, ללא צליל. הבדיקה רצה רק כשהאפליקציה פתוחה והמסך דלוק. "
+                + "זה משלים ולא מחליף את אפליקציית פיקוד העורף והצופרים.", 13, pal.sub, false));
+        box.addView(toggleRow("באנר התרעות", store.alertOn, on -> {
+            store.alertOn = on;
+            store.save();
+            renderAlert();
+        }), topLp(-1, dp(64), dp(10)));
+        box.addView(toggleRow("התרעה מקדימה", store.alertPre, on -> {
+            store.alertPre = on;
+            store.save();
+            renderAlert();
+        }), topLp(-1, dp(64), dp(8)));
+        TextView pos = Views.text(this, "מיקום הפס", 14, pal.text, true);
+        pos.setPadding(0, dp(12), 0, 0);
+        box.addView(pos);
+        LinearLayout seg = new LinearLayout(this);
+        seg.addView(segment("למעלה", store.alertTop, () -> {
+            store.alertTop = true;
+            store.save();
+            renderAlert();
+            fillAlertSection(box);
+        }), new LinearLayout.LayoutParams(0, dp(48), 1));
+        seg.addView(segment("למטה", !store.alertTop, () -> {
+            store.alertTop = false;
+            store.save();
+            renderAlert();
+            fillAlertSection(box);
+        }), new LinearLayout.LayoutParams(0, dp(48), 1));
+        box.addView(seg, topLp(-1, -2, dp(8)));
+
+        final TextView conn = Views.text(this, "", 14, pal.sub, false);
+        conn.setPadding(0, dp(14), 0, 0);
+        box.addView(conn);
+        final Runnable[] upd = new Runnable[1];
+        upd[0] = () -> {
+            if (!conn.isAttachedToWindow()) return;
+            conn.setText(alertStatus());
+            conn.setTextColor(!store.alertOn || alerts.connected(android.os.SystemClock.elapsedRealtime()) ? pal.sub : pal.error);
+            ui.postDelayed(upd[0], 1000);
+        };
+        conn.setText(alertStatus());
+        conn.setTextColor(!store.alertOn || alerts.connected(android.os.SystemClock.elapsedRealtime()) ? pal.sub : pal.error);
+        conn.post(upd[0]);
+
+        TextView test = Views.text(this, "בדיקה (נתוני דמה, נגיעה בפס מסתירה אותו)", 14, pal.text, true);
+        test.setPadding(0, dp(14), 0, 0);
+        box.addView(test);
+        LinearLayout sim = new LinearLayout(this);
+        String[] names = {"מקדימה", "צבע אדום", "שחרור", "ניקוי"};
+        for (int i = 0; i < names.length; i++) {
+            final int idx = i;
+            Button bt = secondary(names[i]);
+            bt.setOnClickListener(v -> {
+                long now = android.os.SystemClock.elapsedRealtime();
+                if (idx == 3) alerts.clear();
+                else {
+                    RedAlert.Kind k = idx == 0 ? RedAlert.Kind.PRE : idx == 1 ? RedAlert.Kind.ALERT : RedAlert.Kind.RELEASE;
+                    alerts.setShowPre(store.alertPre);
+                    alerts.feed(now, new RedAlert.Msg(k, "", RedAlert.sampleAreas()));
+                }
+                renderAlert();
+            });
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, dp(48), 1);
+            if (i > 0) lp.setMarginStart(dp(8));
+            sim.addView(bt, lp);
+        }
+        box.addView(sim, topLp(-1, -2, dp(8)));
+    }
+
+    private String alertStatus() {
+        if (!store.alertOn) return "הבאנר כבוי: לא מתקבלות התרעות.";
+        long now = android.os.SystemClock.elapsedRealtime();
+        if (alerts.lastOk() < 0) return "עדיין לא התקבל עדכון משירות ההתרעות. אם זה נמשך, בדקו חיבור לאינטרנט "
+                + "(השירות חסום מחוץ לישראל).";
+        long ago = (now - alerts.lastOk()) / 1000;
+        if (alerts.connected(now)) return "מחובר לשירות ההתרעות. עדכון אחרון לפני " + ago + " שניות.";
+        return "אין חיבור לשירות ההתרעות. עדכון אחרון לפני " + (ago < 120 ? ago + " שניות" : (ago / 60) + " דקות")
+                + ". עד שהחיבור חוזר לא יוצגו התרעות.";
     }
 
     /**

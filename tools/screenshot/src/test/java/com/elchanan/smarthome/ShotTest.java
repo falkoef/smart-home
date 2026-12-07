@@ -104,7 +104,7 @@ public class ShotTest {
         sm.invoke(a, (Object) null);
         settle(a, w, h);
         snap((View) get(a, "root"), w, h, "settings_menu" + sfx);
-        for (String key : new String[]{"lock", "saver", "quiet"}) {
+        for (String key : new String[]{"lock", "saver", "quiet", "alerts"}) {
             pm.invoke(a, key, null);
             settle(a, w, h);
             snap((View) get(a, "root"), w, h, "settings_" + key + sfx);
@@ -163,10 +163,70 @@ public class ShotTest {
         for (int i = 0; i < 100 && shown[0] == null && shown[1] == null; i++) { Thread.sleep(20); ShadowLooper.idleMainLooper(); }
         ShadowLooper.idleMainLooper(2, java.util.concurrent.TimeUnit.SECONDS);
         fixHs(s);
-        snap(s, w, h, name);
+        if (alertOverSaver) {
+            MainActivity a2 = sample(q);
+            android.widget.FrameLayout f = new android.widget.FrameLayout(a);
+            f.addView(s, new android.widget.FrameLayout.LayoutParams(-1, -1));
+            f.addView(alertBar(a2, RedAlert.Kind.ALERT, RedAlert.sampleAreas(), true));
+            f.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+            for (int pass = 0; pass < 3; pass++) {
+                f.measure(View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(h, View.MeasureSpec.EXACTLY));
+                f.layout(0, 0, w, h);
+                ShadowLooper.idleMainLooper();
+                fixHs(f);
+            }
+            snap(f, w, h, name);
+        } else snap(s, w, h, name);
         s.stop();
         ScreenSaver.fixedNow = -1;
         java.util.TimeZone.setDefault(DEFAULT_TZ);
+    }
+
+
+    // ---- red-alert banner: pre-alert, alert, release, a very long list, and the bar at the bottom ----
+    @Test public void alertTablet() throws Exception { alerts("iw-w960dp-h520dp-land-xhdpi", 1920, 1040, "tablet8"); }
+    @Test public void alertPhone() throws Exception { alerts("iw-w392dp-h850dp-port-xxhdpi", 1176, 2550, "phone"); }
+    @Test public void alertOverSaverTablet() throws Exception { alertOverSaver = true; try { saver("iw-w960dp-h520dp-land-xhdpi", 1920, 1040, "alert_saver_tablet8"); } finally { alertOverSaver = false; } }
+    @Test public void alertOverSaverPhone() throws Exception { alertOverSaver = true; try { saver("iw-w392dp-h850dp-port-xxhdpi", 1176, 2550, "alert_saver_phone"); } finally { alertOverSaver = false; } }
+    boolean alertOverSaver;
+
+    /** The bar the way renderAlert builds it (real layout params), moved from the decor view into the snapshot root. */
+    View alertBar(MainActivity a, RedAlert.Kind k, List<String> areas, boolean top) throws Exception {
+        UiStore st = (UiStore) get(a, "store");
+        st.alertTop = top;
+        RedAlert.Tracker t = (RedAlert.Tracker) get(a, "alerts");
+        t.clear();
+        t.feed(1000, new RedAlert.Msg(k, "", areas));
+        java.lang.reflect.Method rm = MainActivity.class.getDeclaredMethod("renderAlert");
+        rm.setAccessible(true);
+        android.os.SystemClock.setCurrentTimeMillis(1000);
+        rm.invoke(a);
+        View b = (View) get(a, "banner");
+        if (b == null || b.getParent() == null) throw new IllegalStateException("no banner for " + k);
+        ((android.view.ViewGroup) b.getParent()).removeView(b);
+        return b;
+    }
+
+    void alerts(String q, int w, int h, String sfx) throws Exception {
+        List<String> many = new ArrayList<>();
+        for (int i = 0; i < 40; i++) many.addAll(RedAlert.sampleAreas());
+        Object[][] cases = {
+                {"alert_pre", RedAlert.Kind.PRE, RedAlert.sampleAreas(), true},
+                {"alert_red", RedAlert.Kind.ALERT, RedAlert.sampleAreas(), true},
+                {"alert_release", RedAlert.Kind.RELEASE, RedAlert.sampleAreas(), true},
+                {"alert_long", RedAlert.Kind.ALERT, many, true},
+                {"alert_one", RedAlert.Kind.ALERT, Arrays.asList("שדרות"), true},
+                {"alert_bottom", RedAlert.Kind.ALERT, RedAlert.sampleAreas(), false}};
+        for (Object[] c : cases) {
+            MainActivity a = sample(q);
+            java.lang.reflect.Method sm = MainActivity.class.getDeclaredMethod("showMain", boolean.class);
+            sm.setAccessible(true); sm.invoke(a, false);
+            View b = alertBar(a, (RedAlert.Kind) c[1], (List<String>) c[2], (Boolean) c[3]);
+            android.widget.FrameLayout root = (android.widget.FrameLayout) get(a, "root");
+            root.addView(b);
+            settle(a, w, h);
+            snap(root, w, h, c[0] + "_" + (w > h ? "tablet8" : "phone"));
+        }
     }
 
     static void snap(View root, int w, int h, String name) throws Exception {

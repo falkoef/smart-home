@@ -74,6 +74,8 @@ final class UiStore {
     String holidayReady = "";
     /** School menu (optional key, added in schema 1): the SchoolMenu JSON, "" = nothing entered yet. */
     String schoolMenu = "";
+    /** Red-alert banner (optional keys, added in schema 1): on by default, pre-alert shown by default, bar at the top. */
+    boolean alertOn = true, alertPre = true, alertTop = true;
 
     UiStore(Context c) {
         p = c.getSharedPreferences("smarthome_ui", Context.MODE_PRIVATE);
@@ -135,6 +137,9 @@ final class UiStore {
             holidayCopies = o.optString("holidayCopies", "[]");
             holidayReady = o.optString("holidayReady", "");
             schoolMenu = o.optString("schoolMenu", "");
+            alertOn = o.optBoolean("alertOn", true);
+            alertPre = o.optBoolean("alertPre", true);
+            alertTop = o.optBoolean("alertTop", true);
         } catch (Exception e) {
             // Damaged: keep the raw text so nothing is lost, start from defaults.
             p.edit().putString("ui_backup", raw).apply();
@@ -190,6 +195,9 @@ final class UiStore {
             o.put("holidayCopies", holidayCopies);
             o.put("holidayReady", holidayReady);
             o.put("schoolMenu", schoolMenu);
+            o.put("alertOn", alertOn);
+            o.put("alertPre", alertPre);
+            o.put("alertTop", alertTop);
             p.edit().putString("ui", o.toString()).apply();
         } catch (Exception ignored) {
         }
