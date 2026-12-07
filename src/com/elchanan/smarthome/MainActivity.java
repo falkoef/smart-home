@@ -115,6 +115,8 @@ public class MainActivity extends Activity {
     /** Screen saver (Google Photos slideshow) after this long without a touch on the dashboard. */
     static final long IDLE_MS = 2 * 60_000;
     private ScreenSaver saver;
+    /** The last photo the screen saver put on screen, so the next screen saver does not open with it. */
+    private String lastSaverPhoto;
     private boolean wakingTouch;            // the touch that closes the saver is swallowed until it lifts
     private final Runnable idle = this::maybeShowSaver;
 
@@ -461,12 +463,21 @@ public class MainActivity extends Activity {
         if (saver != null) return;
         List<java.io.File> photos = PhotoFrame.photos(this);
         if (photos.isEmpty()) return;
-        saver = new ScreenSaver(this, photos, () -> PhotoFrame.albumLink(prefs).isEmpty()
-                ? new java.util.HashSet<String>() : PhotoFrame.shownCopy(this));
+        java.io.File last = lastSaverPhoto == null ? null : new java.io.File(PhotoFrame.dir(this), lastSaverPhoto);
+        saver = new ScreenSaver(this, photos, () -> PhotoFrame.shownCopy(this, PhotoFrame.logFor(prefs)), last);
         saver.setOnShown(f -> {
-            // Album photos only: the history decides which photos the next batch may bring.
-            if (PhotoFrame.albumLink(prefs).isEmpty()) return;
+            lastSaverPhoto = f.getName();
+            if (PhotoFrame.albumLink(prefs).isEmpty()) {
+                // Picked photos: a history too, so a touch does not start the set over (a new round when all are shown).
+                PhotoFrame.markPicked(this, f.getName());
+                return;
+            }
+            // Album: the history decides which photos the next batch may bring.
             PhotoFrame.markShown(this, f.getName());
+            maybeSyncAlbum();
+        });
+        saver.setOnBroken(f -> {
+            PhotoFrame.dropBroken(this, prefs, f);
             maybeSyncAlbum();
         });
         saver.setAlpha(0f);

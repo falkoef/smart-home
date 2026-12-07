@@ -59,6 +59,13 @@ final class ScreenSaver extends FrameLayout {
 
     private OnShown onShown;
 
+    /** Told about a photo that could not be opened (a damaged file), on the UI thread. */
+    interface OnBroken {
+        void broken(File photo);
+    }
+
+    private OnBroken onBroken;
+
     /** The names of the photos already shown, for the order (a copy; called on the decoder thread). */
     interface ShownNames {
         java.util.Set<String> get();
@@ -70,12 +77,18 @@ final class ScreenSaver extends FrameLayout {
     private int generation;
 
     ScreenSaver(Context c, List<File> files, ShownNames shownNames) {
+        this(c, files, shownNames, null);
+    }
+
+    /** {@code last}: the photo the previous screen saver ended on, so this one does not open with it. */
+    ScreenSaver(Context c, List<File> files, ShownNames shownNames, File last) {
         super(c);
         setLayoutDirection(View.LAYOUT_DIRECTION_LTR);
         setBackgroundColor(Color.BLACK);
         setClickable(true);
         this.shownNames = shownNames;
-        photos = order(files, null);
+        lastFile = last;
+        photos = order(files, last);
         photoBox = new FrameLayout(c);
         addView(photoBox, new LayoutParams(-1, -1));
         for (int i = 0; i < 2; i++) {
@@ -169,6 +182,10 @@ final class ScreenSaver extends FrameLayout {
         onShown = l;
     }
 
+    void setOnBroken(OnBroken l) {
+        onBroken = l;
+    }
+
     void start() {
         if (running) return;
         running = true;
@@ -254,6 +271,7 @@ final class ScreenSaver extends FrameLayout {
             decoder.execute(() -> {
                 Bitmap bm = null;
                 File f = null;
+                final List<File> broken = new ArrayList<>();
                 for (int t = 0; t < tries && bm == null; t++) {
                     if (index + 1 >= photos.size()) {
                         // End of the round: a new batch may have arrived meanwhile (and the old one been deleted).
@@ -270,11 +288,13 @@ final class ScreenSaver extends FrameLayout {
                     }
                     bm = decode(f, w, h);
                     if (bm != null) lastFile = f;
+                    else if (f.isFile()) broken.add(f);
                 }
                 final Bitmap b = bm;
                 final File shownFile = f;
                 final int size = photos.size();
                 ui.post(() -> {
+                    if (onBroken != null) for (File x : broken) onBroken.broken(x);
                     if (!running || gen != generation) return;
                     if (b != null) {
                         show(b, w, h);

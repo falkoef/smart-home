@@ -385,6 +385,53 @@ public class ModelTest {
         Object b5 = pick.invoke(null, Arrays.asList("a.jpg", "b.jpg", "a.jpg"), new HashSet<String>(), new HashSet<String>(), 20, new Random(5));
         check(((List<?>) fChosen.get(b5)).size() == 2 && !(Boolean) fReset.get(b5), "album batch: small album, no duplicates");
 
+        // A new round does not open with the batch that just ended (the photos still on disk).
+        Set<String> lastBatch = new HashSet<>(albumNames.subList(0, 20));
+        for (int r = 0; r < 10; r++) {
+            Object br = pick.invoke(null, albumNames, new HashSet<>(albumNames), lastBatch, 20, new Random(r));
+            List<String> cr = (List<String>) fChosen.get(br);
+            check((Boolean) fReset.get(br) && cr.size() == 20 && Collections.disjoint(cr, lastBatch),
+                    "album batch: new round without the batch just shown (seed " + r + ")");
+        }
+        Object bs = pick.invoke(null, albumNames.subList(0, 25), new HashSet<>(albumNames.subList(0, 25)), lastBatch, 20, new Random(1));
+        List<String> cs = (List<String>) fChosen.get(bs);
+        check(cs.size() == 20 && cs.containsAll(albumNames.subList(20, 25)),
+                "album batch: small album, new round fills up with the last batch only after the others");
+
+        // When the next batch is due: used up, or only a few waiting with shown ones to replace.
+        Method due = sa.getDeclaredMethod("syncDue", Collection.class, Set.class);
+        due.setAccessible(true);
+        List<String> d20 = albumNames.subList(0, 20);
+        check((Boolean) due.invoke(null, new ArrayList<String>(), new HashSet<String>()), "sync due: no photos");
+        check(!(Boolean) due.invoke(null, d20, new HashSet<String>()), "sync not due: nothing shown yet");
+        check(!(Boolean) due.invoke(null, d20, new HashSet<>(d20.subList(0, 15))), "sync not due: 5 still waiting");
+        check((Boolean) due.invoke(null, d20, new HashSet<>(d20.subList(0, 16))), "sync due: only 4 waiting (prefetch)");
+        check((Boolean) due.invoke(null, d20, new HashSet<>(d20)), "sync due: all shown");
+        check(!(Boolean) due.invoke(null, d20.subList(0, 3), new HashSet<String>()),
+                "sync not due: a few left at the album's end, none shown (no sync loop)");
+        check((Boolean) due.invoke(null, d20.subList(0, 3), new HashSet<>(d20.subList(0, 1))),
+                "sync due: album's end, a shown one to replace");
+
+        // After a reset, the new photos shown during the download stay counted; the old batch does not.
+        Method kept = sa.getDeclaredMethod("keptAfterReset", Set.class, Set.class, Set.class);
+        kept.setAccessible(true);
+        Set<String> shownBefore = new HashSet<>(Arrays.asList("old1", "old2"));
+        Set<String> now = new HashSet<>(Arrays.asList("old1", "old2", "new1", "gone"));
+        check(kept.invoke(null, now, shownBefore, new HashSet<>(Arrays.asList("new1", "new2"))).equals(new HashSet<>(Arrays.asList("new1"))),
+                "reset: keeps only new-batch photos shown during the download");
+
+        // A cut-off download is not a whole picture.
+        Method whole = sa.getDeclaredMethod("isComplete", byte[].class);
+        whole.setAccessible(true);
+        byte[] wjpg = new byte[200];
+        wjpg[0] = (byte) 0xFF; wjpg[1] = (byte) 0xD8; wjpg[198] = (byte) 0xFF; wjpg[199] = (byte) 0xD9;
+        check((Boolean) whole.invoke(null, (Object) wjpg), "whole picture: JPEG with its end marker");
+        check(!(Boolean) whole.invoke(null, (Object) Arrays.copyOf(wjpg, 150)), "whole picture: cut-off JPEG refused");
+        byte[] webp = new byte[40];
+        webp[0] = 'R'; webp[1] = 'I'; webp[2] = 'F'; webp[3] = 'F'; webp[4] = 32; webp[8] = 'W'; webp[9] = 'E'; webp[10] = 'B'; webp[11] = 'P';
+        check((Boolean) whole.invoke(null, (Object) webp) && !(Boolean) whole.invoke(null, (Object) Arrays.copyOf(webp, 30)),
+                "whole picture: WebP as long as its header says");
+
         Method po1 = sa.getDeclaredMethod("playOrder", List.class, Set.class, String.class, Random.class);
         po1.setAccessible(true);
         check(po1.invoke(null, Arrays.asList("a.jpg"), new HashSet<String>(), "a.jpg", new Random(1)).equals(Arrays.asList("a.jpg")),
