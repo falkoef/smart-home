@@ -915,6 +915,32 @@ public class MainActivity extends Activity {
         if (hasFocus) applyImmersive();
     }
 
+    // ---------------- page change animation ----------------
+
+    private PageSlide pageSlide;
+
+    /** 0 main screen, 1 settings menu, 2 a settings page: deeper = opening (right to left), shallower = closing (left to right). */
+    private int pageDepth() {
+        return inManage || settingsPage != null ? 2 : onMain ? 0 : 1;
+    }
+
+    /** Runs `swap` (which replaces the page) with the old page sliding out: dir +1 opening, -1 closing, 0 none. */
+    private void slide(int dir, Runnable swap) {
+        if (pageSlide != null) pageSlide.finish();
+        android.view.ViewGroup host = findViewById(android.R.id.content);
+        PageSlide s = PageSlide.begin(host, host == null ? null : host.getChildAt(0), dir);
+        swap.run();
+        if (s == null) return;
+        pageSlide = s;
+        s.start(() -> { if (pageSlide == s) pageSlide = null; });
+    }
+
+    /** The new root is built: show it, sliding when the page level changed from `from`. */
+    private void setPage(int from) {
+        int to = pageDepth();
+        slide(Integer.compare(to, from), () -> setContentView(root));
+    }
+
     // ---------------- main screen ----------------
 
     private void showMain(boolean fadeIn) {
@@ -922,6 +948,7 @@ public class MainActivity extends Activity {
     }
 
     private void showMain(boolean fadeIn, Palette bgFrom) {
+        final int fromDepth = pageDepth();
         hideSaver(false);
         inManage = false;
         settingsPage = null;
@@ -1018,7 +1045,7 @@ public class MainActivity extends Activity {
         vlp.leftMargin = dp(12);
         root.addView(ver, vlp);
 
-        setContentView(root);
+        setPage(fromDepth);
         applyImmersive();
         render();
         scheduleTick();
@@ -3101,6 +3128,7 @@ public class MainActivity extends Activity {
     }
 
     private void showSettings(Palette bgFrom) {
+        final int fromDepth = pageDepth();
         hideSaver(false);
         inManage = false;
         onMain = false;
@@ -3170,12 +3198,13 @@ public class MainActivity extends Activity {
             pad.setMarginStart(dp(12));
             row.addView(new View(this), pad);
         }
-        setContentView(root);
+        setPage(fromDepth);
         applyImmersive();
     }
 
     /** One settings category, with a back arrow to the menu. */
     private void showSettingsPage(String key, Palette bgFrom) {
+        final int fromDepth = pageDepth();
         hideSaver(false);
         inManage = false;
         onMain = false;
@@ -3476,7 +3505,7 @@ public class MainActivity extends Activity {
         }
         // The page title already names the card, so its own heading goes.
         if (c.getChildCount() > 1 && c.getChildAt(1) instanceof LinearLayout) ((LinearLayout) c.getChildAt(1)).removeViewAt(0);
-        setContentView(root);
+        setPage(fromDepth);
         applyImmersive();
     }
 
@@ -4103,6 +4132,7 @@ public class MainActivity extends Activity {
 
     /** Settings > device management: every tile and widget with a show/hide switch. */
     private void showDevices() {
+        final int fromDepth = pageDepth();
         hideSaver(false);
         inManage = true;
         onMain = false;
@@ -4157,7 +4187,7 @@ public class MainActivity extends Activity {
             dsec.addView(manageRow(iconOf(t), nameOf(t), t.device.online ? "" : "לא מחובר", store.hiddenTiles, t.id()));
         }
         c.addView(dsec, cardLp());
-        setContentView(root);
+        setPage(fromDepth);
         applyImmersive();
     }
 
@@ -4374,19 +4404,19 @@ public class MainActivity extends Activity {
         calListOpen = false;
         calDayOnce = false;
         calAnchor = calToday();
-        render();
+        slide(1, this::render);
     }
 
     private void closeCalendar() {
         if (calListOpen) {   // back from the events list goes to the calendar first
             calListOpen = false;
-            render();
+            slide(-1, this::render);
             return;
         }
         if (schoolSheet != null) schoolSheet.dismiss();
         schoolSheet = null;
         calendarOpen = false;
-        render();
+        slide(-1, this::render);
     }
 
     private CalendarEvents calEv;
@@ -4807,8 +4837,10 @@ public class MainActivity extends Activity {
             }
             @Override public void openFamily() { familyList(); }
             @Override public void toggleList() {
-                calListOpen = !calListOpen;
-                render();
+                slide(calListOpen ? -1 : 1, () -> {
+                    calListOpen = !calListOpen;
+                    render();
+                });
             }
             @Override public List<CalendarAgenda.Row> agenda() { return CalendarAgenda.build(calToday(), calEvents(), family()); }
         });
@@ -4863,7 +4895,7 @@ public class MainActivity extends Activity {
         schoolOpen = true;
         schoolEdit = false;
         schoolDay = schoolToday();
-        render();
+        slide(1, this::render);
     }
 
     private void closeSchool() {
@@ -4871,7 +4903,7 @@ public class MainActivity extends Activity {
         schoolSheet = null;
         schoolOpen = false;
         schoolEdit = false;
-        render();
+        slide(-1, this::render);
     }
 
     /** A new popup over the school screen (closing any open one); null when the main screen is not showing. */

@@ -144,6 +144,55 @@ public class ShotTest {
         java.util.TimeZone.setDefault(DEFAULT_TZ);
     }
 
+    /** Page changes (settings, calendar, school) as video frames; run through tools/screenshot/transition-video.sh. */
+    @Test public void transitionVideoFrames() throws Exception {
+        org.junit.Assume.assumeTrue("TRANSITION_VIDEO=1 only", "1".equals(System.getenv("TRANSITION_VIDEO")));
+        final int w = 1920, h = 1040, ow = 1280, oh = 692;
+        shabbat(2026, 11, 12, 11, 59);
+        MainActivity a = sample("iw-w960dp-h520dp-land-xhdpi");
+        java.lang.reflect.Method sm = MainActivity.class.getDeclaredMethod("showMain", boolean.class);
+        java.lang.reflect.Method ss = MainActivity.class.getDeclaredMethod("showSettings", Palette.class);
+        java.lang.reflect.Method sp = MainActivity.class.getDeclaredMethod("showSettingsPage", String.class, Palette.class);
+        java.lang.reflect.Method oc = MainActivity.class.getDeclaredMethod("openCalendar");
+        java.lang.reflect.Method cc = MainActivity.class.getDeclaredMethod("closeCalendar");
+        java.lang.reflect.Method os = MainActivity.class.getDeclaredMethod("openSchool");
+        java.lang.reflect.Method cs = MainActivity.class.getDeclaredMethod("closeSchool");
+        for (java.lang.reflect.Method m : new java.lang.reflect.Method[]{sm, ss, sp, oc, cc, os, cs}) m.setAccessible(true);
+        sm.invoke(a, false);
+        settle(a, w, h);
+        java.io.File out = new java.io.File(System.getProperty("shot.dir", "target"), "transition"); out.mkdirs();
+        for (java.io.File f : out.listFiles()) f.delete();
+        int[] n = {0};
+        View stage = a.findViewById(android.R.id.content);
+        String[] label = {""};
+        Runnable[] steps = {
+            () -> { try { ss.invoke(a, (Object) null); } catch (Exception e) { throw new RuntimeException(e); } },
+            () -> { try { sp.invoke(a, "saver", null); } catch (Exception e) { throw new RuntimeException(e); } },
+            () -> { try { ss.invoke(a, (Object) null); } catch (Exception e) { throw new RuntimeException(e); } },
+            () -> { try { sm.invoke(a, false); } catch (Exception e) { throw new RuntimeException(e); } },
+            () -> { try { oc.invoke(a); } catch (Exception e) { throw new RuntimeException(e); } },
+            () -> { try { cc.invoke(a); } catch (Exception e) { throw new RuntimeException(e); } },
+            () -> { try { os.invoke(a); } catch (Exception e) { throw new RuntimeException(e); } },
+            () -> { try { cs.invoke(a); } catch (Exception e) { throw new RuntimeException(e); } },
+        };
+        String[] names = {"פתיחה: דשבורד ← הגדרות", "פתיחה: הגדרות ← עמוד הגדרות", "סגירה: עמוד הגדרות ← הגדרות", "סגירה: הגדרות ← דשבורד",
+            "פתיחה: דשבורד ← לוח שנה", "סגירה: לוח שנה ← דשבורד", "פתיחה: דשבורד ← תפריט בית ספר", "סגירה: תפריט בית ספר ← דשבורד"};
+        for (int i = 0; i < steps.length; i++) {
+            settle(a, w, h);
+            hold(stage, w, h, ow, oh, out, n, "", 8);
+            steps[i].run();
+            PageSlide ps = (PageSlide) get(a, "pageSlide");
+            org.junit.Assert.assertNotNull("no slide for " + names[i], ps);
+            ps.freeze();
+            for (int k = 0; k <= 14; k++) { ps.setProgress(k / 14f); frame(stage, w, h, ow, oh, out, n, names[i]); }
+            ps.finish();
+            settle(a, w, h);
+            hold(stage, w, h, ow, oh, out, n, "", 4);
+        }
+        ScreenSaver.fixedNow = -1;
+        java.util.TimeZone.setDefault(DEFAULT_TZ);
+    }
+
     static RollClock findRoll(View v) {
         if (v instanceof RollClock) return (RollClock) v;
         if (v instanceof android.view.ViewGroup) {
