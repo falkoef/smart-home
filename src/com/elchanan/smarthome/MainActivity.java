@@ -499,7 +499,7 @@ public class MainActivity extends Activity {
         Runnable remove = () -> {
             if (s.getParent() instanceof ViewGroup) ((ViewGroup) s.getParent()).removeView(s);
         };
-        if (fade) s.animate().alpha(0f).setDuration(300).withEndAction(remove).start();
+        if (fade) s.animateOut(remove);
         else remove.run();
         bumpIdle();
     }
@@ -2532,16 +2532,12 @@ public class MainActivity extends Activity {
         LinearLayout c = glassCard();
         c.setGravity(Gravity.CENTER_HORIZONTAL);
         c.setPadding(dp(16), dp(shortScreen() ? 6 : 14), dp(16), dp(shortScreen() ? 6 : 14));
-        TextClock time = new TextClock(this);
-        time.setFormat24Hour("HH:mm");
-        time.setFormat12Hour("HH:mm");
-        time.setTextSize(TypedValue.COMPLEX_UNIT_SP, shortScreen() ? 40 : 58);
-        time.setTextColor(pal.text);
+        RollClock time = new RollClock(this);
+        time.setTextSp(shortScreen() ? 40 : 58);
+        time.setColor(pal.text);
         time.setTypeface(android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL));
-        time.setIncludeFontPadding(false);
-        time.setGravity(Gravity.CENTER);
-        shadow(time);
-        ColonBlink.attach(time);
+        if (pal.dark) time.setShadow(dp(2), dp(1), pal.shadow);
+        time.autoRun();
         c.addView(time, new LinearLayout.LayoutParams(-1, -2));
         TextClock date = new TextClock(this);
         date.setFormat24Hour("EEEE, d MMMM");

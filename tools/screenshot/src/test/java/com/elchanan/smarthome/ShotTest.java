@@ -82,6 +82,94 @@ public class ShotTest {
     @Test public void saverNewsTablet() throws Exception { news = "ראש הממשלה הודיע הערב על כינוס הקבינט המדיני־ביטחוני בעקבות ההתפתחויות בצפון, ושרי הממשלה יגיעו לישיבה מיוחדת שתעסוק גם בהיערכות לקראת החורף ובתקציב המדינה לשנה הבאה"; shabbat(11, 0); saver("iw-w960dp-h520dp-land-xhdpi", 1920, 1040, "saver_news_tablet8"); }
     @Test public void saverNewsPhone() throws Exception { news = "ראש הממשלה הודיע הערב על כינוס הקבינט המדיני־ביטחוני בעקבות ההתפתחויות בצפון, ושרי הממשלה יגיעו לישיבה מיוחדת שתעסוק גם בהיערכות לקראת החורף ובתקציב המדינה לשנה הבאה"; shabbat(2026, 11, 12, 17, 10); saver("iw-w392dp-h850dp-port-xxhdpi", 1176, 2550, "saver_news_phone"); }
     @Test public void saverNewsShortTablet() throws Exception { news = "מבזק קצר: שריפה בחיפה"; shabbat(2026, 11, 12, 17, 10); saver("iw-w960dp-h520dp-land-xhdpi", 1920, 1040, "saver_news_short_tablet8"); }
+    /**
+     * Frames of the motion: the digits of the dashboard clock and of the screen saver clock rolling, and the 8 ways out
+     * of the screen saver. tools/screenshot/motion-video.sh makes an mp4 of them. The animators do not follow the
+     * simulated clock in this environment, so each frame is put at its time by hand.
+     */
+    @Test public void motionVideoFrames() throws Exception {
+        org.junit.Assume.assumeTrue("MOTION_VIDEO=1 only", "1".equals(System.getenv("MOTION_VIDEO")));
+        final int w = 1920, h = 1040, ow = 1280, oh = 692;
+        shabbat(2026, 11, 12, 11, 59);
+        MainActivity a = sample("iw-w960dp-h520dp-land-xhdpi");
+        java.lang.reflect.Method sm = MainActivity.class.getDeclaredMethod("showMain", boolean.class);
+        sm.setAccessible(true); sm.invoke(a, false);
+        View root = (View) get(a, "root");
+        settle(a, w, h);
+        Bitmap dash = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
+        root.draw(new Canvas(dash));
+        java.io.File dir = PhotoFrame.dir(a); dir.mkdirs();
+        samplePhoto(new java.io.File(dir, "0000.jpg"), 1600, 1000);
+        ScreenSaver s = new ScreenSaver(a, PhotoFrame.photos(a), () -> new java.util.HashSet<String>());
+        android.widget.FrameLayout stage = new android.widget.FrameLayout(a);
+        android.widget.ImageView back = new android.widget.ImageView(a);
+        back.setImageBitmap(dash);
+        stage.addView(back, new android.widget.FrameLayout.LayoutParams(w, h));
+        stage.addView(s, new android.widget.FrameLayout.LayoutParams(w, h));
+        java.io.File out = new java.io.File(System.getProperty("shot.dir", "target"), "motion"); out.mkdirs();
+        for (java.io.File f : out.listFiles()) f.delete();
+        int[] n = {0};
+        RollClock dashClock = findRoll(root);
+        RollClock saverClock = (RollClock) get(s, "clock");
+        dashClock.setTime("12:01", true); dashClock.setRollProgress(1f);   // the dashboard behind the saver shows the same time
+        root.draw(new Canvas(dash));
+        s.start();
+        Object[] shown = (Object[]) get(s, "shown");
+        for (int i = 0; i < 100 && shown[0] == null && shown[1] == null; i++) { Thread.sleep(20); ShadowLooper.idleMainLooper(); }
+        ShadowLooper.idleMainLooper(2, java.util.concurrent.TimeUnit.SECONDS);
+        // 1. the dashboard clock: 11:59 -> 12:00 (the 1 and the 9 roll, the 5 too)
+        dashClock.setTime("11:59", true);
+        hold(root, w, h, ow, oh, out, n, "השעון בדשבורד", 10);
+        dashClock.setTime("12:00", true);
+        for (int i = 0; i <= 14; i++) { dashClock.setRollProgress(i / 14f); frame(root, w, h, ow, oh, out, n, "השעון בדשבורד"); }
+        hold(root, w, h, ow, oh, out, n, "השעון בדשבורד", 10);
+        // 2. the screen saver clock: 12:00 -> 12:01
+        saverClock.setTime("12:00", true);
+        hold(stage, w, h, ow, oh, out, n, "השעון בשומר המסך", 10);
+        saverClock.setTime("12:01", true);
+        for (int i = 0; i <= 14; i++) { saverClock.setRollProgress(i / 14f); frame(stage, w, h, ow, oh, out, n, "השעון בשומר המסך"); }
+        hold(stage, w, h, ow, oh, out, n, "השעון בשומר המסך", 8);
+        // 3. the ways out
+        String[] names = {"יציאה: מעבר בדהייה", "יציאה: התכווצות", "יציאה: התקרבות", "יציאה: החלקה למעלה", "יציאה: החלקה למטה", "יציאה: החלקה שמאלה", "יציאה: החלקה ימינה", "יציאה: הפיכת דף"};
+        for (int st = 0; st < names.length; st++) {
+            s.exitFrame(st, 0f);
+            hold(stage, w, h, ow, oh, out, n, names[st], 8);
+            for (int i = 0; i <= 13; i++) { s.exitFrame(st, i / 13f); frame(stage, w, h, ow, oh, out, n, names[st]); }
+            hold(stage, w, h, ow, oh, out, n, names[st], 4);
+        }
+        s.stop();
+        ScreenSaver.fixedNow = -1;
+        java.util.TimeZone.setDefault(DEFAULT_TZ);
+    }
+
+    static RollClock findRoll(View v) {
+        if (v instanceof RollClock) return (RollClock) v;
+        if (v instanceof android.view.ViewGroup) {
+            android.view.ViewGroup g = (android.view.ViewGroup) v;
+            for (int i = 0; i < g.getChildCount(); i++) { RollClock r = findRoll(g.getChildAt(i)); if (r != null) return r; }
+        }
+        return null;
+    }
+
+    static void hold(View v, int w, int h, int ow, int oh, java.io.File out, int[] n, String label, int frames) throws Exception {
+        for (int i = 0; i < frames; i++) frame(v, w, h, ow, oh, out, n, label);
+    }
+
+    static void frame(View v, int w, int h, int ow, int oh, java.io.File out, int[] n, String label) throws Exception {
+        fixHs(v);
+        v.measure(View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(h, View.MeasureSpec.EXACTLY));
+        v.layout(0, 0, w, h);
+        Bitmap bm = Bitmap.createBitmap(ow, oh, Bitmap.Config.ARGB_8888);
+        Canvas c = new Canvas(bm);
+        c.scale(ow / (float) w, oh / (float) h);
+        v.draw(c);
+        c.setMatrix(null);
+        android.graphics.Paint p = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+        p.setTextSize(30); p.setColor(0xFFFFFFFF); p.setShadowLayer(4, 0, 1, 0xFF000000); p.setTextAlign(android.graphics.Paint.Align.RIGHT);
+        c.drawText(label, ow - 24, oh - 20, p);
+        try (FileOutputStream o = new FileOutputStream(new java.io.File(out, String.format("m%04d.png", n[0]++)))) { bm.compress(Bitmap.CompressFormat.PNG, 90, o); }
+    }
+
     /** Frames (25 per second) of the screen saver while three headlines change; tools/screenshot/news-video.sh makes an mp4 of them. */
     @Test public void newsVideoFrames() throws Exception {
         org.junit.Assume.assumeTrue("NEWS_VIDEO=1 only (350 frames)", "1".equals(System.getenv("NEWS_VIDEO")));
