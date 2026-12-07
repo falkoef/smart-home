@@ -206,7 +206,11 @@ final class ScreenSaver extends FrameLayout {
         if (java.util.Objects.equals(key, shownGreeting)) return;
         shownGreeting = key;
         holiday.setVisibility(g == null ? View.GONE : View.VISIBLE);
-        if (g == null) return;
+        if (g == null) {
+            shadeTop.getLayoutParams().height = dp(80);
+            shadeTop.requestLayout();
+            return;
+        }
         holidayTitle.setText(g.title);
         holidayWish.setText(g.wish);
         menorah.setCandles(g.candles);
