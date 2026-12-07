@@ -505,6 +505,8 @@ public class ShotTest {
     @Test public void schoolFamilyTablet8() throws Exception { school("iw-w960dp-h520dp-land-xhdpi", 1920, 1040, "school_family_tablet8", true, "family"); }
     @Test public void schoolPhone() throws Exception { school("iw-w392dp-h850dp-port-xxhdpi", 1176, 2550, "school_phone", false, null); }
     @Test public void schoolEditPhone() throws Exception { school("iw-w392dp-h850dp-port-xxhdpi", 1176, 2550, "school_edit_phone", true, null); }
+    /** The paper's density: four items in each meal, one long, and a fourth child. */
+    @Test public void schoolDenseTablet8() throws Exception { school("iw-w960dp-h520dp-land-xhdpi", 1920, 1040, "school_dense_tablet8", false, "dense"); }
     @Test public void schoolEmptyTablet8() throws Exception { school("iw-w960dp-h520dp-land-xhdpi", 1920, 1040, "school_empty_tablet8", false, "empty"); }
 
     static SchoolMenu sampleMenu() {
@@ -532,7 +534,17 @@ public class ShotTest {
     void school(String q, int w, int h, String name, boolean edit, String what) throws Exception {
         shabbat(2026, 11, 7, 10, 15);
         MainActivity a = sample(q);
-        ((UiStore) get(a, "store")).schoolMenu = "empty".equals(what) ? "" : sampleMenu().toJson();
+        SchoolMenu sm0 = sampleMenu();
+        if ("dense".equals(what)) {
+            SchoolMenu.Child d = sm0.addChild("ילד ד׳");
+            String[] b = {"לחמניה עם גבינה צהובה וירקות", "חטיף", "תפוח", "מים"}, l = {"שניצל", "צ׳יפס", "מלפפון חמוץ", "קטשופ"};
+            for (SchoolMenu.Child ch : sm0.children) {
+                SchoolMenu.Cell x = new SchoolMenu.Cell(); for (String s : b) x.items.add(s);
+                SchoolMenu.Cell y = new SchoolMenu.Cell(); for (String s : l) y.items.add(s);
+                sm0.put(ch.id, 1, 0, x); sm0.put(ch.id, 1, 1, y);
+            }
+        }
+        ((UiStore) get(a, "store")).schoolMenu = "empty".equals(what) ? "" : sm0.toJson();
         java.lang.reflect.Method sm = MainActivity.class.getDeclaredMethod("showMain", boolean.class);
         sm.setAccessible(true); sm.invoke(a, false);
         java.lang.reflect.Method os = MainActivity.class.getDeclaredMethod("openSchool");

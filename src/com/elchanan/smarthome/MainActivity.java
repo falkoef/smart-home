@@ -452,10 +452,11 @@ public class MainActivity extends Activity {
     /** Only on the dashboard (not in edit mode or settings), when it is on and there are photos. */
     private void maybeShowSaver() {
         if (!resumed || saver != null) return;
-        if (goodnight != null || quiet || batterySleep() || !onMain || editMode || !store.saverOn || PhotoFrame.count(this) == 0) {
+        if (goodnight != null || quiet || batterySleep() || !onMain || editMode || schoolEdit || !store.saverOn || PhotoFrame.count(this) == 0) {
             bumpIdle();
             return;
         }
+        if (schoolOpen) closeSchool();   // the saver ends on the dashboard, not on the menu
         showSaver();
     }
 
@@ -3982,6 +3983,7 @@ public class MainActivity extends Activity {
             content.addView(empty, bodyLp);
             return;
         }
+        final int sp = wide ? schoolFontSp(m, day) : 17;
         ScrollView sv = new ScrollView(this);
         sv.setVerticalScrollBarEnabled(false);
         sv.setFillViewport(true);
@@ -3994,14 +3996,14 @@ public class MainActivity extends Activity {
                 if (wide) lp.setMarginStart(dp(12));
                 else lp.topMargin = dp(10);
             }
-            box.addView(schoolChildCard(m.children.get(i), day, wide), lp);
+            box.addView(schoolChildCard(m.children.get(i), day, wide, sp), lp);
         }
         sv.addView(box, new ViewGroup.LayoutParams(-1, -2));
         content.addView(sv, bodyLp);
     }
 
     /** One child on the chosen day: a card with his or her meals. */
-    private View schoolChildCard(SchoolMenu.Child ch, int day, boolean wide) {
+    private View schoolChildCard(SchoolMenu.Child ch, int day, boolean wide, int sp) {
         LinearLayout card = glassCard();
         card.setPadding(dp(14), dp(12), dp(14), dp(12));
         TextView nm = Views.text(this, ch.name, wide ? 22 : 20, pal.text, true);
@@ -4017,14 +4019,47 @@ public class MainActivity extends Activity {
         }
         for (int mi = 0; mi < SchoolMenu.MEALS.length; mi++) {
             if (!ch.has(day, mi)) continue;
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, wide ? 0 : -2, wide ? 1 : 0);
+            // Tall meals get more of the card, so a long cell is not cut next to a short one.
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, wide ? 0 : -2, wide ? 1f + schoolLines(school().cell(ch.id, day, mi), sp) : 0);
             lp.topMargin = dp(8);
-            card.addView(schoolMealBox(ch, day, mi, wide), lp);
+            card.addView(schoolMealBox(ch, day, mi, sp), lp);
         }
         return card;
     }
 
-    private View schoolMealBox(SchoolMenu.Child ch, int day, int mi, boolean wide) {
+    /** Width of one child card (dp) on the wide screen, for estimating how many lines an item takes. */
+    private int schoolCardWidthDp(int children) {
+        int n = Math.max(1, children);
+        return (getResources().getConfiguration().screenWidthDp - 28 - 12 * (n - 1)) / n - 52;
+    }
+
+    /** Lines a cell takes at this text size: one per item, more for an item that wraps; an empty or "no need" cell takes one. */
+    private int schoolLines(SchoolMenu.Cell cell, int sp) {
+        if (cell == null || cell.off || cell.items.isEmpty()) return 1;
+        int perLine = Math.max(8, Math.round(schoolCardWidthDp(school().children.size()) / (sp * 0.5f)));
+        int n = 0;
+        for (String it : cell.items) n += Math.max(1, (it.length() + perLine - 1) / perLine);
+        return n;
+    }
+
+    /** The biggest text size at which the fullest child of the day still fits in its card without scrolling (wide screen). */
+    private int schoolFontSp(SchoolMenu m, int day) {
+        int[] sizes = {19, 17, 15, 13};
+        // Height the meal boxes share in a card: the area minus the header, tabs, card name and paddings (see the screenshots).
+        float avail = getResources().getConfiguration().screenHeightDp - 30 - 52 - 46 - 20 - 24 - 30 - 16 - 2 * 36;
+        for (int sp : sizes) {
+            boolean fits = true;
+            for (SchoolMenu.Child ch : m.children) {
+                int lines = 0;
+                for (int mi = 0; mi < SchoolMenu.MEALS.length; mi++) if (ch.has(day, mi)) lines += schoolLines(m.cell(ch.id, day, mi), sp);
+                if (lines * sp * 1.55f > avail) fits = false;
+            }
+            if (fits) return sp;
+        }
+        return sizes[sizes.length - 1];
+    }
+
+    private View schoolMealBox(SchoolMenu.Child ch, int day, int mi, int sp) {
         LinearLayout box = column();
         box.setPadding(dp(12), dp(8), dp(12), dp(10));
         android.graphics.drawable.GradientDrawable bg = Glass.chip(pal, dp(14), density());
@@ -4046,7 +4081,7 @@ public class MainActivity extends Activity {
             box.addView(h, new LinearLayout.LayoutParams(-1, -2));
         } else {
             for (String it : cell.items) {
-                TextView t = Views.text(this, it, wide ? 19 : 17, pal.text, false);
+                TextView t = Views.text(this, it, sp, pal.text, false);
                 t.setTextAlignment(View.TEXT_ALIGNMENT_VIEW_START);
                 t.setPadding(0, dp(3), 0, 0);
                 shadow(t);
@@ -4309,7 +4344,7 @@ public class MainActivity extends Activity {
      * and a build whose install failed or was cancelled is left alone for {@link #UPDATE_RETRY_MS}.
      */
     private void autoUpdate() {
-        if (!onMain || editMode || updating) return;
+        if (!onMain || editMode || schoolEdit || updating) return;
         if (Build.VERSION.SDK_INT >= 26 && !getPackageManager().canRequestPackageInstalls()) return;
         long now = System.currentTimeMillis();
         if (now - prefs.getLong("update_checked_at", 0) < UPDATE_CHECK_MS) return;
