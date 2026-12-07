@@ -33,6 +33,19 @@ final class CalendarScreen {
 
         /** A day was tapped: open it in the day view. */
         void openDay(long rd);
+
+        /** The user's own events of the day, all-day first. */
+        List<CalendarEvents.Event> eventsOn(long rd);
+
+        /** The family events (Gregorian and Hebrew dates) of the day. */
+        List<FamilyEvents.Occurrence> familyOn(long rd);
+
+        void addEvent(long rd);
+
+        void editEvent(String id);
+
+        /** The family events screen. */
+        void openFamily();
     }
 
     private static final String[] WEEKDAYS = {"ראשון", "שני", "שלישי", "רביעי", "חמישי", "שישי", "שבת"};
@@ -128,13 +141,26 @@ final class CalendarScreen {
         t.setPadding(dp(a, 14), 0, dp(a, 8), 0);
         if (pal.dark) t.setShadowLayer(dp(a, 2), 0, dp(a, 1), pal.shadow);
         head.addView(t, new LinearLayout.LayoutParams(0, -2, 1));
+        LinearLayout.LayoutParams famLp = new LinearLayout.LayoutParams(-2, bh);
+        head.addView(button(a, pal, "אירועים משפחתיים", false, wide, x -> host.openFamily()), famLp);
+        LinearLayout views = head;
+        if (!wide) {
+            views = new LinearLayout(a);
+            views.setGravity(Gravity.CENTER_VERTICAL);
+        }
         for (int v = 0; v < 3; v++) {
             final int vv = v;
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, bh);
-            if (v > 0) lp.setMarginStart(dp(a, 6));
-            head.addView(button(a, pal, VIEWS[v], v == view, wide, x -> host.setView(vv)), lp);
+            LinearLayout.LayoutParams lp = wide ? new LinearLayout.LayoutParams(-2, bh) : new LinearLayout.LayoutParams(0, nhOf(a, wide), 1);
+            if (wide) lp.setMarginStart(dp(a, 6));
+            else if (v > 0) lp.setMarginStart(dp(a, 6));
+            views.addView(button(a, pal, VIEWS[v], v == view, wide, x -> host.setView(vv)), lp);
         }
         content.addView(head, new LinearLayout.LayoutParams(-1, -2));
+        if (views != head) {
+            LinearLayout.LayoutParams vlp = new LinearLayout.LayoutParams(-1, -2);
+            vlp.topMargin = dp(a, 8);
+            content.addView(views, vlp);
+        }
 
         LinearLayout nav = new LinearLayout(a);
         nav.setGravity(Gravity.CENTER_VERTICAL);
@@ -157,8 +183,18 @@ final class CalendarScreen {
         LinearLayout.LayoutParams bodyLp = new LinearLayout.LayoutParams(-1, 0, 1);
         bodyLp.topMargin = dp(a, 8);
         if (view == MONTH) content.addView(month(a, pal, anchor, today, wide, host), bodyLp);
-        else if (view == DAY) content.addView(dayCard(a, pal, anchor, today, wide, true, host), bodyLp);
+        else if (view == DAY) {
+            android.widget.ScrollView sv = new android.widget.ScrollView(a);
+            sv.setVerticalScrollBarEnabled(false);
+            sv.setFillViewport(true);
+            sv.addView(dayCard(a, pal, anchor, today, wide, true, host), new FrameLayout.LayoutParams(-1, -1));
+            content.addView(sv, bodyLp);
+        }
         else content.addView(wide ? week(a, pal, anchor, today, wide, host) : weekList(a, pal, anchor, today, host), bodyLp);
+    }
+
+    private static int nhOf(Activity a, boolean wide) {
+        return dp(a, wide ? 46 : 42);
     }
 
     private static int kindColor(Palette pal, int kind) {
@@ -229,6 +265,12 @@ final class CalendarScreen {
             for (CalendarTimes.Time tm : CalendarTimes.forRata(rd)) {
                 info.addView(Views.text(a, tm.label + " " + ltr(tm.hhmm()), 13, pal.text, false), new LinearLayout.LayoutParams(-1, -2));
             }
+            for (FamilyEvents.Occurrence o : host.familyOn(rd)) {
+                info.addView(Views.text(a, o.icon() + " " + o.text(), 14, pal.accent, true), new LinearLayout.LayoutParams(-1, -2));
+            }
+            for (CalendarEvents.Event ev : host.eventsOn(rd)) {
+                info.addView(Views.text(a, (ev.minute < 0 ? "" : ltr(ev.timeText()) + " ") + ev.title, 14, pal.text, true), new LinearLayout.LayoutParams(-1, -2));
+            }
             row.addView(info, new LinearLayout.LayoutParams(0, -2, 1));
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
             if (i > 0) lp.topMargin = dp(a, 6);
@@ -292,6 +334,32 @@ final class CalendarScreen {
             lp.topMargin = gap;
             c.addView(t, lp);
         }
+        for (FamilyEvents.Occurrence o : host.familyOn(rd)) {
+            TextView t = Views.text(a, o.icon() + " " + o.text() + (big ? " (" + o.basis() + ")" : ""), s3 + (big ? 1 : 0), pal.accent, true);
+            t.setGravity(Gravity.CENTER);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
+            lp.topMargin = gap;
+            c.addView(t, lp);
+        }
+        for (CalendarEvents.Event ev : host.eventsOn(rd)) {
+            TextView t = Views.text(a, (ev.minute < 0 ? "" : ltr(ev.timeText()) + " ") + ev.title, s3 + (big ? 1 : 0), pal.text, true);
+            t.setGravity(Gravity.CENTER);
+            if (big) {
+                t.setPadding(dp(a, 14), dp(a, 8), dp(a, 14), dp(a, 8));
+                t.setBackground(Glass.chip(pal, dp(a, 16), density));
+                t.setOnClickListener(v -> host.editEvent(ev.id));
+            }
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
+            lp.topMargin = gap;
+            c.addView(t, lp);
+        }
+        if (big) {
+            TextView add = button(a, pal, "הוסף אירוע", true, wide, x -> host.addEvent(rd));
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, dp(a, wide ? 50 : 46));
+            lp.topMargin = dp(a, 16);
+            lp.gravity = Gravity.CENTER_HORIZONTAL;
+            c.addView(add, lp);
+        }
         return c;
     }
 
@@ -346,13 +414,13 @@ final class CalendarScreen {
         c.setBackground(bg);
         c.setAlpha(inMonth ? 1f : 0.45f);
         c.setOnClickListener(v -> host.openDay(rd));
-        LinearLayout top = new LinearLayout(a);
-        top.setGravity(Gravity.CENTER_VERTICAL);
+        // The Gregorian date at the right edge of the cell, the Hebrew date at the left edge.
+        FrameLayout top = new FrameLayout(a);
         TextView gd = Views.text(a, String.valueOf(g[2]), wide ? 18 : 13, rd == today ? pal.accent : rest ? pal.accent : pal.text, true);
-        top.addView(gd, new LinearLayout.LayoutParams(0, -2, 1));
+        top.addView(gd, new FrameLayout.LayoutParams(-2, -2, Gravity.RIGHT | Gravity.CENTER_VERTICAL));
         TextView hd = Views.text(a, HebrewDate.gimatria(h[2]) + (h[2] == 1 ? " " + HebrewDate.monthName(h[0], h[1]) : ""), wide ? 12 : 9, pal.sub, false);
         hd.setSingleLine(true);
-        top.addView(hd, new LinearLayout.LayoutParams(-2, -2));
+        top.addView(hd, new FrameLayout.LayoutParams(-2, -2, Gravity.LEFT | Gravity.CENTER_VERTICAL));
         c.addView(top, new LinearLayout.LayoutParams(-1, -2));
         int shown = 0;
         for (CalendarHolidays.Item it : CalendarHolidays.forRata(rd)) {
@@ -360,6 +428,29 @@ final class CalendarScreen {
             TextView t = Views.text(a, wide ? it.name : "●", wide ? 12 : 9, kindColor(pal, it.kind), false);   // narrow cells: a coloured dot, the names are in the week and day views
             t.setSingleLine(true);
             t.setEllipsize(android.text.TextUtils.TruncateAt.END);
+            c.addView(t, new LinearLayout.LayoutParams(-1, -2));
+        }
+        List<FamilyEvents.Occurrence> fam = host.familyOn(rd);
+        List<CalendarEvents.Event> evs = host.eventsOn(rd);
+        if (wide) {
+            int room = Math.max(0, 2 - Math.min(shown, 2));
+            for (FamilyEvents.Occurrence o : fam) {
+                if (room-- <= 0) break;
+                TextView t = Views.text(a, o.icon() + " " + o.event.name, 12, pal.accent, true);
+                t.setSingleLine(true);
+                t.setEllipsize(android.text.TextUtils.TruncateAt.END);
+                c.addView(t, new LinearLayout.LayoutParams(-1, -2));
+            }
+            for (CalendarEvents.Event ev : evs) {
+                if (room-- <= 0) break;
+                TextView t = Views.text(a, "• " + ev.title, 12, pal.text, false);
+                t.setSingleLine(true);
+                t.setEllipsize(android.text.TextUtils.TruncateAt.END);
+                c.addView(t, new LinearLayout.LayoutParams(-1, -2));
+            }
+        } else if (!fam.isEmpty() || !evs.isEmpty()) {
+            TextView t = Views.text(a, (fam.isEmpty() ? "" : fam.get(0).icon()) + (evs.isEmpty() ? "" : "•"), 10, pal.accent, true);
+            t.setSingleLine(true);
             c.addView(t, new LinearLayout.LayoutParams(-1, -2));
         }
         if (HebrewDate.weekday(rd) == 5 || (CalendarHolidays.isRest(rd + 1) && !rest)) {

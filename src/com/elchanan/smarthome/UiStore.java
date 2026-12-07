@@ -76,6 +76,8 @@ final class UiStore {
     String schoolMenu = "";
     /** Optional key (no schema bump, default week): the calendar view last chosen, 0 day / 1 week / 2 month. */
     int calendarView = 1;
+    /** Optional keys (JSON, default empty): the user's calendar events and the yearly family events. */
+    String calendarEvents = "", familyEvents = "";
     /** Red-alert banner (optional keys, added in schema 1): on by default, pre-alert shown by default, bar at the top. */
     boolean alertOn = true, alertPre = true, alertTop = true;
 
@@ -140,6 +142,8 @@ final class UiStore {
             holidayReady = o.optString("holidayReady", "");
             schoolMenu = o.optString("schoolMenu", "");
             calendarView = Math.max(0, Math.min(2, o.optInt("calendarView", 1)));
+            calendarEvents = o.optString("calendarEvents", "");
+            familyEvents = o.optString("familyEvents", "");
             alertOn = o.optBoolean("alertOn", true);
             alertPre = o.optBoolean("alertPre", true);
             alertTop = o.optBoolean("alertTop", true);
@@ -199,6 +203,8 @@ final class UiStore {
             o.put("holidayReady", holidayReady);
             o.put("schoolMenu", schoolMenu);
             o.put("calendarView", calendarView);
+            o.put("calendarEvents", calendarEvents);
+            o.put("familyEvents", familyEvents);
             o.put("alertOn", alertOn);
             o.put("alertPre", alertPre);
             o.put("alertTop", alertTop);

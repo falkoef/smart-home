@@ -577,6 +577,7 @@ public class MainActivity extends Activity {
         if (photos.isEmpty()) return;
         java.io.File last = lastSaverPhoto == null ? null : new java.io.File(PhotoFrame.dir(this), lastSaverPhoto);
         saver = new ScreenSaver(this, photos, () -> PhotoFrame.shownCopy(this, PhotoFrame.logFor(prefs)), last);
+        saver.setFamily(family());
         saver.setOnShown(f -> {
             lastSaverPhoto = f.getName();
             if (PhotoFrame.albumLink(prefs).isEmpty()) {
@@ -4192,8 +4193,329 @@ public class MainActivity extends Activity {
     }
 
     private void closeCalendar() {
+        if (schoolSheet != null) schoolSheet.dismiss();
+        schoolSheet = null;
         calendarOpen = false;
         render();
+    }
+
+    private CalendarEvents calEv;
+    private FamilyEvents famEv;
+
+    private CalendarEvents calEvents() {
+        if (calEv == null) calEv = CalendarEvents.fromJson(store.calendarEvents);
+        return calEv;
+    }
+
+    private FamilyEvents family() {
+        if (famEv == null) famEv = FamilyEvents.fromJson(store.familyEvents);
+        return famEv;
+    }
+
+    private void calSave() {
+        store.calendarEvents = calEvents().toJson();
+        store.familyEvents = family().toJson();
+        store.save();
+        if (saver != null) saver.setFamily(family());
+    }
+
+    /** "15/03/1990" -> {y, m, d}, or null when it is not a real date. */
+    private static int[] parseGregorian(String s) {
+        String[] p = s.trim().split("[/.\\-]");
+        if (p.length != 3) return null;
+        try {
+            int d = Integer.parseInt(p[0].trim()), m = Integer.parseInt(p[1].trim()), y = Integer.parseInt(p[2].trim());
+            if (y < 100) y += y > 40 ? 1900 : 2000;
+            if (y < 1 || y > 9999 || m < 1 || m > 12 || d < 1 || d > CalendarScreen.monthDays(y, m)) return null;
+            return new int[]{y, m, d};
+        } catch (NumberFormatException e) {
+            return null;
+        }
+    }
+
+    private static String gregorianText(int[] g) {
+        return String.format(Locale.US, "%02d/%02d/%04d", g[2], g[1], g[0]);
+    }
+
+    /** "16:30" -> minutes since midnight, or -2 when it is not a time. */
+    private static int parseTime(String s) {
+        String[] p = s.trim().split("[:.]");
+        if (p.length != 2) return -2;
+        try {
+            int h = Integer.parseInt(p[0].trim()), m = Integer.parseInt(p[1].trim());
+            return h < 0 || h > 23 || m < 0 || m > 59 ? -2 : h * 60 + m;
+        } catch (NumberFormatException e) {
+            return -2;
+        }
+    }
+
+    /** Draft of the event form, so that a wrong entry reopens the form with what was typed. */
+    private static final class EventDraft {
+        String title = "", date = "", time = "";
+        boolean allDay = true;
+    }
+
+    /** Add (id == null) or edit an event of the user: a title, a day, a time or all day. No reminders. */
+    private void eventDialog(String id, long rd, EventDraft draft) {
+        final CalendarEvents ce = calEvents();
+        final CalendarEvents.Event old = id == null ? null : ce.get(id);
+        final EventDraft d = draft != null ? draft : new EventDraft();
+        if (draft == null) {
+            d.title = old == null ? "" : old.title;
+            d.date = gregorianText(HebrewDate.gregorian(old == null ? rd : old.rd));
+            d.allDay = old == null || old.minute < 0;
+            d.time = old == null || old.minute < 0 ? "" : old.timeText();
+        }
+        GlassSheet sh = schoolNewSheet(old == null ? "אירוע חדש" : "עריכת אירוע");
+        if (sh == null) return;
+        final EditText title = schoolField("מה האירוע", d.title);
+        sh.add(title);
+        sh.section("תאריך (יום/חודש/שנה)");
+        final EditText date = schoolField("15/03/2027", d.date);
+        date.setTextDirection(View.TEXT_DIRECTION_LTR);
+        date.setInputType(InputType.TYPE_CLASS_DATETIME | InputType.TYPE_DATETIME_VARIATION_DATE);
+        sh.add(date);
+        final EditText time = schoolField("שעה, למשל 16:30", d.time);
+        time.setTextDirection(View.TEXT_DIRECTION_LTR);
+        time.setInputType(InputType.TYPE_CLASS_DATETIME | InputType.TYPE_DATETIME_VARIATION_TIME);
+        time.setVisibility(d.allDay ? View.GONE : View.VISIBLE);
+        sh.check("כל היום", null, null, d.allDay, v -> {
+            d.allDay = v;
+            time.setVisibility(v ? View.GONE : View.VISIBLE);
+        });
+        sh.add(time);
+        final Runnable keep = () -> {
+            d.title = title.getText().toString();
+            d.date = date.getText().toString();
+            d.time = time.getText().toString();
+        };
+        sh.primary("שמירה", () -> {
+            keep.run();
+            String t = d.title.trim();
+            int[] g = parseGregorian(d.date);
+            int minute = d.allDay ? CalendarEvents.ALL_DAY : parseTime(d.time);
+            if (t.isEmpty()) showToast("חסר שם לאירוע");
+            else if (g == null) showToast("התאריך לא תקין. כותבים יום/חודש/שנה, למשל 15/03/2027");
+            else if (minute == -2) showToast("השעה לא תקינה. כותבים למשל 16:30");
+            else {
+                long day = HebrewDate.rata(g[0], g[1], g[2]);
+                if (old == null) ce.add(t, day, minute);
+                else {
+                    old.title = t;
+                    old.rd = day;
+                    old.minute = minute;
+                }
+                calSave();
+                calAnchor = day;
+                render();
+                return;
+            }
+            eventDialog(id, rd, d);
+        });
+        if (old != null) sh.danger("מחיקה", () -> {
+            ce.remove(old.id);
+            calSave();
+            render();
+        });
+        sh.secondary("ביטול", null);
+        sh.show();
+    }
+
+    // ---- family events ----
+
+    private static final String[] REPEATS = {"לועזי", "עברי", "שניהם"};   // index + 1 = FamilyEvents.GREGORIAN / HEBREW / BOTH
+    private static final String[] HEB_MONTHS = {"תשרי", "חשוון", "כסלו", "טבת", "שבט", "אדר", "אדר א׳", "אדר ב׳", "ניסן", "אייר", "סיוון", "תמוז", "אב", "אלול"};
+
+    private static final class FamilyDraft {
+        String name = "";
+        int type = FamilyEvents.BIRTHDAY;
+        boolean hebrew;
+        String greg = "";
+        String hday = "", hyear = "";
+        int hmonth;
+        int repeat = FamilyEvents.BOTH;
+    }
+
+    /** The Hebrew month position of the chosen name in a Hebrew year (names: see {@link #HEB_MONTHS}). */
+    private static int hebrewPosition(int index, int hy) {
+        boolean leap = HebrewDate.isLeap(hy);
+        if (index <= 4) return index + 1;
+        if (index <= 7) return leap ? (index == 6 ? 6 : 7) : 6;   // Adar; Adar I; Adar II
+        return leap ? index : index - 1;
+    }
+
+    private static int hebrewMonthIndex(int hy, int pos) {
+        boolean leap = HebrewDate.isLeap(hy);
+        if (pos <= 5) return pos - 1;
+        if (!leap) return pos == 6 ? 5 : pos + 1;
+        return pos == 6 ? 6 : pos == 7 ? 7 : pos;
+    }
+
+    private void familyList() {
+        final FamilyEvents f = family();
+        GlassSheet sh = schoolNewSheet("אירועים משפחתיים");
+        if (sh == null) return;
+        if (f.events.isEmpty()) sh.note("עוד לא נוספו אירועים. למשל יום הולדת: בוחרים תאריך מלא, והאירוע יופיע בלוח כל שנה, בתאריך הלועזי ובתאריך העברי.");
+        for (FamilyEvents.Event e : f.events) {
+            final String id = e.id;
+            int[] g = e.gregorianOrigin(), h = e.hebrewDate();
+            String sub = FamilyEvents.TYPES[e.type] + " · " + gregorianText(new int[]{g[0], g[1], g[2]}) + " · " + HebrewDate.full(h) + " · " + REPEATS[e.repeat - 1];
+            sh.row(FamilyEvents.ICONS[e.type] + " " + e.name, sub, false, () -> familyEdit(id, null));
+        }
+        sh.primary("הוספת אירוע", () -> familyEdit(null, null));
+        sh.secondary("סגירה", null);
+        sh.show();
+    }
+
+    /** A row of options, one selected; {@code on} gets the index. */
+    private LinearLayout optionRow(String[] labels, int selected, java.util.function.IntConsumer on) {
+        final LinearLayout row = new LinearLayout(this);
+        final TextView[] chips = new TextView[labels.length];
+        for (int i = 0; i < labels.length; i++) {
+            final int ii = i;
+            chips[i] = schoolChip(labels[i], i == selected);
+            chips[i].setTextSize(TypedValue.COMPLEX_UNIT_SP, labels.length > 3 ? 14 : 16);
+            chips[i].setPadding(dp(labels.length > 3 ? 6 : 14), dp(6), dp(labels.length > 3 ? 6 : 14), dp(6));
+            chips[i].setSingleLine(true);
+            chips[i].setOnClickListener(v -> {
+                for (int j = 0; j < chips.length; j++) {
+                    boolean sel = j == ii;
+                    chips[j].setTextColor(sel ? Color.WHITE : pal.text);
+                    chips[j].setBackground(sel ? Glass.accentPill(pal, dp(20), density()) : Glass.chip(pal, dp(20), density()));
+                }
+                on.accept(ii);
+            });
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, -2, 1);
+            if (i > 0) lp.setMarginStart(dp(6));
+            row.addView(chips[i], lp);
+        }
+        return row;
+    }
+
+    private void familyEdit(String id, FamilyDraft draft) {
+        final FamilyEvents f = family();
+        final FamilyEvents.Event old = id == null ? null : f.get(id);
+        final FamilyDraft d = draft != null ? draft : new FamilyDraft();
+        if (draft == null && old != null) {
+            d.name = old.name;
+            d.type = old.type;
+            d.hebrew = old.hebrewOrigin;
+            d.repeat = old.repeat;
+            if (old.hebrewOrigin) {
+                d.hday = String.valueOf(old.d);
+                d.hyear = String.valueOf(old.y);
+                d.hmonth = hebrewMonthIndex(old.y, old.m);
+            } else {
+                d.greg = gregorianText(new int[]{old.y, old.m, old.d});
+            }
+        }
+        GlassSheet sh = schoolNewSheet(old == null ? "אירוע משפחתי חדש" : "עריכת אירוע משפחתי");
+        if (sh == null) return;
+        final EditText name = schoolField("למשל: יום הולדת סבתא", d.name);
+        sh.add(name);
+        sh.section("סוג");
+        sh.add(optionRow(FamilyEvents.TYPES, d.type, i -> d.type = i));
+        sh.section("התאריך המקורי הוא");
+        final LinearLayout gBox = new LinearLayout(this), hBox = new LinearLayout(this);
+        gBox.setOrientation(LinearLayout.VERTICAL);
+        hBox.setOrientation(LinearLayout.VERTICAL);
+        sh.add(optionRow(new String[]{"לועזי", "עברי"}, d.hebrew ? 1 : 0, i -> {
+            d.hebrew = i == 1;
+            gBox.setVisibility(d.hebrew ? View.GONE : View.VISIBLE);
+            hBox.setVisibility(d.hebrew ? View.VISIBLE : View.GONE);
+        }));
+        final EditText greg = schoolField("יום/חודש/שנה, למשל 15/03/1990", d.greg);
+        greg.setTextDirection(View.TEXT_DIRECTION_LTR);
+        greg.setInputType(InputType.TYPE_CLASS_DATETIME | InputType.TYPE_DATETIME_VARIATION_DATE);
+        gBox.addView(greg);
+        final TextView preview = Views.text(this, "", 13, pal.sub, false);
+        gBox.addView(preview);
+        greg.addTextChangedListener(new android.text.TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence c, int a, int b, int n) { }
+            @Override public void onTextChanged(CharSequence c, int a, int b, int n) { }
+            @Override public void afterTextChanged(android.text.Editable e) {
+                int[] g = parseGregorian(e.toString());
+                preview.setText(g == null ? "" : "התאריך העברי: " + HebrewDate.full(HebrewDate.hebrew(HebrewDate.rata(g[0], g[1], g[2]))));
+            }
+        });
+        gBox.setVisibility(d.hebrew ? View.GONE : View.VISIBLE);
+        final EditText hday = schoolField("יום (1-30)", d.hday);
+        hday.setInputType(InputType.TYPE_CLASS_NUMBER);
+        hday.setTextDirection(View.TEXT_DIRECTION_LTR);
+        final EditText hyear = schoolField("שנה עברית, למשל 5750", d.hyear);
+        hyear.setInputType(InputType.TYPE_CLASS_NUMBER);
+        hyear.setTextDirection(View.TEXT_DIRECTION_LTR);
+        final TextView month = schoolChip(HEB_MONTHS[d.hmonth], false);
+        month.setOnClickListener(v -> {
+            d.hmonth = (d.hmonth + 1) % HEB_MONTHS.length;
+            month.setText(HEB_MONTHS[d.hmonth]);
+        });
+        month.setContentDescription("חודש עברי, לחיצה מחליפה לחודש הבא");
+        hBox.addView(hday);
+        hBox.addView(month, new LinearLayout.LayoutParams(-1, -2));
+        hBox.addView(hyear);
+        hBox.setVisibility(d.hebrew ? View.VISIBLE : View.GONE);
+        sh.add(gBox);
+        sh.add(hBox);
+        sh.section("חוזר בכל שנה לפי התאריך");
+        sh.add(optionRow(REPEATS, d.repeat - 1, i -> d.repeat = i + 1));
+        sh.note("בחירה ב״שניהם״ מוסיפה את האירוע ללוח גם בתאריך הלועזי וגם בתאריך העברי, בעבר ובעתיד.");
+        final Runnable keep = () -> {
+            d.name = name.getText().toString();
+            d.greg = greg.getText().toString();
+            d.hday = hday.getText().toString();
+            d.hyear = hyear.getText().toString();
+        };
+        sh.primary("שמירה", () -> {
+            keep.run();
+            String nm = d.name.trim();
+            int y = 0, m = 0, dd = 0;
+            String err = null;
+            if (nm.isEmpty()) err = "חסר שם לאירוע";
+            else if (!d.hebrew) {
+                int[] g = parseGregorian(d.greg);
+                if (g == null) err = "התאריך לא תקין. כותבים יום/חודש/שנה, למשל 15/03/1990";
+                else { y = g[0]; m = g[1]; dd = g[2]; }
+            } else {
+                try {
+                    y = Integer.parseInt(d.hyear.trim());
+                    if (y < 1000) y += 5000;
+                    dd = Integer.parseInt(d.hday.trim());
+                    m = hebrewPosition(d.hmonth, y);
+                    if (y < 5000 || y > 6000 || dd < 1 || dd > HebrewDate.monthLength(y, m)) err = "התאריך העברי לא תקין לחודש הזה";
+                } catch (NumberFormatException e) {
+                    err = "חסרים יום או שנה עברית";
+                }
+            }
+            if (err != null) {
+                showToast(err);
+                familyEdit(id, d);
+                return;
+            }
+            if (old == null) f.add(nm, d.type, d.hebrew, y, m, dd, d.repeat);
+            else {
+                old.name = nm;
+                old.type = d.type;
+                old.hebrewOrigin = d.hebrew;
+                old.y = y;
+                old.m = m;
+                old.d = dd;
+                old.repeat = d.repeat;
+            }
+            calSave();
+            render();
+            familyList();
+        });
+        if (old != null) sh.danger("מחיקה", () -> {
+            f.remove(old.id);
+            calSave();
+            render();
+            familyList();
+        });
+        sh.secondary("חזרה", () -> familyList());
+        sh.show();
+        // the preview of the Hebrew date of a Gregorian one
+        greg.setText(greg.getText());
     }
 
     private void buildCalendar() {
@@ -4218,6 +4540,14 @@ public class MainActivity extends Activity {
                 calDayOnce = true;   // shown once, not saved as the chosen view
                 render();
             }
+            @Override public List<CalendarEvents.Event> eventsOn(long rd) { return calEvents().on(rd); }
+            @Override public List<FamilyEvents.Occurrence> familyOn(long rd) { return family().on(rd); }
+            @Override public void addEvent(long rd) { eventDialog(null, rd, null); }
+            @Override public void editEvent(String id) {
+                CalendarEvents.Event e = calEvents().get(id);
+                if (e != null) eventDialog(id, e.rd, null);
+            }
+            @Override public void openFamily() { familyList(); }
         });
     }
 

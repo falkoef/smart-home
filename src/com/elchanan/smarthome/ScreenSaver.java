@@ -42,6 +42,9 @@ final class ScreenSaver extends FrameLayout {
     private final android.widget.LinearLayout holiday;   // top centre, one line: icon and "יום שלישי של חנוכה, חנוכה שמח"
     private final HolidayIcon holidayIcon;
     private final TextView holidayText;
+    /** Family events of today, under the holiday greeting (or in its place on a day without a holiday). */
+    private final TextView familyLine;
+    private FamilyEvents family;
     private final int shadeTopDp;
     private final View shadeTop;
     private final TextView shabbatEnd;   // "צאת השבת HH:mm", only on Saturdays, under the date
@@ -167,6 +170,9 @@ final class ScreenSaver extends FrameLayout {
         LayoutParams hlp = new LayoutParams(-2, -2, Gravity.TOP | Gravity.CENTER_HORIZONTAL);
         hlp.topMargin = dp(big ? 18 : 64);
         addView(holiday, hlp);
+        familyLine = greetingText(c, big ? 24 : 16);
+        familyLine.setVisibility(View.GONE);
+        addView(familyLine, new LayoutParams(-2, -2, Gravity.TOP | Gravity.CENTER_HORIZONTAL));
         shadeTopDp = big ? 84 : 112;
 
         // Same place as on the dashboard (top right), always in the dark style: it sits on a photo.
@@ -212,10 +218,42 @@ final class ScreenSaver extends FrameLayout {
         String end = Shabbat.text(now);
         shabbatEnd.setVisibility(end == null ? View.GONE : View.VISIBLE);
         dateLine.setText(dateText(now));
-        showHoliday(HolidayGreeting.forTime(now));
+        HolidayGreeting.Result greeting = HolidayGreeting.forTime(now);
+        showHoliday(greeting);
+        showFamily(now, greeting != null);
         if (end != null) shabbatEnd.setText(end);
         now = System.currentTimeMillis();
         if (running) ui.postDelayed(this::updateClock, 1000 - now % 1000 + 5);
+    }
+
+    /** The family events of today (see {@link FamilyEvents#forTime}); null clears. */
+    void setFamily(FamilyEvents f) {
+        family = f;
+        shownFamily = "?";   // forces the next clock tick to redraw
+    }
+
+    private String shownFamily;
+
+    private void showFamily(long now, boolean holidayShown) {
+        StringBuilder sb = new StringBuilder();
+        if (family != null) for (FamilyEvents.Occurrence o : family.forTime(now)) {
+            if (sb.length() > 0) sb.append("  ·  ");
+            sb.append(o.icon()).append(' ').append(o.text());
+        }
+        String key = sb + "|" + holidayShown;
+        if (key.equals(shownFamily)) return;
+        shownFamily = key;
+        familyLine.setVisibility(sb.length() == 0 ? View.GONE : View.VISIBLE);
+        familyLine.setText(sb.toString());
+        boolean big = getResources().getConfiguration().screenWidthDp >= 700;
+        LayoutParams lp = (LayoutParams) familyLine.getLayoutParams();
+        // Under the holiday greeting when there is one, else where the greeting would be.
+        lp.topMargin = dp(big ? (holidayShown ? 72 : 18) : (holidayShown ? 100 : 64));
+        familyLine.setLayoutParams(lp);
+        if (sb.length() > 0 && !holidayShown) {
+            shadeTop.getLayoutParams().height = dp(shadeTopDp);
+            shadeTop.requestLayout();
+        }
     }
 
     private String shownGreeting;

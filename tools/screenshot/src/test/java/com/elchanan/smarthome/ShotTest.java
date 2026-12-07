@@ -155,6 +155,7 @@ public class ShotTest {
         java.io.File dir = PhotoFrame.dir(a); dir.mkdirs();
         samplePhoto(new java.io.File(dir, "0000.jpg"), portraitPhoto ? 1000 : 1600, portraitPhoto ? 1600 : 1000);
         ScreenSaver s = new ScreenSaver(a, PhotoFrame.photos(a), () -> new java.util.HashSet<String>());
+        if (saverFamily) s.setFamily(sampleFamily());
         s.measure(View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(h, View.MeasureSpec.EXACTLY));
         s.layout(0, 0, w, h);
         s.start();
@@ -609,6 +610,66 @@ public class ShotTest {
     /** The week of Tisha B'Av and a Friday with candle lighting (Thursday 2026-07-23). */
     @Test public void calendarFastTablet8() throws Exception { calendar("iw-w960dp-h520dp-land-xhdpi", 1920, 1040, "calendar_fast_tablet8", 1, 0, -20); }
     @Test public void calendarOmerTablet8() throws Exception { calendar("iw-w960dp-h520dp-land-xhdpi", 1920, 1040, "calendar_omer_tablet8", 1, 0, -35); }
+
+    // events of the user and family events (made up), Monday 2026-12-07
+    @Test public void calendarEventsWeekTablet8() throws Exception { calendarData("iw-w960dp-h520dp-land-xhdpi", 1920, 1040, "calendar_events_week_tablet8", 1, 0, null); }
+    @Test public void calendarEventsMonthTablet8() throws Exception { calendarData("iw-w960dp-h520dp-land-xhdpi", 1920, 1040, "calendar_events_month_tablet8", 2, 0, null); }
+    @Test public void calendarEventsDayTablet8() throws Exception { calendarData("iw-w960dp-h520dp-land-xhdpi", 1920, 1040, "calendar_events_day_tablet8", 0, 0, null); }
+    @Test public void calendarEventsWeekPhone() throws Exception { calendarData("iw-w392dp-h850dp-port-xxhdpi", 1176, 2550, "calendar_events_week_phone", 1, 0, null); }
+    @Test public void calendarEventDialogTablet8() throws Exception { calendarData("iw-w960dp-h520dp-land-xhdpi", 1920, 1040, "calendar_event_dialog_tablet8", 0, 0, "event"); }
+    @Test public void calendarEventDialogPhone() throws Exception { calendarData("iw-w392dp-h850dp-port-xxhdpi", 1176, 2550, "calendar_event_dialog_phone", 0, 0, "event"); }
+    @Test public void calendarFamilyListTablet8() throws Exception { calendarData("iw-w960dp-h520dp-land-xhdpi", 1920, 1040, "calendar_family_list_tablet8", 1, 0, "familylist"); }
+    @Test public void calendarFamilyEditTablet8() throws Exception { calendarData("iw-w960dp-h520dp-land-xhdpi", 1920, 1040, "calendar_family_edit_tablet8", 1, 0, "familyedit"); }
+    @Test public void calendarFamilyEditHebrewPhone() throws Exception { calendarData("iw-w392dp-h850dp-port-xxhdpi", 1176, 2550, "calendar_family_edit_hebrew_phone", 1, 0, "familyhebrew"); }
+    @Test public void saverFamilyTablet() throws Exception { shabbat(2026, 11, 7, 10, 15); saverFamily = true; saver("iw-w960dp-h520dp-land-xhdpi", 1920, 1040, "saver_family_tablet8"); saverFamily = false; }
+    @Test public void saverFamilyPhone() throws Exception { shabbat(2026, 11, 7, 10, 15); saverFamily = true; saver("iw-w392dp-h850dp-port-xxhdpi", 1176, 2550, "saver_family_phone"); saverFamily = false; }
+
+    static boolean saverFamily;
+
+    static FamilyEvents sampleFamily() {
+        FamilyEvents f = new FamilyEvents();
+        f.add("יום הולדת סבתא", FamilyEvents.BIRTHDAY, false, 1990, 12, 7, FamilyEvents.BOTH);        // 7.12 (Gregorian)
+        f.add("יום נישואין", FamilyEvents.ANNIVERSARY, true, 5780, 3, 29, FamilyEvents.BOTH);          // 29 Kislev
+        f.add("יום הולדת אלי", FamilyEvents.BIRTHDAY, false, 2015, 12, 10, FamilyEvents.GREGORIAN);   // 10.12
+        return f;
+    }
+
+    void calendarData(String q, int w, int h, String name, int view, int dayOffset, String what) throws Exception {
+        shabbat(2026, 11, 7, 10, 15);
+        MainActivity a = sample(q);
+        UiStore st = (UiStore) get(a, "store");
+        st.calendarView = view;
+        st.familyEvents = sampleFamily().toJson();
+        CalendarEvents ce = new CalendarEvents();
+        ce.add("רופא שיניים", HebrewDate.rata(2026, 12, 7), 16 * 60 + 30);
+        ce.add("אסיפת הורים", HebrewDate.rata(2026, 12, 7), CalendarEvents.ALL_DAY);
+        ce.add("חוג כדורגל", HebrewDate.rata(2026, 12, 9), 17 * 60);
+        ce.add("ארוחת שישי אצל סבא", HebrewDate.rata(2026, 12, 11), CalendarEvents.ALL_DAY);
+        st.calendarEvents = ce.toJson();
+        java.lang.reflect.Method sm = MainActivity.class.getDeclaredMethod("showMain", boolean.class);
+        sm.setAccessible(true); sm.invoke(a, false);
+        java.lang.reflect.Method oc = MainActivity.class.getDeclaredMethod("openCalendar");
+        oc.setAccessible(true); oc.invoke(a);
+        set(a, "calAnchor", (Long) get(a, "calAnchor") + dayOffset);
+        java.lang.reflect.Method rd = MainActivity.class.getDeclaredMethod("render");
+        rd.setAccessible(true); rd.invoke(a);
+        if ("event".equals(what)) {
+            for (java.lang.reflect.Method m : MainActivity.class.getDeclaredMethods()) if (m.getName().equals("eventDialog")) { m.setAccessible(true); m.invoke(a, "e1", HebrewDate.rata(2026, 12, 7), null); }
+        } else if (what != null && what.startsWith("family")) {
+            for (java.lang.reflect.Method m : MainActivity.class.getDeclaredMethods()) {
+                if ("familylist".equals(what) && m.getName().equals("familyList")) { m.setAccessible(true); m.invoke(a); }
+                if (!"familylist".equals(what) && m.getName().equals("familyEdit")) { m.setAccessible(true); m.invoke(a, "familyedit".equals(what) ? "f1" : "f2", null); }
+            }
+        }
+        View root = (View) get(a, "root");
+        for (int pass = 0; pass < 4; pass++) {
+            root.measure(View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(h, View.MeasureSpec.EXACTLY));
+            root.layout(0, 0, w, h);
+            ShadowLooper.idleMainLooper();
+            fixHs(root);
+        }
+        snap(root, w, h, name);
+    }
 
     @Test public void calendarWeekLightTablet8() throws Exception { calendar("iw-w960dp-h520dp-land-xhdpi", 1920, 1040, "calendar_week_light_tablet8", 1, 0, 0, true); }
 
