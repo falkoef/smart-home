@@ -544,6 +544,60 @@ public class ModelTest {
             check(HolidayCopies.nextHoliday("20270415", 14) != null && HolidayCopies.nextHoliday("20270501", 14) == null, "copies: next holiday within a window");
         }
 
+        // ---- holiday greeting for the screen saver ----
+        {
+            boolean all = true;
+            java.lang.reflect.Field tf = YomTov.class.getDeclaredField("TABLE");
+            tf.setAccessible(true);
+            int rows = 0;
+            for (String row : (String[]) tf.get(null)) {
+                String d = row.substring(0, 8);
+                if (HolidayGreeting.forDate(Integer.parseInt(d.substring(0, 4)), Integer.parseInt(d.substring(4, 6)), Integer.parseInt(d.substring(6))) == null) {
+                    all = false;
+                    System.out.println("  no greeting for yomtov " + row);
+                }
+                rows++;
+            }
+            check(all && rows > 100, "greeting: every yomtov day in the table is a holiday day (" + rows + " days, 2026-2045)");
+            HolidayGreeting.Result h3 = HolidayGreeting.forDate(2026, 12, 7);
+            check(h3 != null && "יום שלישי של חנוכה".equals(h3.title) && "חנוכה שמח".equals(h3.wish) && h3.candles == 3, "greeting: 7.12.2026 is the third day of Hanukkah");
+            HolidayGreeting.Result s3 = HolidayGreeting.forDate(2026, 9, 28);
+            check(s3 != null && "יום שלישי של סוכות".equals(s3.title) && "חג סוכות שמח".equals(s3.wish), "greeting: 28.9.2026 is the third day of Sukkot");
+            check(HolidayGreeting.forDate(2026, 12, 4) == null && HolidayGreeting.forDate(2026, 12, 13) == null && HolidayGreeting.forDate(2026, 12, 5).candles == 1
+                    && HolidayGreeting.forDate(2026, 12, 12).candles == 8, "greeting: Hanukkah 2026 runs 5-12 December");
+            check("פורים".equals(HolidayGreeting.forDate(2027, 3, 23).title) && "פורים".equals(HolidayGreeting.forDate(2026, 3, 3).title)
+                    && HolidayGreeting.forDate(2027, 2, 21) == null, "greeting: Purim in a leap year (2027, Adar II) and not (2026); not on Adar I");
+            check("יום שביעי של פסח".equals(HolidayGreeting.forDate(2027, 4, 28).title) && "שבועות".equals(HolidayGreeting.forDate(2027, 6, 11).title),
+                    "greeting: Pesach seventh day, Shavuot");
+            boolean eight = true, tevet3 = false;
+            for (int y = 2026; y <= 2045; y++) {
+                int n = 0, last = 0;
+                Calendar c = Calendar.getInstance();
+                c.clear();
+                c.set(y, Calendar.NOVEMBER, 20);
+                for (int i = 0; i < 50; i++, c.add(Calendar.DAY_OF_MONTH, 1)) {
+                    HolidayGreeting.Result r = HolidayGreeting.forTime(c.getTimeInMillis());
+                    if (r != null && r.candles > 0) {
+                        n++;
+                        eight &= r.candles == n;
+                        last = n;
+                    }
+                }
+                eight &= last == 8;
+            }
+            for (int y = 2026; y <= 2045; y++) {
+                Calendar c = Calendar.getInstance();
+                c.clear();
+                c.set(y, Calendar.NOVEMBER, 20);
+                for (int i = 0; i < 50; i++, c.add(Calendar.DAY_OF_MONTH, 1)) {
+                    HolidayGreeting.Result r = HolidayGreeting.forTime(c.getTimeInMillis());
+                    if (r != null && r.candles == 8 && HolidayGreeting.hebrew(c.get(Calendar.YEAR), c.get(Calendar.MONTH) + 1, c.get(Calendar.DAY_OF_MONTH))[2] == 3) tevet3 = true;
+                }
+            }
+            check(eight, "greeting: every year 2026-2045 has Hanukkah days 1..8 in a row");
+            check(tevet3, "greeting: in a year with a short Kislev day 8 falls on 3 Tevet");
+        }
+
         System.out.println(failed == 0 ? "ALL PASSED" : failed + " FAILED");
         System.exit(failed == 0 ? 0 : 1);
     }

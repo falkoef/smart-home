@@ -57,13 +57,20 @@ public class ShotTest {
     /** Half an hour after: "השבת יצאה" (Sat 2026-12-12 17:35 Tel Aviv). */
     @Test public void saverShabbatOutTablet() throws Exception { shabbat(17, 35); saver("iw-w960dp-h520dp-land-xhdpi", 1920, 1040, "saver_shabbat_out_tablet8"); }
     @Test public void saverShabbatOutPhone() throws Exception { shabbat(17, 35); saver("iw-w392dp-h850dp-port-xxhdpi", 1176, 2550, "saver_shabbat_out_phone"); }
+    /** Hanukkah, third day (Mon 2026-12-07 10:15 Tel Aviv): menorah and greeting at the top centre. */
+    @Test public void saverHanukkahTablet() throws Exception { shabbat(2026, 11, 7, 10, 15); saver("iw-w960dp-h520dp-land-xhdpi", 1920, 1040, "saver_hanukkah_tablet8"); }
+    @Test public void saverHanukkahPhone() throws Exception { shabbat(2026, 11, 7, 10, 15); saver("iw-w392dp-h850dp-port-xxhdpi", 1176, 2550, "saver_hanukkah_phone"); }
+    /** Sukkot, third day (Mon 2026-09-28): greeting without a menorah. */
+    @Test public void saverSukkotTablet() throws Exception { shabbat(2026, 8, 28, 10, 15); saver("iw-w960dp-h520dp-land-xhdpi", 1920, 1040, "saver_sukkot_tablet8"); }
+    @Test public void saverSukkotPhone() throws Exception { shabbat(2026, 8, 28, 10, 15); saver("iw-w392dp-h850dp-port-xxhdpi", 1176, 2550, "saver_sukkot_phone"); }
     @Test public void saverPortraitPhotoTablet8() throws Exception { portraitPhoto = true; try { saver("iw-w960dp-h520dp-land-xhdpi", 1920, 1040, "saver_portrait_photo_tablet8"); } finally { portraitPhoto = false; } }
     static boolean portraitPhoto;
     static final java.util.TimeZone DEFAULT_TZ = java.util.TimeZone.getDefault();
     static void shabbat() { shabbat(15, 42); }
-    static void shabbat(int hh, int mm) {
+    static void shabbat(int hh, int mm) { shabbat(2026, 11, 12, hh, mm); }
+    static void shabbat(int y, int m0, int d, int hh, int mm) {
         java.util.Calendar c = java.util.Calendar.getInstance(java.util.TimeZone.getTimeZone("Asia/Jerusalem"));
-        c.clear(); c.set(2026, 11, 12, hh, mm, 0);
+        c.clear(); c.set(y, m0, d, hh, mm, 0);
         ScreenSaver.fixedNow = c.getTimeInMillis();
         java.util.TimeZone.setDefault(java.util.TimeZone.getTimeZone("Asia/Jerusalem")); // the clock shows device time
     }
