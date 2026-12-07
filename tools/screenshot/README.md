@@ -67,3 +67,4 @@ ffmpeg -framerate 30 -i /tmp/gn/f%04d.png -vf scale=1280:-2 -c:v libx264 -pix_fm
 - הקבצים שנוצרים (`target/`, `src/test/resources/`) ב-`.gitignore`. לא מכניסים לכאן מפתחות או נתונים אמיתיים.
 - `tools/screenshot/news-video.sh [out.mp4]`: סרטון של 14 שניות של שומר המסך עם מעבר בין שלושה מבזקים (צריך ffmpeg).
 - `tools/screenshot/motion-video.sh [out.mp4]`: סרטון של גלגול ספרות השעון (דשבורד ושומר מסך) ושמונה היציאות משומר המסך (צריך ffmpeg).
+- `tools/screenshot/transition-video.sh [out.mp4]`: סרטון של מעברי הדפים (דשבורד, הגדרות, עמוד הגדרות, לוח שנה, תפריט בית ספר): פתיחה מימין לשמאל וסגירה משמאל לימין (צריך ffmpeg).

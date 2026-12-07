@@ -48,7 +48,11 @@ final class PageSlide {
     /** Takes the picture of `oldPage` (laid out, in `host`); call before the page is swapped. Null when there is nothing to move. */
     static PageSlide begin(ViewGroup host, View oldPage, int dir) {
         if (host == null || oldPage == null || dir == 0 || oldPage.getWidth() <= 0 || oldPage.getHeight() <= 0) return null;
-        return new PageSlide(host, oldPage, dir);
+        try {
+            return new PageSlide(host, oldPage, dir);
+        } catch (RuntimeException | OutOfMemoryError e) {
+            return null;   // no picture of the old page (e.g. a hardware bitmap in it): the page is swapped without the move
+        }
     }
 
     /** After the swap: the host's top child is the new page. `done` runs when the move ends (also when it is cut short). */
@@ -87,7 +91,7 @@ final class PageSlide {
         if (anim != null) { anim.removeAllListeners(); anim.cancel(); }
         host.removeView(old);
         if (neu != null) { neu.setTranslationX(0f); neu.setLayerType(View.LAYER_TYPE_NONE, null); }
-        shot.recycle();
+        old.setImageDrawable(null);
         if (done != null) done.run();
     }
 }
