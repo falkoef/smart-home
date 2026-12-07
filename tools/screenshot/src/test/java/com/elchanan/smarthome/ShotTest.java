@@ -79,10 +79,11 @@ public class ShotTest {
     @Test public void saverChagTablet() throws Exception { shabbat(2027, 3, 22, 12, 0); saver("iw-w960dp-h520dp-land-xhdpi", 1920, 1040, "saver_chag_tablet8"); }
     @Test public void saverChagPhone() throws Exception { shabbat(2027, 3, 22, 12, 0); saver("iw-w392dp-h850dp-port-xxhdpi", 1176, 2550, "saver_chag_phone"); }
     @Test public void saverPortraitPhotoTablet8() throws Exception { portraitPhoto = true; try { saver("iw-w960dp-h520dp-land-xhdpi", 1920, 1040, "saver_portrait_photo_tablet8"); } finally { portraitPhoto = false; } }
-    @Test public void saverNewsTablet() throws Exception { news = "ראש הממשלה הודיע הערב על כינוס הקבינט המדיני־ביטחוני בעקבות ההתפתחויות בצפון, ושרי הממשלה יגיעו לישיבה מיוחדת"; shabbat(11, 0); saver("iw-w960dp-h520dp-land-xhdpi", 1920, 1040, "saver_news_tablet8"); }
-    @Test public void saverNewsPhone() throws Exception { news = "ראש הממשלה הודיע הערב על כינוס הקבינט המדיני־ביטחוני בעקבות ההתפתחויות בצפון, ושרי הממשלה יגיעו לישיבה מיוחדת"; shabbat(2026, 11, 12, 17, 10); saver("iw-w392dp-h850dp-port-xxhdpi", 1176, 2550, "saver_news_phone"); }
+    @Test public void saverNewsTablet() throws Exception { news = "ראש הממשלה הודיע הערב על כינוס הקבינט המדיני־ביטחוני בעקבות ההתפתחויות בצפון, ושרי הממשלה יגיעו לישיבה מיוחדת שתעסוק גם בהיערכות לקראת החורף ובתקציב המדינה לשנה הבאה"; shabbat(11, 0); saver("iw-w960dp-h520dp-land-xhdpi", 1920, 1040, "saver_news_tablet8"); }
+    @Test public void saverNewsPhone() throws Exception { news = "ראש הממשלה הודיע הערב על כינוס הקבינט המדיני־ביטחוני בעקבות ההתפתחויות בצפון, ושרי הממשלה יגיעו לישיבה מיוחדת שתעסוק גם בהיערכות לקראת החורף ובתקציב המדינה לשנה הבאה"; shabbat(2026, 11, 12, 17, 10); saver("iw-w392dp-h850dp-port-xxhdpi", 1176, 2550, "saver_news_phone"); }
     @Test public void saverNewsShortTablet() throws Exception { news = "מבזק קצר: שריפה בחיפה"; shabbat(2026, 11, 12, 17, 10); saver("iw-w960dp-h520dp-land-xhdpi", 1920, 1040, "saver_news_short_tablet8"); }
     static String news;
+    static long fixedNowMs() { return ScreenSaver.fixedNow; }
     static boolean portraitPhoto;
     static final java.util.TimeZone DEFAULT_TZ = java.util.TimeZone.getDefault();
     static void shabbat() { shabbat(15, 42); }
@@ -162,7 +163,7 @@ public class ShotTest {
         s.measure(View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(h, View.MeasureSpec.EXACTLY));
         s.layout(0, 0, w, h);
         if (news != null) {
-            final java.util.List<NewsFeed.Item> its = java.util.Collections.singletonList(new NewsFeed.Item(news, 0));
+            final java.util.List<NewsFeed.Item> its = java.util.Collections.singletonList(new NewsFeed.Item(news, fixedNowMs() - 7 * 60_000L));
             s.setNewsSource(new ScreenSaver.NewsSource() {
                 @Override public java.util.List<NewsFeed.Item> headlines(long now) { return its; }
                 @Override public int rotateSec() { return 8; }

@@ -87,6 +87,7 @@ public class NewsTest {
         check(shown.size() == 3, "fresh: duplicate removed, all within 6 hours (got " + shown.size() + ")");
         check(shown.get(0).title.equals("בלי תאריך"), "fresh: newest first");
         check(NewsFeed.fresh(items, now + 12 * 3600_000L, 6 * 3600_000L).isEmpty(), "fresh: everything ages out");
+        check(!items.get(3).dated && items.get(0).dated && !NewsFeed.fresh(items, now, 6 * 3600_000L).get(0).dated, "feed: only an item with a pubDate is dated");
         check(NewsFeed.fresh(items, now, 10 * 60_000L).size() == 1, "fresh: 10 minutes keeps only the new ones");
         List<NewsFeed.Item> future = java.util.Collections.singletonList(new NewsFeed.Item("עתידי", now + 5 * 3600_000L));
         check(NewsFeed.fresh(future, now, 60_000L).size() == 1, "fresh: a date in the future counts as now");
@@ -107,7 +108,7 @@ public class NewsTest {
         try { NewsFeed.parse("not xml".getBytes("UTF-8"), now); } catch (Exception e) { refused = true; }
         check(refused, "feed: not XML is an error");
         check(NewsFeed.clean("a‮b\u0000c").equals("a b c"), "clean: direction overrides and control characters become spaces");
-        check(NewsFeed.clean("x".repeat(300)).length() == NewsFeed.MAX_TITLE, "clean: cut to 140 with an ellipsis");
+        check(NewsFeed.clean("x".repeat(300)).length() == NewsFeed.MAX_TITLE, "clean: cut to the maximum with an ellipsis");
         check(NewsFeed.url("ynet", "").equals(NewsFeed.YNET_URL) && NewsFeed.url("custom", "http://a.b/c") == null
                 && "https://a.b/c.xml".equals(NewsFeed.url("custom", " https://a.b/c.xml ")) && NewsFeed.url("custom", "https://a b") == null, "url: https only");
 

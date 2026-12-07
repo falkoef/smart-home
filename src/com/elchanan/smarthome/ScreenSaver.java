@@ -169,7 +169,7 @@ final class ScreenSaver extends FrameLayout {
         news.setTextSize(TypedValue.COMPLEX_UNIT_SP, big ? 24 : 17);
         news.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
         news.setIncludeFontPadding(false);
-        news.setMaxLines(2);
+        news.setMaxLines(3);
         news.setEllipsize(android.text.TextUtils.TruncateAt.END);
         news.setShadowLayer(dp(6), 0, dp(1), 0x99000000);
         news.setTextDirection(View.TEXT_DIRECTION_RTL);
@@ -178,6 +178,10 @@ final class ScreenSaver extends FrameLayout {
         final LayoutParams nlp = new LayoutParams(-1, -2, Gravity.BOTTOM | Gravity.LEFT);
         addView(news, nlp);
         final int colBottom = dp(big ? 26 : 22), colLeft = dp(big ? 36 : 24), gap = dp(big ? 28 : 8);
+        news.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
+            // The width is known only after layout (and changes with the clock column): fit the text to it.
+            if (newsShown != null && !(newsShown + "|" + (r - l)).equals(fittedFor)) fitNews(newsShown);
+        });
         col.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
             if (big) {
                 nlp.leftMargin = colLeft + (r - l) + gap;
@@ -239,15 +243,38 @@ final class ScreenSaver extends FrameLayout {
         if (newsShown != null && now < newsAt && newsAt - now <= 60_000L) return;   // still on its turn
         newsIndex++;
         newsAt = now + Math.max(3, newsSource.rotateSec()) * 1000L;
-        String t = NewsFeed.pick(list, newsIndex);
+        NewsFeed.Item it = NewsFeed.item(list, newsIndex);
+        String t = it.dated ? "\u2066" + new SimpleDateFormat("HH:mm", Locale.US).format(new Date(it.timeMs)) + "\u2069 · " + it.title : it.title;
         if (t.equals(newsShown)) return;
         newsShown = t;
         news.animate().cancel();
         news.setText(t);
+        fitNews(t);
         news.setVisibility(View.VISIBLE);
         news.setAlpha(0f);
         news.animate().alpha(1f).setDuration(600).start();
     }
+
+    /** The biggest text size (of 4) at which the headline fits in 3 lines; the smallest one when none does (then it is cut). */
+    private void fitNews(String t) {
+        int w = news.getWidth();
+        float top = news.getTextSize() / getResources().getDisplayMetrics().scaledDensity;
+        if (newsBaseSp == 0) newsBaseSp = top;
+        if (w <= 0) return;
+        android.text.TextPaint p = new android.text.TextPaint(news.getPaint());
+        float sp = newsBaseSp;
+        for (int i = 0; i < 4; i++, sp *= 0.88f) {
+            p.setTextSize(sp * getResources().getDisplayMetrics().scaledDensity);
+            android.text.StaticLayout l = new android.text.StaticLayout(t, p, w, android.text.Layout.Alignment.ALIGN_NORMAL, 1f, 0f, false);
+            if (l.getLineCount() <= 3 || i == 3) break;
+        }
+        news.setTextSize(TypedValue.COMPLEX_UNIT_SP, sp);
+        fittedFor = t + "|" + w;
+    }
+
+    private String fittedFor = "";
+
+    private float newsBaseSp;
 
     void setOnShown(OnShown l) {
         onShown = l;

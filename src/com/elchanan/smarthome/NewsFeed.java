@@ -23,16 +23,23 @@ final class NewsFeed {
     static final String YNET_URL = "https://www.ynet.co.il/Integration/StoryRss1854.xml";
     static final String SRC_YNET = "ynet", SRC_CUSTOM = "custom";
 
-    static final int MAX_ITEMS = 20, MAX_TITLE = 140;
+    static final int MAX_ITEMS = 20, MAX_TITLE = 260;
     static final long MAX_BYTES = 512 * 1024;
 
     static final class Item {
         final String title;
         final long timeMs;
+        /** False when the feed gave no date: timeMs is then the time it was read, and no time is shown for it. */
+        final boolean dated;
 
         Item(String title, long timeMs) {
+            this(title, timeMs, true);
+        }
+
+        Item(String title, long timeMs, boolean dated) {
             this.title = title;
             this.timeMs = timeMs;
+            this.dated = dated;
         }
     }
 
@@ -78,8 +85,8 @@ final class NewsFeed {
             Element e = (Element) items.item(i);
             String title = clean(text(e, "title"));
             if (title.isEmpty()) continue;
-            long t = date(text(e, "pubDate"), nowMs);
-            out.add(new Item(title, t));
+            long t = date(text(e, "pubDate"), -1);
+            out.add(new Item(title, t < 0 ? nowMs : t, t >= 0));
         }
         return out;
     }
@@ -136,7 +143,7 @@ final class NewsFeed {
      */
     static List<Item> fresh(List<Item> in, long nowMs, long maxAgeMs) {
         List<Item> sorted = new ArrayList<>();
-        for (Item i : in) sorted.add(new Item(i.title, Math.min(i.timeMs, nowMs)));
+        for (Item i : in) sorted.add(new Item(i.title, Math.min(i.timeMs, nowMs), i.dated));
         Collections.sort(sorted, new Comparator<Item>() {
             @Override public int compare(Item a, Item b) { return Long.compare(b.timeMs, a.timeMs); }
         });
@@ -160,6 +167,12 @@ final class NewsFeed {
         if (lastAttempt <= 0 || nowMs < lastAttempt) return true;
         long min = failures <= 0 ? pollMin : Math.min(Math.min(pollMin, 10), 1L << Math.min(failures - 1, 10));
         return nowMs - lastAttempt >= min * 60_000L;
+    }
+
+    /** The item at {@code index} (wrapping round), or null when there is none. */
+    static Item item(List<Item> items, int index) {
+        if (items == null || items.isEmpty()) return null;
+        return items.get(Math.floorMod(index, items.size()));
     }
 
     /** The headline to show at {@code index} (wrapping round), or null when there is none. */
