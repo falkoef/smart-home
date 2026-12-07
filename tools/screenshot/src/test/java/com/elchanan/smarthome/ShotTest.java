@@ -388,6 +388,116 @@ public class ShotTest {
      * Robolectric's native text layout puts a single-line, centred TextView's text a million pixels to the right
      * (the "scrolling" layout is that wide), so it never shows. Real devices do not do that; this only fixes the render.
      */
+    // ---- holiday mode: the popup and the button (2 Sep 2026, ten days before Rosh Hashana) ----
+    @Test public void holidayMenuTablet() throws Exception { holiday("iw-w960dp-h520dp-land-xhdpi", 1920, 1040, "holiday_menu_tablet8", "menu", "ready"); }
+    @Test public void holidayMenuPhone() throws Exception { holiday("iw-w392dp-h850dp-port-xxhdpi", 1176, 2550, "holiday_menu_phone", "menu", "ready"); }
+    @Test public void holidayMenuWaitingTablet() throws Exception { holiday("iw-w960dp-h520dp-land-xhdpi", 1920, 1040, "holiday_menu_waiting_tablet8", "menu", "waiting"); }
+    @Test public void holidayMenuFailedTablet() throws Exception { holiday("iw-w960dp-h520dp-land-xhdpi", 1920, 1040, "holiday_menu_failed_tablet8", "menu", "failed"); }
+    @Test public void holidayMenuLightTablet() throws Exception { holiday("iw-w960dp-h520dp-land-xhdpi", 1920, 1040, "holiday_menu_light_tablet8", "menu", "ready", "light"); }
+    @Test public void holidayPickerTablet() throws Exception { holiday("iw-w960dp-h520dp-land-xhdpi", 1920, 1040, "holiday_picker_tablet8", "picker", "ready"); }
+    @Test public void holidayPickerPhone() throws Exception { holiday("iw-w392dp-h850dp-port-xxhdpi", 1176, 2550, "holiday_picker_phone", "picker", "ready"); }
+    @Test public void holidayPreviewTablet() throws Exception { holiday("iw-w960dp-h520dp-land-xhdpi", 1920, 1040, "holiday_preview_tablet8", "preview", "ready"); }
+    @Test public void holidayPreviewPhone() throws Exception { holiday("iw-w392dp-h850dp-port-xxhdpi", 1176, 2550, "holiday_preview_phone", "preview", "ready"); }
+    @Test public void holidayErrorTablet() throws Exception { holiday("iw-w960dp-h520dp-land-xhdpi", 1920, 1040, "holiday_error_tablet8", "error", "failed"); }
+    @Test public void holidayDeleteTablet() throws Exception { holiday("iw-w960dp-h520dp-land-xhdpi", 1920, 1040, "holiday_delete_tablet8", "delete", "ready"); }
+    /** The main screen with the button in its states: not set up, waiting, ready, failed. */
+    @Test public void holidayPillStates() throws Exception {
+        String[] st = {"none", "far", "waiting", "ready", "failed"};
+        for (String x : st) holiday("iw-w960dp-h520dp-land-xhdpi", 1920, 1040, "holiday_pill_" + x + "_tablet8", "pill", x);
+    }
+
+    static Object entry(Class<?> cls, String id, String name, String loops, boolean timer) throws Exception {
+        java.lang.reflect.Constructor<?> k = cls.getDeclaredConstructor();
+        k.setAccessible(true);
+        Object e = k.newInstance();
+        set(e, "id", id); set(e, "name", name); set(e, "homeId", 1L); set(e, "enabled", true);
+        String cond = timer ? "{\"entity_type\":6,\"display\":{\"loops\":\"" + loops + "\",\"time\":\"16:30\"}}" : "{\"entity_type\":1,\"display\":{}}";
+        set(e, "json", new org.json.JSONObject("{\"name\":\"" + name + "\",\"conditions\":[" + cond + "]}"));
+        return e;
+    }
+
+    void holiday(String q, int w, int h, String name, String what, String state) throws Exception { holiday(q, w, h, name, what, state, "dark"); }
+
+    void holiday(String q, int w, int h, String name, String what, String state, String theme) throws Exception {
+        shabbat(2026, 8, 2, 10, 0);
+        try {
+            MainActivity a = sample(q);
+            UiStore st = (UiStore) get(a, "store");
+            st.theme = theme;
+            set(a, "pal", Palette.of(theme));
+            if (!state.equals("none")) {
+                st.holidayAutos = "[{\"homeId\":1,\"id\":\"s1\",\"name\":\"הדלקת אורות שבת\"},{\"homeId\":1,\"id\":\"s2\",\"name\":\"כיבוי תאורת מרפסת בשבת\"}]";
+            }
+            if (state.equals("ready") || state.equals("failed")) {
+                st.holidayCopies = "[{\"homeId\":1,\"id\":\"c1\",\"name\":\"הדלקת אורות שבת (חג ראש השנה)\",\"sourceId\":\"s1\",\"seg\":\"20260912\",\"lastDay\":\"20260913\",\"firings\":[\"20260913 18:20\"]}]";
+                st.holidayReady = "20260912";
+            }
+            java.lang.reflect.Method sm = MainActivity.class.getDeclaredMethod("showMain", boolean.class);
+            sm.setAccessible(true); sm.invoke(a, false);
+            if (state.equals("failed")) {
+                set(a, "holidayFailed", true);
+                set(a, "holidayLog", "• יצירת העתק ל„הדלקת אורות שבת“ (ראש השנה) נכשלה (Tuya 1100: param is empty)");
+                set(a, "holidayLastDetails", "x");
+            }
+            if (state.equals("ready")) set(a, "holidayLog", "• נוצר העתק: הדלקת אורות שבת (חג ראש השנה) (יום א׳ 13.9, 18:20)\n• „כיבוי תאורת מרפסת בשבת“: אין מה ליצור לראש השנה");
+            if (state.equals("far")) { shabbat(2026, 7, 20, 10, 0); }
+            java.lang.reflect.Method render = MainActivity.class.getDeclaredMethod("render");
+            render.setAccessible(true); render.invoke(a);
+            Class<?> entry = Class.forName("com.elchanan.smarthome.MainActivity$AutoEntry");
+            switch (what) {
+                case "menu": call(a, "holidayMenu"); break;
+                case "picker": {
+                    List<Object> found = new ArrayList<>();
+                    found.add(entry(entry, "s1", "הדלקת אורות שבת", "0000010", true));
+                    found.add(entry(entry, "s2", "כיבוי תאורת מרפסת בשבת", "0000001", true));
+                    found.add(entry(entry, "s3", "כיבוי הכול בלילה", "1111111", true));
+                    found.add(entry(entry, "s4", "מזגן נדלק כשחם", "0000000", false));
+                    found.add(entry(entry, "s5", "הדלקת אורות בערב", "1111100", true));
+                    found.add(entry(entry, "s6", "תאורת גינה בשבת", "0000011", true));
+                    found.add(entry(entry, "s7", "הדלקת מחשב", "0111110", true));
+                    java.lang.reflect.Method m = MainActivity.class.getDeclaredMethod("holidayShowPicker", List.class);
+                    m.setAccessible(true); m.invoke(a, found); break;
+                }
+                case "preview": {
+                    HolidayCopies.Preview pv = new HolidayCopies.Preview();
+                    HolidayCopies.Item i1 = new HolidayCopies.Item();
+                    i1.autoName = "הדלקת אורות שבת"; i1.segName = "ראש השנה"; i1.body = new org.json.JSONObject();
+                    i1.firings.add("20260913 18:20");
+                    i1.warnings.add("החג צמוד לשבת: טיימרים של שבת רגילה ממשיכים לרוץ כרגיל");
+                    HolidayCopies.Item i2 = new HolidayCopies.Item();
+                    i2.autoName = "כיבוי תאורת מרפסת בשבת"; i2.segName = "ראש השנה"; i2.skip = "אין מה ליצור";
+                    pv.items.add(i1); pv.items.add(i2); pv.toDelete = 1;
+                    java.lang.reflect.Method m = MainActivity.class.getDeclaredMethod("holidayShowPreview", HolidayCopies.Preview.class, String.class);
+                    m.setAccessible(true); m.invoke(a, pv, "20260911"); break;   // Friday: the warning shows
+                }
+                case "error": {
+                    set(a, "holidayDetails", "POST /automations\n{}");
+                    java.lang.reflect.Method m = MainActivity.class.getDeclaredMethod("holidayStatus", String.class, boolean.class);
+                    m.setAccessible(true); m.invoke(a, "יצירת העתק ל„הדלקת אורות שבת“ (ראש השנה) נכשלה (Tuya 1100: param is empty)", false); break;
+                }
+                case "delete": call(a, "holidayDeleteAll"); break;
+                default: break;
+            }
+            ShadowLooper.idleMainLooper(1, java.util.concurrent.TimeUnit.SECONDS);
+            View root = (View) get(a, "root");
+            for (int pass = 0; pass < 4; pass++) {
+                root.measure(View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(h, View.MeasureSpec.EXACTLY));
+                root.layout(0, 0, w, h);
+                ShadowLooper.idleMainLooper();
+                fixHs(root);
+            }
+            snap(root, w, h, name);
+        } finally {
+            ScreenSaver.fixedNow = -1;
+            java.util.TimeZone.setDefault(DEFAULT_TZ);
+        }
+    }
+
+    static void call(Object o, String m) throws Exception {
+        java.lang.reflect.Method x = o.getClass().getDeclaredMethod(m);
+        x.setAccessible(true); x.invoke(o);
+    }
+
     static void fixHs(View v) {
         if (v instanceof android.widget.TextView) ((android.widget.TextView) v).setHorizontallyScrolling(false);
         if (v instanceof android.view.ViewGroup) { android.view.ViewGroup g = (android.view.ViewGroup) v; for (int i = 0; i < g.getChildCount(); i++) fixHs(g.getChildAt(i)); }

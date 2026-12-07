@@ -251,6 +251,26 @@ public final class HolidayMode {
     }
 
     /**
+     * Why {@link #planCopy} can make nothing from this automation, or null when it can (or when the item carries no
+     * conditions at all, as a list entry may not: then it is only known after the detail is read). Same rules as
+     * planCopy: every condition a timer, and at least one timer on Friday or Saturday.
+     */
+    public static String supportReason(JSONObject auto) {
+        JSONArray conds = auto.optJSONArray("conditions");
+        if (conds == null) return null;
+        if (conds.length() == 0) return "אין תנאים";
+        boolean any = false;
+        for (int i = 0; i < conds.length(); i++) {
+            JSONObject c = conds.optJSONObject(i);
+            if (c == null || c.optInt("entity_type", -1) != 6) return "יש תנאי שאינו טיימר";
+            JSONObject disp = c.optJSONObject("display");
+            String loops = disp == null ? "" : disp.optString("loops", "");
+            if (valid(loops) && (loops.charAt(5) == '1' || loops.charAt(6) == '1')) any = true;
+        }
+        return any ? null : "אין טיימר בשישי או בשבת";
+    }
+
+    /**
      * Ids of the devices an automation uses: the entity_id of its actions and of its device conditions. Timers and
      * delays have no device, so they add nothing. Works on a list item as well as on a detail.
      */

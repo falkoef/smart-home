@@ -70,6 +70,8 @@ final class UiStore {
      * picked [{homeId,id,name}]; holidayCopies = the temporary one-time copies created for a holiday and not yet deleted.
      */
     String holidayAutos = "[]", holidayCopies = "[]";
+    /** First day of the holiday for which the last sync finished without a failure (optional key, "" = none). */
+    String holidayReady = "";
 
     UiStore(Context c) {
         p = c.getSharedPreferences("smarthome_ui", Context.MODE_PRIVATE);
@@ -129,6 +131,7 @@ final class UiStore {
             holiday = o.optString("holiday", "");
             holidayAutos = o.optString("holidayAutos", "[]");
             holidayCopies = o.optString("holidayCopies", "[]");
+            holidayReady = o.optString("holidayReady", "");
         } catch (Exception e) {
             // Damaged: keep the raw text so nothing is lost, start from defaults.
             p.edit().putString("ui_backup", raw).apply();
@@ -182,6 +185,7 @@ final class UiStore {
             o.put("holiday", holiday);
             o.put("holidayAutos", holidayAutos);
             o.put("holidayCopies", holidayCopies);
+            o.put("holidayReady", holidayReady);
             p.edit().putString("ui", o.toString()).apply();
         } catch (Exception ignored) {
         }

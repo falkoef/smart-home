@@ -106,6 +106,20 @@ public final class YomTov {
         return String.format(Locale.US, "%04d%02d%02d", c.get(Calendar.YEAR), c.get(Calendar.MONTH) + 1, c.get(Calendar.DAY_OF_MONTH));
     }
 
+    private static final String[] DAY_LETTERS = {"א׳", "ב׳", "ג׳", "ד׳", "ה׳", "ו׳", "ש׳"};
+
+    /** "יום ב׳ 14.12" for "20261214". */
+    public static String dateLabel(String ymd) {
+        return "יום " + DAY_LETTERS[weekday(ymd) - 1] + " " + Integer.parseInt(ymd.substring(6, 8)) + "." + Integer.parseInt(ymd.substring(4, 6));
+    }
+
+    /** "יום ב׳ 14.12, 18:30" for "20261214 18:30" (a firing as HolidayMode.planCopy lists it). */
+    public static String firingLabel(String firing) {
+        if (firing.length() < 8) return firing;
+        String rest = firing.length() > 9 ? ", " + firing.substring(9) : "";
+        return dateLabel(firing.substring(0, 8)) + rest;
+    }
+
     private static Calendar cal(String ymd) {
         Calendar c = Calendar.getInstance(TimeZone.getTimeZone("UTC"), Locale.US);
         c.clear();

@@ -626,6 +626,51 @@ public class ModelTest {
             check(HolidayCopies.parseCopies(HolidayCopies.copiesJson(r1.created)).size() == 2
                     && HolidayCopies.parseAutos(HolidayCopies.autosJson(autos)).get(0).id.equals("s1"), "copies: prefs JSON round-trips");
             check(HolidayCopies.nextHoliday("20270415", 14) != null && HolidayCopies.nextHoliday("20270501", 14) == null, "copies: next holiday within a window");
+
+            // firings are stored with the copy; copies saved by an older version (no key) still load
+            check(r1.created.get(0).firings.equals(java.util.Arrays.asList("20270421 16:30")) && !r1.created.get(1).firings.isEmpty(),
+                    "copies: a created copy knows when it fires");
+            check(HolidayCopies.parseCopies(HolidayCopies.copiesJson(r1.created)).get(0).firings.equals(r1.created.get(0).firings), "copies: firings round-trip in prefs");
+            java.util.List<HolidayCopies.Copy> old = HolidayCopies.parseCopies("[{\"homeId\":1,\"id\":\"x\",\"name\":\"n\",\"sourceId\":\"s1\",\"seg\":\"20270422\",\"lastDay\":\"20270422\"}]");
+            check(old.size() == 1 && old.get(0).firings.isEmpty() && "20270422".equals(old.get(0).lastDay), "copies: a copy saved before firings existed still loads");
+
+            // dry run: same choices as the sync, writes nothing
+            int storeBefore = store.size();
+            HolidayCopies.Preview pv = HolidayCopies.preview(cloud, autos, new java.util.ArrayList<HolidayCopies.Copy>(), "20270415", 14);
+            check(store.size() == storeBefore && pv.error == null && pv.items.size() == 2 && pv.firingCount() == 2 && pv.existing == 0, "preview: lists the copies, creates nothing");
+            HolidayCopies.Result rs = HolidayCopies.sync(cloud, autos, new java.util.ArrayList<HolidayCopies.Copy>(), "20270415", 14);
+            java.util.List<String> sf = new java.util.ArrayList<>(), pf = new java.util.ArrayList<>();
+            for (HolidayCopies.Copy c : rs.created) sf.addAll(c.firings);
+            for (HolidayCopies.Item i : pv.items) pf.addAll(i.firings);
+            check(sf.equals(pf), "preview: shows exactly the firings the sync creates");
+            HolidayCopies.Preview pv2 = HolidayCopies.preview(cloud, autos, rs.created, "20270416", 14);
+            check(pv2.items.isEmpty() && pv2.existing == 2 && pv2.toDelete == 0, "preview: existing copies are not planned again");
+            HolidayCopies.Preview pv3 = HolidayCopies.preview(cloud, autos, rs.created, "20270429", 14);
+            check(pv3.toDelete == 2, "preview: finished copies are counted for deletion");
+            mode[0] = "";
+            store.get("s1").put("enabled", false);
+            HolidayCopies.Preview pv4 = HolidayCopies.preview(cloud, autos, new java.util.ArrayList<HolidayCopies.Copy>(), "20270415", 14);
+            check(pv4.firingCount() == 0 && "כבויה".equals(pv4.items.get(0).skip), "preview: a disabled automation creates nothing and says why");
+            store.get("s1").put("enabled", true);
+
+            // the button text
+            java.util.List<HolidayCopies.Copy> none = new java.util.ArrayList<>();
+            check(HolidayCopies.pill("20270301", false, false, "", none).text.contains("הגדרה"), "pill: not set up");
+            check(HolidayCopies.pill("20270301", true, true, "", none).warn, "pill: a failed run is a warning");
+            check(HolidayCopies.pill("20270301", true, false, "", none).text.contains("אין חג קרוב"), "pill: no holiday near");
+            HolidayCopies.Pill far = HolidayCopies.pill("20270405", true, false, "", none);
+            check(far.text.contains("בעוד 17 ימים") && far.text.contains("עותקים בעוד 3"), "pill: copies are made 14 days ahead");
+            check(HolidayCopies.pill("20270415", true, false, "", none).text.contains("ממתין ליצירה"), "pill: in the window, not synced yet");
+            check(HolidayCopies.pill("20270415", true, false, "20270422", none).text.contains("מוכן ✓"), "pill: ready with no copies (a holiday that needs none) is still ready");
+            check(HolidayCopies.pill("20270415", true, false, "20270422", rs.created).text.contains("מוכן ✓"), "pill: ready with copies");
+            check(HolidayCopies.pill("20270415", true, false, "20260912", none).text.contains("ממתין"), "pill: an old ready mark for another holiday does not count");
+
+            // dates and the picker's support check
+            check("יום ב׳ 14.12".equals(YomTov.dateLabel("20261214")) && "יום ה׳ 22.4, 16:30".equals(YomTov.firingLabel("20270422 16:30")), "labels: weekday and date, firing with time");
+            check(HolidayMode.supportReason(new JSONObject("{\"name\":\"x\"}")) == null, "support: a list entry without conditions is not judged");
+            check(HolidayMode.supportReason(new JSONObject("{\"conditions\":[{\"entity_type\":6,\"display\":{\"loops\":\"0000010\"}}]}")) == null, "support: Friday/Saturday timers are supported");
+            check(HolidayMode.supportReason(new JSONObject("{\"conditions\":[{\"entity_type\":6,\"display\":{\"loops\":\"1111100\"}}]}")) != null, "support: weekday-only timer is not");
+            check(HolidayMode.supportReason(new JSONObject("{\"conditions\":[{\"entity_type\":1,\"display\":{}}]}")) != null, "support: a device condition is not");
         }
 
         // ---- holiday greeting for the screen saver ----

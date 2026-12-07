@@ -501,7 +501,9 @@ public class MainActivity extends Activity {
 
     @Override
     public void onBackPressed() {
-        if (editMode) {
+        if (holidaySheet != null && holidaySheet.isShowing()) {
+            holidaySheet.dismiss();
+        } else if (editMode) {
             exitEdit();
         } else if (inManage) {
             showSettings(null);
@@ -719,6 +721,7 @@ public class MainActivity extends Activity {
     // ---------------- window / background ----------------
 
     private FrameLayout newRoot(Palette bgFrom) {
+        holidaySheet = null;   // the old root, and the popup in it, are gone
         FrameLayout r = new FrameLayout(this);
         r.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
         Glass.Background g = new Glass.Background(getResources(), pal);
@@ -1517,6 +1520,12 @@ public class MainActivity extends Activity {
     /** Error text and the request that was sent, offered by the "copy details" button of the next dialog. */
     private String holidayDetails;
     private boolean holidayBusy;
+    /** The last run (manual or automatic) failed: the button shows a warning until a run succeeds. */
+    private boolean holidayFailed;
+    /** Request and error of the last failed run, kept for the "copy details" button of the menu. */
+    private String holidayLastDetails;
+    /** The holiday popup, when open (it lives inside root, so a new root drops it). */
+    private GlassSheet holidaySheet;
     private long holidayLastSync;
     /** After a failed automatic run nothing runs by itself until the next launch or a manual run (no toast every 3 hours). */
     private boolean holidayPaused;
@@ -1533,31 +1542,25 @@ public class MainActivity extends Activity {
 
     private static String todayYmd() {
         java.util.Calendar c = java.util.Calendar.getInstance(Shabbat.TZ, Locale.US);
+        if (ScreenSaver.fixedNow >= 0) c.setTimeInMillis(ScreenSaver.fixedNow);   // fixed clock of the screenshot renders
         return String.format(Locale.US, "%04d%02d%02d", c.get(java.util.Calendar.YEAR), c.get(java.util.Calendar.MONTH) + 1,
                 c.get(java.util.Calendar.DAY_OF_MONTH));
     }
 
-    /** The full-width holiday button under the two quick actions: status in one line, opens the holiday menu. */
     private View holidayPill() {
-        String text = "מצב חג";
-        if (!HolidayCopies.parseAutos(store.holidayAutos).isEmpty()) {
-            String today = todayYmd();
-            YomTov.Segment s = HolidayCopies.nextHoliday(today, 30);
-            if (s != null) {
-                int n = YomTov.daysBetween(today, s.days.get(0));
-                text += " · " + s.name + (n <= 0 ? "" : " בעוד " + n + (n == 1 ? " יום" : " ימים"));
-            } else {
-                text += " · אין חג קרוב";
-            }
-        } else {
-            text += " · הגדרה";
-        }
+        HolidayCopies.Pill st = HolidayCopies.pill(todayYmd(), !HolidayCopies.parseAutos(store.holidayAutos).isEmpty(),
+                holidayFailed, store.holidayReady, HolidayCopies.parseCopies(store.holidayCopies));
         LinearLayout pill = new LinearLayout(this);
         pill.setGravity(Gravity.CENTER);
-        pill.setBackground(Glass.chip(pal, dp(22), density()));
-        pill.setContentDescription("מצב חג: הגדרות ועותקים לאוטומציות של שבת");
-        pill.addView(Views.icon(this, "clock", 18, pal.sub));
-        TextView label = Views.text(this, text, 15, pal.text, true);
+        pill.setPadding(dp(12), 0, dp(12), 0);
+        android.graphics.drawable.GradientDrawable bg = Glass.chip(pal, dp(22), density());
+        if (st.warn) bg.setStroke(dp(1.5f), pal.error);
+        pill.setBackground(bg);
+        pill.setContentDescription("מצב חג: " + st.text + ". הגדרות ועותקים לאוטומציות של שבת");
+        pill.addView(Views.icon(this, "clock", 18, st.warn ? pal.error : pal.sub));
+        TextView label = Views.text(this, st.text, 14, st.warn ? pal.error : pal.text, true);
+        label.setSingleLine(true);
+        label.setEllipsize(android.text.TextUtils.TruncateAt.END);
         shadow(label);
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, -2);
         lp.setMarginStart(dp(8));
@@ -1576,7 +1579,6 @@ public class MainActivity extends Activity {
         }
     }
 
-    /** Progress goes to a toast, results and errors to a dialog (the header has no room for text); the switch is locked while busy. */
     private void holidayStatus(String msg, boolean busy) {
         holidayBusy = busy;
         if (!editMode) render();
@@ -1585,19 +1587,29 @@ public class MainActivity extends Activity {
         else {
             final String details = holidayDetails;
             holidayDetails = null;
-            AlertDialog.Builder b = new AlertDialog.Builder(this, android.R.style.Theme_Material_Light_Dialog_Alert)   // results and errors stay until read
-                    .setTitle("מצב חג")
-                    .setMessage(msg)
-                    .setPositiveButton("אישור", null);
-            if (details != null) {
-                b.setNeutralButton("העתק פרטים", (d, w) -> {
-                    android.content.ClipboardManager cm = (android.content.ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
-                    if (cm != null) cm.setPrimaryClip(android.content.ClipData.newPlainText("holiday", details));
-                    showToast("הועתק");
-                });
-            }
-            b.show();
+            if (details != null) holidayLastDetails = details;
+            GlassSheet sh = holidayNewSheet("מצב חג");
+            if (sh == null) return;
+            sh.text(msg);
+            sh.primary("אישור", null);
+            if (details != null) sh.secondary("העתק פרטים", () -> holidayCopyDetails(details));
+            sh.show();
         }
+    }
+
+    /** A new holiday popup (closing any open one); null when the main screen is not showing. */
+    private GlassSheet holidayNewSheet(String title) {
+        if (holidaySheet != null) holidaySheet.dismiss();
+        holidaySheet = null;
+        if (root == null || !onMain) return null;
+        holidaySheet = new GlassSheet(this, pal, root, title);
+        return holidaySheet;
+    }
+
+    private void holidayCopyDetails(String details) {
+        android.content.ClipboardManager cm = (android.content.ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
+        if (cm != null) cm.setPrimaryClip(android.content.ClipData.newPlainText("holiday", details));
+        showToast("הועתק");
     }
 
     /** Tuya's own code and message, so a missing API service shows up as it is. */
@@ -1639,49 +1651,106 @@ public class MainActivity extends Activity {
     }
 
     private void holidayMenu() {
-        List<String> items = new ArrayList<>();
-        List<Runnable> acts = new ArrayList<>();
-        items.add("מצב נוכחי");
-        acts.add(this::holidayShowStatus);
-        items.add("בחירת האוטומציות של שבת");
-        acts.add(this::holidayPickAutos);
-        items.add("יצירת עותקים לחג הקרוב עכשיו");
-        acts.add(() -> holidaySyncNow(true));
-        items.add("בדיקת עותק (ניסוי)");
-        acts.add(this::holidayPickTest);
-        items.add("מחיקת כל העותקים");
-        acts.add(this::holidayDeleteAll);
-        if (!store.holiday.isEmpty()) {
-            items.add("החזרת אוטומציה שנערכה בניסוי הקודם: " + holidayName());
-            acts.add(this::holidayRestoreAsk);
+        GlassSheet sh = holidayNewSheet("מצב חג");
+        if (sh == null) return;
+        List<HolidayCopies.Auto> autos = HolidayCopies.parseAutos(store.holidayAutos);
+        List<HolidayCopies.Copy> copies = HolidayCopies.parseCopies(store.holidayCopies);
+        sh.add(holidayStatusBox(sh, autos, copies));
+        sh.row("בחירת האוטומציות של שבת", autos.isEmpty() ? "עוד לא נבחרו" : autos.size() + " נבחרו", false, this::holidayPickAutos);
+        sh.row("יצירת עותקים לחג הקרוב", "תצוגה מקדימה, ואישור לפני שנוצר משהו", false, () -> holidaySyncNow(true));
+        if (!copies.isEmpty()) sh.row("מחיקת כל העותקים", copies.size() + " עותקים קיימים", true, this::holidayDeleteAll);
+        if (holidayLastDetails != null) {
+            final String d = holidayLastDetails;
+            sh.row("העתקת פרטי השגיאה", "לשליחה לבדיקה", false, () -> {
+                holidayCopyDetails(d);
+                holidayMenu();
+            });
         }
-        new AlertDialog.Builder(this, android.R.style.Theme_Material_Light_Dialog_Alert)
-                .setTitle("מצב חג")
-                .setItems(items.toArray(new CharSequence[0]), (d, which) -> acts.get(which).run())
-                .setNegativeButton("סגירה", null)
-                .show();
+        holidayDetailsNotes(sh, autos);
+        sh.primary("סגירה", null);
+        sh.secondary("מתקדם", this::holidayAdvanced);
+        sh.show();
     }
 
-    private void holidayShowStatus() {
-        StringBuilder sb = new StringBuilder();
-        List<HolidayCopies.Auto> autos = HolidayCopies.parseAutos(store.holidayAutos);
-        sb.append("אוטומציות שנבחרו:\n");
-        if (autos.isEmpty()) sb.append("• אין. בחרו אוטומציות של שבת בתפריט.\n");
-        for (HolidayCopies.Auto a : autos) sb.append("• ").append(a.name).append('\n');
-        List<HolidayCopies.Copy> copies = HolidayCopies.parseCopies(store.holidayCopies);
-        sb.append("\nהעתקים קיימים:\n");
-        if (copies.isEmpty()) sb.append("• אין\n");
-        for (HolidayCopies.Copy c : copies) sb.append("• ").append(c.name).append(" (עד ").append(c.lastDay).append(")\n");
-        YomTov.Segment next = HolidayCopies.nextHoliday(todayYmd(), 60);
-        if (next != null) sb.append("\nהחג הבא: ").append(next.name).append(", ").append(next.days.get(0)).append('\n');
-        sb.append("\nהעתקים נוצרים אוטומטית עד 14 יום לפני חג, ונמחקים אחריו. האפליקציה לא כותבת ל-Tuya בשישי, בשבת, בערב חג ובחג.");
-        if (!holidayLog.isEmpty()) sb.append("\n\nהפעולה האחרונה:\n").append(holidayLog);
-        new AlertDialog.Builder(this, android.R.style.Theme_Material_Light_Dialog_Alert)
-                .setTitle("מצב חג")
-                .setMessage(sb.toString().trim())
-                .setPositiveButton("אישור", null)
-                .show();
+    /** The status at the top of the menu: next holiday, readiness, the copies with their times, the last run. */
+    private View holidayStatusBox(GlassSheet sh, List<HolidayCopies.Auto> autos, List<HolidayCopies.Copy> copies) {
+        final String today = todayYmd();
+        LinearLayout b = sh.box(holidayFailed ? pal.error : 0);
+        if (holidayFailed) b.addView(sh.line("⚠ הפעולה האחרונה נכשלה", 16, pal.error, true));
+        if (autos.isEmpty()) {
+            b.addView(sh.line("עוד לא נבחרו אוטומציות", 16, pal.text, true));
+            b.addView(sh.line("בחרו את האוטומציות של שבת, והאפליקציה תכין להן עותקים לפני כל חג.", 13, pal.sub, false));
+            return b;
+        }
+        YomTov.Segment next = HolidayCopies.nextHoliday(today, 60);
+        if (next == null) {
+            b.addView(sh.line("אין חג ב-60 הימים הקרובים", 16, pal.text, true));
+        } else {
+            String key = next.days.get(0);
+            int n = YomTov.daysBetween(today, key);
+            b.addView(sh.line(next.name + " · " + YomTov.dateLabel(key)
+                    + (n <= 0 ? " (עכשיו)" : " (בעוד " + n + (n == 1 ? " יום" : " ימים") + ")"), 16, pal.text, true));
+            String state;
+            int color = pal.sub;
+            if (n > HolidayCopies.HORIZON_DAYS) {
+                state = "העותקים ייווצרו בעוד " + (n - HolidayCopies.HORIZON_DAYS) + " ימים (עד " + HolidayCopies.HORIZON_DAYS + " ימים לפני החג)";
+            } else if (holidayFailed) {
+                state = "העותקים לא עודכנו בגלל השגיאה";
+                color = pal.error;
+            } else if (key.equals(store.holidayReady)) {
+                state = "✓ הכול מוכן לחג";
+                color = pal.good;
+            } else {
+                state = "ממתין ליצירת עותקים";
+            }
+            b.addView(sh.line(state, 14, color, true));
+        }
+        if (!copies.isEmpty()) {
+            for (HolidayCopies.Copy c : copies) {
+                StringBuilder when = new StringBuilder();
+                for (String f : c.firings) {
+                    if (when.length() > 0) when.append(" · ");
+                    when.append(YomTov.firingLabel(f));
+                }
+                if (when.length() == 0 && !c.lastDay.isEmpty()) when.append("עד ").append(YomTov.dateLabel(c.lastDay));
+                TextView t = sh.line("• " + c.name + (when.length() == 0 ? "" : ": " + when), 13, pal.sub, false);
+                t.setPadding(0, dp(4), 0, 0);
+                b.addView(t);
+            }
+        } else if (next != null && next.days.get(0).equals(store.holidayReady)) {
+            b.addView(sh.line("לא נדרשו עותקים: הטיימרים הרגילים כבר מכסים את ימי החג", 13, pal.sub, false));
+        }
+        return b;
     }
+
+    /** Below the actions: the chosen automations, the last run and how it works. Scrolls with the rest. */
+    private void holidayDetailsNotes(GlassSheet sh, List<HolidayCopies.Auto> autos) {
+        if (!autos.isEmpty()) {
+            StringBuilder names = new StringBuilder();
+            for (HolidayCopies.Auto a : autos) {
+                if (names.length() > 0) names.append(", ");
+                names.append(a.name);
+            }
+            sh.section("אוטומציות שנבחרו");
+            sh.note(names.toString());
+        }
+        if (!holidayLog.isEmpty()) {
+            sh.section("הפעולה האחרונה");
+            sh.note(holidayLog);
+        }
+        sh.section("איך זה עובד");
+        sh.note("העותקים נוצרים אוטומטית עד " + HolidayCopies.HORIZON_DAYS + " ימים לפני חג ונמחקים אחריו. האפליקציה לא כותבת ל-Tuya בשישי, בשבת, בערב חג ובחג.");
+    }
+
+    private void holidayAdvanced() {
+        GlassSheet sh = holidayNewSheet("מתקדם");
+        if (sh == null) return;
+        sh.row("עותק בדיקה חי", "יוצר אוטומציה חד-פעמית שתרוץ באמת בעוד 5 דקות", false, this::holidayPickTest);
+        if (!store.holiday.isEmpty()) sh.row("החזרת אוטומציה שנערכה בניסוי הקודם", holidayName(), false, this::holidayRestoreAsk);
+        sh.primary("חזרה", this::holidayMenu);
+        sh.show();
+    }
+
 
     /** Loads the account's automations (background thread) and hands them to {@code then} on the UI thread. */
     private void holidayLoadAutomations(java.util.function.Consumer<List<AutoEntry>> then) {
@@ -1724,43 +1793,49 @@ public class MainActivity extends Activity {
         return e.name + "\n" + HolidayMode.summary(e.json);
     }
 
-    /** Multi-select of the Shabbat automations; those whose name has "שבת" are pre-selected the first time. */
     private void holidayPickAutos() {
-        holidayLoadAutomations(found -> {
-            List<HolidayCopies.Auto> chosen = HolidayCopies.parseAutos(store.holidayAutos);
-            CharSequence[] items = new CharSequence[found.size()];
-            boolean[] on = new boolean[found.size()];
-            for (int i = 0; i < items.length; i++) {
-                AutoEntry e = found.get(i);
-                items[i] = autoLabel(e);
-                boolean was = false;
-                for (HolidayCopies.Auto a : chosen) if (a.id.equals(e.id)) was = true;
-                on[i] = chosen.isEmpty() ? e.name.contains("שבת") : was;
-            }
-            new AlertDialog.Builder(this, android.R.style.Theme_Material_Light_Dialog_Alert)
-                    .setTitle("אילו אוטומציות להעתיק לחג?")
-                    .setMultiChoiceItems(items, on, (d, which, checked) -> on[which] = checked)
-                    .setPositiveButton("שמירה", (d, w) -> {
-                        List<HolidayCopies.Auto> out = new ArrayList<>();
-                        for (int i = 0; i < on.length; i++) {
-                            if (!on[i]) continue;
-                            HolidayCopies.Auto a = new HolidayCopies.Auto();
-                            a.homeId = found.get(i).homeId;
-                            a.id = found.get(i).id;
-                            a.name = found.get(i).name;
-                            out.add(a);
-                        }
-                        store.holidayAutos = HolidayCopies.autosJson(out);
-                        store.save();
-                        render();
-                        showToast(out.isEmpty() ? "לא נבחרו אוטומציות" : "נשמרו " + out.size() + " אוטומציות");
-                    })
-                    .setNegativeButton("ביטול", null)
-                    .show();
-        });
+        holidayLoadAutomations(this::holidayShowPicker);
     }
 
-    /** Applies what a run changed to the saved list of copies (UI thread). */
+    private void holidayShowPicker(List<AutoEntry> found) {
+        {
+            List<HolidayCopies.Auto> chosen = HolidayCopies.parseAutos(store.holidayAutos);
+            final boolean[] on = new boolean[found.size()];
+            GlassSheet sh = holidayNewSheet("אילו אוטומציות להעתיק לחג?");
+            if (sh == null) return;
+            sh.note("מסמנים את האוטומציות של שבת. לכל אחת ייווצר לפני חג עותק חד-פעמי, והמקור לא ישתנה.");
+            for (int i = 0; i < on.length; i++) {
+                final int idx = i;
+                AutoEntry e = found.get(i);
+                String reason = HolidayMode.supportReason(e.json);
+                boolean was = false;
+                for (HolidayCopies.Auto a : chosen) if (a.id.equals(e.id)) was = true;
+                on[i] = reason == null && (chosen.isEmpty() ? e.name.contains("שבת") : was);
+                sh.check(e.name, HolidayMode.summary(e.json), reason, on[i], v -> on[idx] = v);
+            }
+            sh.primary("שמירה", () -> {
+                List<HolidayCopies.Auto> out = new ArrayList<>();
+                for (int i = 0; i < on.length; i++) {
+                    if (!on[i]) continue;
+                    HolidayCopies.Auto a = new HolidayCopies.Auto();
+                    a.homeId = found.get(i).homeId;
+                    a.id = found.get(i).id;
+                    a.name = found.get(i).name;
+                    out.add(a);
+                }
+                String json = HolidayCopies.autosJson(out);
+                if (!json.equals(store.holidayAutos)) store.holidayReady = "";   // a new choice has not been synced yet
+                store.holidayAutos = json;
+                store.save();
+                render();
+                showToast(out.isEmpty() ? "לא נבחרו אוטומציות" : "נשמרו " + out.size() + " אוטומציות");
+                holidayMenu();
+            });
+            sh.secondary("ביטול", this::holidayMenu);
+            sh.show();
+        }
+    }
+
     private void holidayApplyResult(HolidayCopies.Result r) {
         List<HolidayCopies.Copy> copies = HolidayCopies.parseCopies(store.holidayCopies);
         for (HolidayCopies.Copy gone : r.removed) {
@@ -1773,19 +1848,92 @@ public class MainActivity extends Activity {
         for (String l : r.log) sb.append("• ").append(l).append('\n');
         holidayLog = sb.toString().trim();
         holidayDetails = r.details;
+        holidayLastDetails = r.details;
+        holidayFailed = r.failed;
     }
 
-    /** Creates the copies of the coming holidays and deletes finished ones, by hand or on the timer. */
     private void holidaySyncNow(boolean manual) {
+        if (manual) holidayPreview();
+        else holidayRunSync(false);
+    }
+
+    /** True when the sync can run: connected and some automation chosen. A manual run says what is missing. */
+    private boolean holidayReadyToRun(boolean manual) {
         if (client == null) {
             if (manual) holidayStatus("אין חיבור ל-Tuya Cloud.", false);
-            return;
+            return false;
         }
-        List<HolidayCopies.Auto> autos = HolidayCopies.parseAutos(store.holidayAutos);
-        if (autos.isEmpty()) {
+        if (HolidayCopies.parseAutos(store.holidayAutos).isEmpty()) {
             if (manual) holidayStatus("עוד לא נבחרו אוטומציות. בחרו אותן בתפריט מצב חג.", false);
-            return;
+            return false;
         }
+        return true;
+    }
+
+    /** Manual run, step one: reads what would be created (nothing is written) and asks before creating. */
+    private void holidayPreview() {
+        if (!holidayReadyToRun(true)) return;
+        final List<HolidayCopies.Auto> autos = HolidayCopies.parseAutos(store.holidayAutos);
+        final List<HolidayCopies.Copy> copies = HolidayCopies.parseCopies(store.holidayCopies);
+        final String today = todayYmd();
+        holidayStatus("בודק מה צריך ליצור…", true);
+        cmd.execute(() -> {
+            HolidayCopies.Preview p = HolidayCopies.preview(holidayCloud(), autos, copies, today, HolidayCopies.HORIZON_DAYS);
+            ui.post(() -> {
+                holidayBusy = false;
+                if (p.error != null) {
+                    holidayFailed = true;
+                    holidayDetails = p.details;
+                    holidayLastDetails = p.details;
+                    holidayStatus(p.error, false);
+                } else {
+                    holidayShowPreview(p, today);
+                }
+            });
+        });
+    }
+
+    private void holidayShowPreview(HolidayCopies.Preview p, String today) {
+        GlassSheet sh = holidayNewSheet("יצירת עותקים לחג");
+        if (sh == null) return;
+        if (HolidayCopies.quietDay(today)) {
+            LinearLayout w = sh.box(pal.error);
+            w.addView(sh.line("⚠ היום שישי, שבת, ערב חג או חג. האפליקציה לא כותבת ל-Tuya בימים כאלה בעצמה. מומלץ להמתין ליום חול.", 14, pal.error, true));
+            sh.add(w);
+        }
+        boolean any = false;
+        for (HolidayCopies.Item it : p.items) {
+            if (it.body != null) {
+                any = true;
+                LinearLayout b = sh.box(0);
+                b.addView(sh.line(it.autoName + " · " + it.segName, 15, pal.text, true));
+                for (String f : it.firings) b.addView(sh.line("• " + YomTov.firingLabel(f), 14, pal.sub, false));
+                for (String w : it.warnings) b.addView(sh.line(w, 12, pal.sub, false));
+                sh.add(b);
+            } else {
+                String why = it.skip;
+                if (!it.warnings.isEmpty()) why += " (" + it.warnings.get(0) + ")";
+                sh.note("„" + it.autoName + "“ · " + it.segName + ": " + why);
+            }
+        }
+        if (p.toDelete > 0) sh.note("יימחקו " + p.toDelete + " עותקים של חגים שהסתיימו.");
+        if (!any) {
+            sh.text(p.existing > 0 ? "אין מה ליצור: כל העותקים לחגים הקרובים כבר קיימים (" + p.existing + ")."
+                    : "אין מה ליצור: אין חג ב-" + HolidayCopies.HORIZON_DAYS + " הימים הקרובים, או שאין אוטומציה שצריכה עותק.");
+        }
+        if (any || p.toDelete > 0) {
+            sh.primary(any ? "יצירה" : "מחיקה", () -> holidayRunSync(true));
+            sh.secondary("ביטול", this::holidayMenu);
+        } else {
+            sh.primary("אישור", this::holidayMenu);
+        }
+        sh.show();
+    }
+
+    /** Creates the copies of the coming holidays and deletes finished ones, by hand (after the preview) or on the timer. */
+    private void holidayRunSync(boolean manual) {
+        if (!holidayReadyToRun(manual)) return;
+        List<HolidayCopies.Auto> autos = HolidayCopies.parseAutos(store.holidayAutos);
         List<HolidayCopies.Copy> copies = HolidayCopies.parseCopies(store.holidayCopies);
         final String today = todayYmd();
         holidayLastSync = System.currentTimeMillis();
@@ -1793,15 +1941,16 @@ public class MainActivity extends Activity {
         holidayBusy = true;
         if (manual) holidayStatus("יוצר עותקים…", true);
         cmd.execute(() -> {
-            HolidayCopies.Result r = HolidayCopies.sync(holidayCloud(), autos, copies, today, 14);
+            HolidayCopies.Result r = HolidayCopies.sync(holidayCloud(), autos, copies, today, HolidayCopies.HORIZON_DAYS);
             ui.post(() -> {
                 holidayApplyResult(r);
+                if (!r.failed) holidayMarkReady(today);
                 if (manual) {
-                    holidayStatus(r.log.isEmpty() ? "אין מה לעדכן: אין חג ב-14 הימים הקרובים, וכל ההעתקים קיימים." : holidayLog, false);
-                } else {   // on the timer: no dialog on the wall tablet, only a toast; details are in the menu
+                    holidayStatus(r.log.isEmpty() ? "הכול מעודכן: אין חג ב-" + HolidayCopies.HORIZON_DAYS + " הימים הקרובים, וכל העותקים קיימים." : holidayLog, false);
+                } else {   // on the timer: no popup on the wall tablet, only a toast; the button shows a warning on failure
                     holidayBusy = false;
                     if (r.failed) holidayPaused = true;
-                    if (r.failed) showToast("מצב חג: שגיאה ביצירת העתקים. פרטים בתפריט מצב חג");
+                    if (r.failed) showToast("מצב חג: שגיאה ביצירת עותקים. הקישו על כפתור מצב חג לפרטים");
                     else if (!r.created.isEmpty() || !r.removed.isEmpty()) {
                         showToast("מצב חג: נוצרו " + r.created.size() + " עותקים, נמחקו " + r.removed.size());
                     }
@@ -1809,6 +1958,13 @@ public class MainActivity extends Activity {
                 }
             });
         });
+    }
+
+    /** A run finished without a failure: the holiday in the window (if any) is covered, even when it needed no copy. */
+    private void holidayMarkReady(String today) {
+        YomTov.Segment s = HolidayCopies.nextHoliday(today, HolidayCopies.HORIZON_DAYS);
+        store.holidayReady = s == null ? "" : s.days.get(0);
+        store.save();
     }
 
     /** Called from the periodic tick: at most every three hours, never on Friday, Shabbat, erev chag or chag. */
@@ -1820,17 +1976,19 @@ public class MainActivity extends Activity {
         holidaySyncNow(false);
     }
 
-    /** Live check of the whole cycle: a one-time copy a few minutes from now, to look at in Smart Life. */
     private void holidayPickTest() {
-        holidayLoadAutomations(found -> {
-            CharSequence[] items = new CharSequence[found.size()];
-            for (int i = 0; i < items.length; i++) items[i] = autoLabel(found.get(i));
-            new AlertDialog.Builder(this, android.R.style.Theme_Material_Light_Dialog_Alert)
-                    .setTitle("עותק בדיקה: מאיזו אוטומציה? (הוא ירוץ באמת בעוד 5 דקות)")
-                    .setItems(items, (d, which) -> holidayRunTest(found.get(which)))
-                    .setNegativeButton("ביטול", null)
-                    .show();
-        });
+        holidayLoadAutomations(this::holidayShowTestPicker);
+    }
+
+    private void holidayShowTestPicker(List<AutoEntry> found) {
+        {
+            GlassSheet sh = holidayNewSheet("עותק בדיקה: מאיזו אוטומציה?");
+            if (sh == null) return;
+            sh.note("העותק ירוץ באמת בעוד 5 דקות, חד-פעמי להיום. אחרי הבדיקה מוחקים אותו בכפתור \"מחיקת כל העותקים\".");
+            for (AutoEntry e : found) sh.row(e.name, HolidayMode.summary(e.json), false, () -> holidayRunTest(e));
+            sh.secondary("ביטול", this::holidayAdvanced);
+            sh.show();
+        }
     }
 
     private void holidayRunTest(AutoEntry e) {
@@ -1859,21 +2017,23 @@ public class MainActivity extends Activity {
             holidayStatus("אין העתקים למחוק.", false);
             return;
         }
-        new AlertDialog.Builder(this, android.R.style.Theme_Material_Light_Dialog_Alert)
-                .setTitle("למחוק את כל העותקים?")
-                .setMessage(copies.size() + " עותקים זמניים יימחקו מ-Tuya. האוטומציות המקוריות לא ייפגעו.")
-                .setPositiveButton("מחיקה", (d, w) -> {
-                    holidayStatus("מוחק…", true);
-                    cmd.execute(() -> {
-                        HolidayCopies.Result r = HolidayCopies.deleteAll(holidayCloud(), copies);
-                        ui.post(() -> {
-                            holidayApplyResult(r);
-                            holidayStatus(holidayLog.isEmpty() ? "אין מה למחוק" : holidayLog, false);
-                        });
-                    });
-                })
-                .setNegativeButton("ביטול", null)
-                .show();
+        GlassSheet sh = holidayNewSheet("למחוק את כל העותקים?");
+        if (sh == null) return;
+        sh.text(copies.size() + " עותקים זמניים יימחקו מ-Tuya. האוטומציות המקוריות לא ייפגעו.");
+        sh.note("בתוך " + HolidayCopies.HORIZON_DAYS + " ימים לפני חג הם ייווצרו שוב אוטומטית. כדי למנוע את זה, מסירים את הסימון באוטומציות בתפריט מצב חג.");
+        sh.danger("מחיקה", () -> {
+            holidayStatus("מוחק…", true);
+            cmd.execute(() -> {
+                HolidayCopies.Result r = HolidayCopies.deleteAll(holidayCloud(), copies);
+                ui.post(() -> {
+                    store.holidayReady = "";
+                    holidayApplyResult(r);
+                    holidayStatus(holidayLog.isEmpty() ? "אין מה למחוק" : holidayLog, false);
+                });
+            });
+        });
+        sh.secondary("ביטול", this::holidayMenu);
+        sh.show();
     }
 
     /**
@@ -1913,12 +2073,12 @@ public class MainActivity extends Activity {
     }
 
     private void holidayRestoreAsk() {
-        new AlertDialog.Builder(this, android.R.style.Theme_Material_Light_Dialog_Alert)
-                .setTitle("להחזיר למצב הרגיל?")
-                .setMessage("„" + holidayName() + "“ תחזור להגדרות המקוריות שלה.")
-                .setPositiveButton("החזר", (d, w) -> holidayRestore())
-                .setNegativeButton("ביטול", null)
-                .show();
+        GlassSheet sh = holidayNewSheet("להחזיר למצב הרגיל?");
+        if (sh == null) return;
+        sh.text("„" + holidayName() + "“ תחזור להגדרות המקוריות שלה.");
+        sh.primary("החזר", this::holidayRestore);
+        sh.secondary("ביטול", this::holidayAdvanced);
+        sh.show();
     }
 
     private void holidayRestore() {
