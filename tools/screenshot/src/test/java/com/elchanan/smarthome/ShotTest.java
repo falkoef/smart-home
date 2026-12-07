@@ -70,14 +70,20 @@ public class ShotTest {
         // (y, month0, d); dates chosen below are checked by name in the file names only
         for (int i = 0; i < days.length; i++) { shabbat(days[i][0], days[i][1], days[i][2], 10, 15); saver("iw-w960dp-h520dp-land-xhdpi", 1920, 1040, "icon_" + names[i]); }
     }
+    /** Friday 2026-12-11 14:00: "כניסת שבת" and sunset. */
+    @Test public void saverFridayTablet() throws Exception { shabbat(2026, 11, 11, 14, 0); saver("iw-w960dp-h520dp-land-xhdpi", 1920, 1040, "saver_friday_tablet8"); }
+    @Test public void saverFridayPhone() throws Exception { shabbat(2026, 11, 11, 14, 0); saver("iw-w392dp-h850dp-port-xxhdpi", 1176, 2550, "saver_friday_phone"); }
+    /** First day of Pesach, Thu 2027-04-22 12:00: "צאת החג". */
+    @Test public void saverChagTablet() throws Exception { shabbat(2027, 3, 22, 12, 0); saver("iw-w960dp-h520dp-land-xhdpi", 1920, 1040, "saver_chag_tablet8"); }
+    @Test public void saverChagPhone() throws Exception { shabbat(2027, 3, 22, 12, 0); saver("iw-w392dp-h850dp-port-xxhdpi", 1176, 2550, "saver_chag_phone"); }
     @Test public void saverPortraitPhotoTablet8() throws Exception { portraitPhoto = true; try { saver("iw-w960dp-h520dp-land-xhdpi", 1920, 1040, "saver_portrait_photo_tablet8"); } finally { portraitPhoto = false; } }
     static boolean portraitPhoto;
     static final java.util.TimeZone DEFAULT_TZ = java.util.TimeZone.getDefault();
     static void shabbat() { shabbat(15, 42); }
     static void shabbat(int hh, int mm) { shabbat(2026, 11, 12, hh, mm); }
-    static void shabbat(int y, int m0, int d, int hh, int mm) {
+    static void shabbat(int y, int mo, int d, int hh, int mm) {
         java.util.Calendar c = java.util.Calendar.getInstance(java.util.TimeZone.getTimeZone("Asia/Jerusalem"));
-        c.clear(); c.set(y, m0, d, hh, mm, 0);
+        c.clear(); c.set(y, mo, d, hh, mm, 0);
         ScreenSaver.fixedNow = c.getTimeInMillis();
         java.util.TimeZone.setDefault(java.util.TimeZone.getTimeZone("Asia/Jerusalem")); // the clock shows device time
     }
