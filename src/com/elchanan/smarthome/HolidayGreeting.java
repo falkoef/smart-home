@@ -11,15 +11,25 @@ import java.util.Calendar;
 public final class HolidayGreeting {
     private HolidayGreeting() {}
 
-    /** A greeting: the title line (null when the day has no ordinal) and the wish. {@code candles} = Hanukkah day, else 0. */
+    /** Icon kinds, drawn by {@link HolidayIcon}. */
+    public static final int MENORAH = 1, SUKKAH = 2, MATZAH = 3, FLAG = 4, APPLE = 5, SHOFAR = 6, TORAH = 7,
+            HAMANTASH = 8, TREE = 9, FIRE = 10, WHEAT = 11;
+
+    /** A greeting: an optional title (day of the holiday), the wish, the icon. {@code candles} = Hanukkah day, else 0. */
     public static final class Result {
         public final String title, wish;
-        public final int candles;
+        public final int icon, candles;
 
-        Result(String title, String wish, int candles) {
+        Result(String title, String wish, int icon, int candles) {
             this.title = title;
             this.wish = wish;
+            this.icon = icon;
             this.candles = candles;
+        }
+
+        /** One line: "יום שלישי של חנוכה, חנוכה שמח". */
+        public String text() {
+            return title == null ? wish : title + ", " + wish;
         }
     }
 
@@ -41,22 +51,40 @@ public final class HolidayGreeting {
             if (hm >= 7) m = hm - 1;
         }
         if (m == TISHREI) {
-            if (hd == 1 || hd == 2) return new Result("ראש השנה", "שנה טובה ומתוקה", 0);
-            if (hd == 10) return new Result("יום כיפור", "גמר חתימה טובה", 0);
-            if (hd >= 15 && hd <= 21) return new Result("יום " + ORD[hd - 14] + " של סוכות", "חג סוכות שמח", 0);
-            if (hd == 22) return new Result("שמיני עצרת", "חג שמח", 0);
+            if (hd == 1 || hd == 2) return new Result("ראש השנה", "שנה טובה ומתוקה", APPLE, 0);
+            if (hd == 10) return new Result("יום כיפור", "גמר חתימה טובה", SHOFAR, 0);
+            if (hd >= 15 && hd <= 21) return new Result("יום " + ORD[hd - 14] + " של סוכות", "חג סוכות שמח", SUKKAH, 0);
+            if (hd == 22) return new Result("שמיני עצרת", "חג שמח", TORAH, 0);
         }
         // Hanukkah: 25 Kislev + 7 days (Kislev has 29 or 30 days, so it can end on 2 or 3 Tevet).
         if (m == KISLEV && hd >= 25 || m == TEVET && hd <= 3) {
             int n = m == KISLEV ? hd - 24 : kislevLength(h[0]) - 24 + hd;
-            if (n >= 1 && n <= 8) return new Result("יום " + ORD[n] + " של חנוכה", "חנוכה שמח", n);
+            if (n >= 1 && n <= 8) return new Result("יום " + ORD[n] + " של חנוכה", "חנוכה שמח", MENORAH, n);
         }
-        if (m == SHEVAT && hd == 15) return new Result("ט״ו בשבט", "חג האילנות שמח", 0);
-        if (m == ADAR && hd == 14) return new Result("פורים", "פורים שמח", 0);
-        if (m == NISAN && hd >= 15 && hd <= 21) return new Result("יום " + ORD[hd - 14] + " של פסח", "חג פסח שמח", 0);
-        if (m == IYAR && hd == 18) return new Result("ל״ג בעומר", "ל״ג בעומר שמח", 0);
-        if (m == SIVAN && hd == 6) return new Result("שבועות", "חג שבועות שמח", 0);
+        if (m == SHEVAT && hd == 15) return new Result("ט״ו בשבט", "חג האילנות שמח", TREE, 0);
+        if (m == ADAR && hd == 14) return new Result(null, "פורים שמח", HAMANTASH, 0);
+        if (m == NISAN && hd >= 15 && hd <= 21) return new Result("יום " + ORD[hd - 14] + " של פסח", "חג פסח שמח", MATZAH, 0);
+        if (m == IYAR && hd == independenceDay(year, month, day, hd)) return new Result(null, "חג עצמאות שמח", FLAG, 0);
+        if (m == IYAR && hd == 18) return new Result(null, "ל״ג בעומר שמח", FIRE, 0);
+        if (m == SIVAN && hd == 6) return new Result(null, "חג שבועות שמח", WHEAT, 0);
         return null;
+    }
+
+    /**
+     * The Hebrew day of Iyar on which Yom Haatzmaut is held this year: 5 Iyar, moved to Thursday (3 or 4 Iyar) when
+     * 5 Iyar is Friday or Shabbat, and to Tuesday (6 Iyar) when it is Monday. {@code hd} is today's Hebrew day of Iyar.
+     */
+    private static int independenceDay(int year, int month, int day, int hd) {
+        Calendar c = Calendar.getInstance(java.util.TimeZone.getTimeZone("UTC"));
+        c.clear();
+        c.set(year, month - 1, day, 12, 0, 0);
+        c.add(Calendar.DAY_OF_MONTH, 5 - hd); // 5 Iyar of this year
+        switch (c.get(Calendar.DAY_OF_WEEK)) {
+            case Calendar.FRIDAY: return 3;
+            case Calendar.SATURDAY: return 4;
+            case Calendar.MONDAY: return 6;
+            default: return 5;
+        }
     }
 
     /** The greeting for an epoch-ms in the device's time zone (same day boundary as the date line), or null. */

@@ -565,10 +565,24 @@ public class ModelTest {
             check(s3 != null && "יום שלישי של סוכות".equals(s3.title) && "חג סוכות שמח".equals(s3.wish), "greeting: 28.9.2026 is the third day of Sukkot");
             check(HolidayGreeting.forDate(2026, 12, 4) == null && HolidayGreeting.forDate(2026, 12, 13) == null && HolidayGreeting.forDate(2026, 12, 5).candles == 1
                     && HolidayGreeting.forDate(2026, 12, 12).candles == 8, "greeting: Hanukkah 2026 runs 5-12 December");
-            check("פורים".equals(HolidayGreeting.forDate(2027, 3, 23).title) && "פורים".equals(HolidayGreeting.forDate(2026, 3, 3).title)
+            check("פורים שמח".equals(HolidayGreeting.forDate(2027, 3, 23).wish) && "פורים שמח".equals(HolidayGreeting.forDate(2026, 3, 3).wish)
                     && HolidayGreeting.forDate(2027, 2, 21) == null, "greeting: Purim in a leap year (2027, Adar II) and not (2026); not on Adar I");
-            check("יום שביעי של פסח".equals(HolidayGreeting.forDate(2027, 4, 28).title) && "שבועות".equals(HolidayGreeting.forDate(2027, 6, 11).title),
+            check("יום שביעי של פסח".equals(HolidayGreeting.forDate(2027, 4, 28).title) && "חג שבועות שמח".equals(HolidayGreeting.forDate(2027, 6, 11).wish),
                     "greeting: Pesach seventh day, Shavuot");
+            check("יום שלישי של חנוכה, חנוכה שמח".equals(h3.text()) && h3.icon == HolidayGreeting.MENORAH && s3.icon == HolidayGreeting.SUKKAH
+                    && HolidayGreeting.forDate(2027, 4, 24).icon == HolidayGreeting.MATZAH, "greeting: one-line text and the icon of each holiday");
+            // Yom Haatzmaut: 5 Iyar, moved to Thursday when it falls on Fri/Sat, to Tuesday when on Monday.
+            String indep = "";
+            for (int y : new int[]{2026, 2027, 2028, 2029}) {
+                Calendar c = Calendar.getInstance();
+                c.clear();
+                c.set(y, Calendar.APRIL, 1);
+                for (int i = 0; i < 60; i++, c.add(Calendar.DAY_OF_MONTH, 1)) {
+                    HolidayGreeting.Result r = HolidayGreeting.forTime(c.getTimeInMillis());
+                    if (r != null && r.icon == HolidayGreeting.FLAG) indep += c.get(Calendar.DAY_OF_MONTH) + "." + (c.get(Calendar.MONTH) + 1) + " ";
+                }
+            }
+            check("22.4 12.5 2.5 18.4 ".equals(indep), "greeting: Yom Haatzmaut 2026-2029 incl. the Monday and Friday moves (" + indep.trim() + ")");
             boolean eight = true, tevet3 = false;
             for (int y = 2026; y <= 2045; y++) {
                 int n = 0, last = 0;

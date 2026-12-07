@@ -63,6 +63,13 @@ public class ShotTest {
     /** Sukkot, third day (Mon 2026-09-28): greeting without a menorah. */
     @Test public void saverSukkotTablet() throws Exception { shabbat(2026, 8, 28, 10, 15); saver("iw-w960dp-h520dp-land-xhdpi", 1920, 1040, "saver_sukkot_tablet8"); }
     @Test public void saverSukkotPhone() throws Exception { shabbat(2026, 8, 28, 10, 15); saver("iw-w392dp-h850dp-port-xxhdpi", 1176, 2550, "saver_sukkot_phone"); }
+    /** Every holiday icon (one date each) on the tablet, to check how they look. */
+    @Test public void saverAllIcons() throws Exception {
+        int[][] days = {{2026, 8, 12}, {2026, 8, 21}, {2026, 8, 28}, {2026, 9, 3}, {2026, 11, 7}, {2027, 0, 23}, {2027, 2, 23}, {2027, 3, 24}, {2027, 4, 12}, {2027, 4, 25}, {2027, 5, 11}};
+        String[] names = {"rosh", "kippur", "sukkot", "shmini", "hanukkah", "tubishvat", "purim", "pesach", "independence", "lagbaomer", "shavuot"};
+        // (y, month0, d); dates chosen below are checked by name in the file names only
+        for (int i = 0; i < days.length; i++) { shabbat(days[i][0], days[i][1], days[i][2], 10, 15); saver("iw-w960dp-h520dp-land-xhdpi", 1920, 1040, "icon_" + names[i]); }
+    }
     @Test public void saverPortraitPhotoTablet8() throws Exception { portraitPhoto = true; try { saver("iw-w960dp-h520dp-land-xhdpi", 1920, 1040, "saver_portrait_photo_tablet8"); } finally { portraitPhoto = false; } }
     static boolean portraitPhoto;
     static final java.util.TimeZone DEFAULT_TZ = java.util.TimeZone.getDefault();

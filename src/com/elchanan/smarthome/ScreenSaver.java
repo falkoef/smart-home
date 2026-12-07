@@ -39,9 +39,10 @@ final class ScreenSaver extends FrameLayout {
     private final FrameLayout photoBox;   // the two photo layers, below the clock and battery
     private final TextView clock;
     private final TextView dateLine;   // "יום שבת, 12 בדצמבר 2026", under the clock
-    private final android.widget.LinearLayout holiday;   // top centre: menorah (Hanukkah), "יום שלישי של חנוכה", "חנוכה שמח"
-    private final Menorah menorah;
-    private final TextView holidayTitle, holidayWish;
+    private final android.widget.LinearLayout holiday;   // top centre, one line: icon and "יום שלישי של חנוכה, חנוכה שמח"
+    private final HolidayIcon holidayIcon;
+    private final TextView holidayText;
+    private final int shadeTopDp;
     private final View shadeTop;
     private final TextView shabbatEnd;   // "צאת השבת HH:mm", only on Saturdays, under the date
     /** For screenshots/tests: a fixed "now" (ms) instead of the real time; negative = real time. */
@@ -139,20 +140,21 @@ final class ScreenSaver extends FrameLayout {
 
         // Holiday greeting, top centre (only on holiday days).
         holiday = new android.widget.LinearLayout(c);
-        holiday.setOrientation(android.widget.LinearLayout.VERTICAL);
-        holiday.setGravity(Gravity.CENTER_HORIZONTAL);
+        holiday.setOrientation(android.widget.LinearLayout.HORIZONTAL);
+        holiday.setLayoutDirection(View.LAYOUT_DIRECTION_RTL); // the icon first, on the right
+        holiday.setGravity(Gravity.CENTER_VERTICAL);
         holiday.setVisibility(View.GONE);
-        menorah = new Menorah(c);
-        holiday.addView(menorah, new android.widget.LinearLayout.LayoutParams(dp(big ? 150 : 110), dp(big ? 100 : 74)));
-        holidayTitle = greetingText(c, big ? 24 : 17, false);
-        holiday.addView(holidayTitle, new android.widget.LinearLayout.LayoutParams(-2, -2));
-        holidayWish = greetingText(c, big ? 40 : 28, true);
-        android.widget.LinearLayout.LayoutParams wlp = new android.widget.LinearLayout.LayoutParams(-2, -2);
-        wlp.topMargin = dp(big ? 2 : 0);
-        holiday.addView(holidayWish, wlp);
+        holidayIcon = new HolidayIcon(c);
+        holiday.addView(holidayIcon, new android.widget.LinearLayout.LayoutParams(-2, dp(big ? 40 : 32)));
+        holidayText = greetingText(c, big ? 26 : 17);
+        android.widget.LinearLayout.LayoutParams tlp = new android.widget.LinearLayout.LayoutParams(-2, -2);
+        tlp.rightMargin = dp(10);
+        holiday.addView(holidayText, tlp);
+        // Phone: under the battery chip (which sits top right and would be too close to a centred line); tablet: top.
         LayoutParams hlp = new LayoutParams(-2, -2, Gravity.TOP | Gravity.CENTER_HORIZONTAL);
-        hlp.topMargin = dp(big ? 14 : 12);
+        hlp.topMargin = dp(big ? 18 : 64);
         addView(holiday, hlp);
+        shadeTopDp = big ? 84 : 112;
 
         // Same place as on the dashboard (top right), always in the dark style: it sits on a photo.
         battery = new BatteryChip(c, Palette.of("dark"));
@@ -202,86 +204,30 @@ final class ScreenSaver extends FrameLayout {
     private String shownGreeting;
 
     private void showHoliday(HolidayGreeting.Result g) {
-        String key = g == null ? null : g.title + "|" + g.wish + "|" + g.candles;
+        String key = g == null ? null : g.text() + "|" + g.icon + "|" + g.candles;
         if (java.util.Objects.equals(key, shownGreeting)) return;
         shownGreeting = key;
         holiday.setVisibility(g == null ? View.GONE : View.VISIBLE);
-        if (g == null) {
-            shadeTop.getLayoutParams().height = dp(80);
-            shadeTop.requestLayout();
-            return;
+        if (g != null) {
+            holidayText.setText(g.text());
+            holidayIcon.set(g.icon, g.candles);
         }
-        holidayTitle.setText(g.title);
-        holidayWish.setText(g.wish);
-        menorah.setCandles(g.candles);
-        menorah.setVisibility(g.candles > 0 ? View.VISIBLE : View.GONE);
-        // Taller dark gradient behind the greeting so it reads on any photo.
-        shadeTop.getLayoutParams().height = dp(g.candles > 0 ? 250 : 120);
+        // A little more dark gradient behind the greeting so it reads on any photo.
+        shadeTop.getLayoutParams().height = dp(g == null ? 80 : shadeTopDp);
         shadeTop.requestLayout();
     }
 
-    private TextView greetingText(Context c, int sp, boolean bold) {
+    private TextView greetingText(Context c, int sp) {
         TextView t = new TextView(c);
         t.setTextColor(Color.WHITE);
         t.setTextSize(TypedValue.COMPLEX_UNIT_SP, sp);
-        t.setTypeface(Typeface.create(bold ? "sans-serif" : "sans-serif-light", bold ? Typeface.BOLD : Typeface.NORMAL));
+        t.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
         t.setIncludeFontPadding(false);
         t.setSingleLine(true);
         t.setGravity(Gravity.CENTER);
         t.setShadowLayer(dp(6), 0, dp(1), 0x99000000);
         t.setTextDirection(View.TEXT_DIRECTION_RTL);
         return t;
-    }
-
-    /** A Hanukkah menorah: nine branches (shamash in the middle, higher), the first {@code candles} lit from the right. */
-    private static final class Menorah extends View {
-        private int candles;
-        private final android.graphics.Paint p = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
-
-        Menorah(Context c) {
-            super(c);
-        }
-
-        void setCandles(int n) {
-            candles = n;
-            invalidate();
-        }
-
-        @Override protected void onDraw(android.graphics.Canvas cv) {
-            float w = getWidth(), h = getHeight();
-            float step = w / 10f, baseY = h * 0.92f, armY = h * 0.66f, stroke = Math.max(2f, w / 34f);
-            int gold = 0xFFE9C46A;
-            p.setColor(gold);
-            p.setStyle(android.graphics.Paint.Style.STROKE);
-            p.setStrokeWidth(stroke);
-            p.setStrokeCap(android.graphics.Paint.Cap.ROUND);
-            // Arm: a line across the bottom, a stem at the middle, and a short stem up to each candle.
-            float x0 = step, x1 = w - step, mid = w / 2f;
-            cv.drawLine(x0, armY, x1, armY, p);
-            cv.drawLine(mid, armY, mid, baseY, p);
-            cv.drawLine(mid - step * 2, baseY, mid + step * 2, baseY, p);
-            p.setStyle(android.graphics.Paint.Style.FILL);
-            for (int i = 0; i < 9; i++) {
-                float x = step * (i + 1);
-                boolean shamash = i == 4;
-                float top = shamash ? h * 0.22f : h * 0.42f;
-                p.setColor(gold);
-                p.setStyle(android.graphics.Paint.Style.STROKE);
-                cv.drawLine(x, armY, x, top + h * 0.12f, p);
-                p.setStyle(android.graphics.Paint.Style.FILL);
-                p.setColor(0xFFF4F1E8);
-                cv.drawRect(x - stroke * 0.55f, top + h * 0.1f, x + stroke * 0.55f, top + h * 0.26f, p);
-                // Candles are placed from the right: day n lights the n rightmost ones (the shamash is always lit).
-                int slot = i < 4 ? i + 1 : i; // 1..8 from the left, without the shamash
-                boolean lit = shamash || slot > 8 - candles;
-                if (lit) {
-                    p.setColor(0xFFFFB703);
-                    cv.drawOval(x - stroke * 0.8f, top - h * 0.04f, x + stroke * 0.8f, top + h * 0.11f, p);
-                    p.setColor(0xFFFFE8A3);
-                    cv.drawOval(x - stroke * 0.4f, top + h * 0.02f, x + stroke * 0.4f, top + h * 0.1f, p);
-                }
-            }
-        }
     }
 
     private static final String[] DAYS = {"ראשון", "שני", "שלישי", "רביעי", "חמישי", "שישי", "שבת"};
