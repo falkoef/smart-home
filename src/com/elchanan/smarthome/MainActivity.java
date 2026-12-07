@@ -4370,11 +4370,19 @@ public class MainActivity extends Activity {
     /** A row of options, one selected; {@code on} gets the index. */
     private LinearLayout optionRow(String[] labels, int selected, java.util.function.IntConsumer on) {
         final LinearLayout row = new LinearLayout(this);
+        // Four or more options on a narrow screen: two rows of two, so no label is squeezed or wrapped.
+        final boolean grid = labels.length > 3 && !wide();
+        final LinearLayout[] lines = new LinearLayout[grid ? 2 : 1];
+        if (grid) {
+            row.setOrientation(LinearLayout.VERTICAL);
+            for (int k = 0; k < 2; k++) { lines[k] = new LinearLayout(this); row.addView(lines[k]); }
+        } else lines[0] = row;
+        final int perLine = grid ? (labels.length + 1) / 2 : labels.length;
         final TextView[] chips = new TextView[labels.length];
         for (int i = 0; i < labels.length; i++) {
             final int ii = i;
             chips[i] = schoolChip(labels[i], i == selected);
-            chips[i].setTextSize(TypedValue.COMPLEX_UNIT_SP, labels.length > 3 ? 14 : 16);
+            chips[i].setTextSize(TypedValue.COMPLEX_UNIT_SP, labels.length > 3 && !grid ? 14 : 16);
             chips[i].setPadding(dp(labels.length > 3 ? 6 : 14), dp(wide() ? 2 : 6), dp(labels.length > 3 ? 6 : 14), dp(wide() ? 2 : 6));
             chips[i].setMinHeight(dp(wide() ? 34 : 40));
             chips[i].setSingleLine(true);
@@ -4387,8 +4395,9 @@ public class MainActivity extends Activity {
                 on.accept(ii);
             });
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, -2, 1);
-            if (i > 0) lp.setMarginStart(dp(6));
-            row.addView(chips[i], lp);
+            if (i % perLine > 0) lp.setMarginStart(dp(6));
+            if (grid && i >= perLine) lp.topMargin = dp(6);
+            lines[i / perLine].addView(chips[i], lp);
         }
         return row;
     }
