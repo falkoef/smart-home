@@ -418,7 +418,7 @@ final class CalendarScreen {
         FrameLayout top = new FrameLayout(a);
         TextView gd = Views.text(a, String.valueOf(g[2]), wide ? 18 : 13, rd == today ? pal.accent : rest ? pal.accent : pal.text, true);
         top.addView(gd, new FrameLayout.LayoutParams(-2, -2, Gravity.RIGHT | Gravity.CENTER_VERTICAL));
-        TextView hd = Views.text(a, HebrewDate.gimatria(h[2]) + (h[2] == 1 ? " " + HebrewDate.monthName(h[0], h[1]) : ""), wide ? 12 : 9, pal.sub, false);
+        TextView hd = Views.text(a, HebrewDate.gimatria(h[2]) + (h[2] == 1 && wide ? " " + HebrewDate.monthName(h[0], h[1]) : ""), wide ? 12 : 9, pal.sub, false);
         hd.setSingleLine(true);
         top.addView(hd, new FrameLayout.LayoutParams(-2, -2, Gravity.LEFT | Gravity.CENTER_VERTICAL));
         c.addView(top, new LinearLayout.LayoutParams(-1, -2));

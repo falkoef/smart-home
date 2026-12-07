@@ -48,6 +48,8 @@ public class ShotTest {
     @Test public void tabletTall() throws Exception { run("iw-w960dp-h600dp-land-xhdpi", 1920, 1200, "tablet_tall"); }
     /** A phone in portrait, to check that the narrow layout (shared code) still works. */
     @Test public void phone() throws Exception { run("iw-w392dp-h850dp-port-xxhdpi", 1176, 2550, "phone"); }
+    /** The whole phone dashboard on a very tall screen, to see the quick-actions pills at the bottom. */
+    @Test public void phoneFull() throws Exception { run("iw-w392dp-h2000dp-port-xxhdpi", 1176, 6000, "phone_full"); }
     /** Screen saver over sample photos (drawn here, no real photos), on the tablet and on a phone. */
     @Test public void saverTablet() throws Exception { saver("iw-w960dp-h520dp-land-xhdpi", 1920, 1040, "saver_tablet8"); }
     @Test public void saverPhone() throws Exception { saver("iw-w392dp-h850dp-port-xxhdpi", 1176, 2550, "saver_phone"); }
