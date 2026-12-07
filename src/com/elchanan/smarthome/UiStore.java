@@ -72,6 +72,8 @@ final class UiStore {
     String holidayAutos = "[]", holidayCopies = "[]";
     /** First day of the holiday for which the last sync finished without a failure (optional key, "" = none). */
     String holidayReady = "";
+    /** School menu (optional key, added in schema 1): the SchoolMenu JSON, "" = nothing entered yet. */
+    String schoolMenu = "";
 
     UiStore(Context c) {
         p = c.getSharedPreferences("smarthome_ui", Context.MODE_PRIVATE);
@@ -132,6 +134,7 @@ final class UiStore {
             holidayAutos = o.optString("holidayAutos", "[]");
             holidayCopies = o.optString("holidayCopies", "[]");
             holidayReady = o.optString("holidayReady", "");
+            schoolMenu = o.optString("schoolMenu", "");
         } catch (Exception e) {
             // Damaged: keep the raw text so nothing is lost, start from defaults.
             p.edit().putString("ui_backup", raw).apply();
@@ -186,6 +189,7 @@ final class UiStore {
             o.put("holidayAutos", holidayAutos);
             o.put("holidayCopies", holidayCopies);
             o.put("holidayReady", holidayReady);
+            o.put("schoolMenu", schoolMenu);
             p.edit().putString("ui", o.toString()).apply();
         } catch (Exception ignored) {
         }

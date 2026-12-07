@@ -503,6 +503,10 @@ public class MainActivity extends Activity {
     public void onBackPressed() {
         if (holidaySheet != null && holidaySheet.isShowing()) {
             holidaySheet.dismiss();
+        } else if (schoolSheet != null && schoolSheet.isShowing()) {
+            schoolSheet.dismiss();
+        } else if (schoolOpen) {
+            closeSchool();
         } else if (editMode) {
             exitEdit();
         } else if (inManage) {
@@ -802,6 +806,9 @@ public class MainActivity extends Activity {
         inManage = false;
         onMain = true;
         editMode = false;
+        schoolOpen = false;
+        schoolEdit = false;
+        schoolSheet = null;
         root = newRoot(bgFrom);
 
         LinearLayout page = new LinearLayout(this);
@@ -917,6 +924,10 @@ public class MainActivity extends Activity {
         stopWiggle();
         content.removeAllViews();
         onChip = null;
+        if (schoolOpen) {
+            buildSchool();
+            return;
+        }
 
         List<Model.Tile> tiles = visibleTiles(false);   // hidden tiles are restored from settings > device management
         shownTiles = tiles;
@@ -1335,6 +1346,7 @@ public class MainActivity extends Activity {
     // ---------------- edit mode ----------------
 
     private void enterEdit() {
+        if (schoolOpen) return;   // the school menu has its own edit mode
         editMode = true;
         editResize = true;   // the header takes height from the tiles; no drag can be running yet
         if (headerBar != null) headerBar.setVisibility(View.VISIBLE);
@@ -2570,36 +2582,34 @@ public class MainActivity extends Activity {
         // The compact sizes on a short screen are smaller, so full growth needs more spare height (about 185dp).
         float g = Math.max(0f, Math.min(1f, spare / (float) dp(sh ? 185 : 150)));
 
+        // One header row: the title (and the condition under it) on the right, the icon and the temperature on the
+        // left, level with the city name. That frees the height the "school menu" button needs under the clock.
         LinearLayout head = new LinearLayout(this);
         head.setGravity(Gravity.CENTER_VERTICAL);
-        TextView title = Views.text(this, store.place.isEmpty() ? "מזג אוויר" : "מזג אוויר · " + store.place, 15, pal.text, true);
-        shadow(title);
-        head.addView(title);
-        c.addView(head);
-
-        LinearLayout now = new LinearLayout(this);
-        now.setGravity(Gravity.CENTER_VERTICAL);
-        int nowPad = lerp(sh ? 0 : 8, 12, g);
-        now.setPadding(0, dp(nowPad), 0, dp(nowPad));
-        ImageView big = Views.icon3d(this, Weather.icon3d(w.code), lerp(sh ? 40 : 76, 104, g));
-        now.addView(big);
         LinearLayout tcol = column();
-        tcol.setPadding(dp(12), 0, 0, 0);
-        TextView temp = Views.text(this, Math.round(w.temp) + "°", lerp(sh ? 28 : 46, 62, g), pal.text, false);
-        temp.setTypeface(android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL));
-        temp.setIncludeFontPadding(false);
-        temp.setTextAlignment(View.TEXT_ALIGNMENT_VIEW_START);
-        shadow(temp);
-        tcol.addView(temp, new LinearLayout.LayoutParams(-1, -2));
+        TextView title = Views.text(this, store.place.isEmpty() ? "מזג אוויר" : "מזג אוויר · " + store.place, 15, pal.text, true);
+        title.setSingleLine(true);
+        title.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        shadow(title);
+        tcol.addView(title, new LinearLayout.LayoutParams(-1, -2));
         String label = Weather.label(w.code);
         if (!label.isEmpty()) {
-            TextView cond = Views.text(this, label, lerp(sh ? 15 : 17, 20, g), pal.text, true);
+            TextView cond = Views.text(this, label, lerp(sh ? 13 : 14, 16, g), pal.sub, false);
             cond.setTextAlignment(View.TEXT_ALIGNMENT_VIEW_START);
             shadow(cond);
             tcol.addView(cond, new LinearLayout.LayoutParams(-1, -2));
         }
-        now.addView(tcol, new LinearLayout.LayoutParams(0, -2, 1));
-        c.addView(now);
+        head.addView(tcol, new LinearLayout.LayoutParams(0, -2, 1));
+        TextView temp = Views.text(this, Math.round(w.temp) + "°", lerp(sh ? 26 : 32, 40, g), pal.text, false);
+        temp.setTypeface(android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL));
+        temp.setIncludeFontPadding(false);
+        shadow(temp);
+        ImageView big = Views.icon3d(this, Weather.icon3d(w.code), lerp(sh ? 34 : 44, 56, g));
+        head.addView(temp);
+        LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(dp(lerp(sh ? 34 : 44, 56, g)), dp(lerp(sh ? 34 : 44, 56, g)));
+        blp.setMarginStart(dp(8));
+        head.addView(big, blp);
+        c.addView(head);
         View gap1 = new View(this);
         c.addView(gap1, new LinearLayout.LayoutParams(1, 0, 1));
 
@@ -2737,6 +2747,9 @@ public class MainActivity extends Activity {
         slp.setMarginStart(dp(10));
         row.addView(saverBtn, slp);
         c.addView(row, rowLp);
+        LinearLayout.LayoutParams plp = new LinearLayout.LayoutParams(-1, dp(shortScreen() ? 34 : 42));
+        plp.topMargin = dp(shortScreen() ? 6 : 8);
+        c.addView(schoolPill(), plp);
         LinearLayout.LayoutParams hlp = new LinearLayout.LayoutParams(-1, dp(shortScreen() ? 34 : 42));
         hlp.topMargin = dp(shortScreen() ? 6 : 8);
         c.addView(holidayPill(), hlp);
@@ -3787,6 +3800,475 @@ public class MainActivity extends Activity {
         lp.bottomMargin = dp(10);
         e.setLayoutParams(lp);
         return e;
+    }
+
+    // ---------------- school menu ----------------
+
+    private SchoolMenu menu;
+    private boolean schoolOpen, schoolEdit;
+    private int schoolDay;
+    private GlassSheet schoolSheet;
+
+    private SchoolMenu school() {
+        if (menu == null) menu = SchoolMenu.fromJson(store.schoolMenu);
+        return menu;
+    }
+
+    private void schoolSave() {
+        store.schoolMenu = school().toJson();
+        store.save();
+    }
+
+    /** The day tab to open on: today, or the next school day from the afternoon on. */
+    private int schoolToday() {
+        java.util.Calendar c = java.util.Calendar.getInstance(Shabbat.TZ, Locale.US);
+        if (ScreenSaver.fixedNow >= 0) c.setTimeInMillis(ScreenSaver.fixedNow);   // fixed clock of the screenshot renders
+        return SchoolMenu.defaultDay(c.get(java.util.Calendar.DAY_OF_WEEK), c.get(java.util.Calendar.HOUR_OF_DAY));
+    }
+
+    /** The "school menu" button in the quick-actions card. */
+    private View schoolPill() {
+        LinearLayout pill = new LinearLayout(this);
+        pill.setGravity(Gravity.CENTER);
+        pill.setPadding(dp(12), 0, dp(12), 0);
+        pill.setBackground(Glass.chip(pal, dp(22), density()));
+        pill.setContentDescription("תפריט בית ספר, התפריט השבועי של הילדים");
+        pill.addView(Views.icon(this, "dining", 18, pal.sub));
+        TextView label = Views.text(this, "תפריט בית ספר", 14, pal.text, true);
+        label.setSingleLine(true);
+        label.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        shadow(label);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, -2);
+        lp.setMarginStart(dp(8));
+        pill.addView(label, lp);
+        pill.setOnClickListener(v -> {
+            if (!editMode) openSchool();
+        });
+        return pill;
+    }
+
+    private void openSchool() {
+        schoolOpen = true;
+        schoolEdit = false;
+        schoolDay = schoolToday();
+        render();
+    }
+
+    private void closeSchool() {
+        if (schoolSheet != null) schoolSheet.dismiss();
+        schoolSheet = null;
+        schoolOpen = false;
+        schoolEdit = false;
+        render();
+    }
+
+    /** A new popup over the school screen (closing any open one); null when the main screen is not showing. */
+    private GlassSheet schoolNewSheet(String title) {
+        if (schoolSheet != null) schoolSheet.dismiss();
+        schoolSheet = null;
+        if (root == null || !onMain) return null;
+        schoolSheet = new GlassSheet(this, pal, root, title);
+        return schoolSheet;
+    }
+
+    /** A button in the header: kind 0 = glass, 1 = accent, 2 = glass with red text. */
+    private TextView schoolBtn(String text, int kind, Runnable act) {
+        TextView b = Views.text(this, text, wide() ? 16 : 15, kind == 1 ? Color.WHITE : kind == 2 ? pal.error : pal.text, true);
+        b.setGravity(Gravity.CENTER);
+        b.setSingleLine(true);
+        b.setPadding(dp(wide() ? 20 : 14), 0, dp(wide() ? 20 : 14), 0);
+        b.setBackground(kind == 1 ? Glass.accentPill(pal, dp(26), density()) : Glass.chip(pal, dp(26), density()));
+        b.setOnClickListener(v -> act.run());
+        return b;
+    }
+
+    private void buildSchool() {
+        final SchoolMenu m = school();
+        final boolean wide = wide();
+        final int day = Math.max(0, Math.min(SchoolMenu.DAYS.length - 1, schoolDay));
+        int bh = dp(wide ? 52 : 46);
+
+        // Header: back, title, and on the left the edit switch (family and clear-week buttons in edit mode).
+        LinearLayout head = new LinearLayout(this);
+        head.setGravity(Gravity.CENTER_VERTICAL);
+        FrameLayout back = new FrameLayout(this);
+        back.setBackground(Glass.card(pal, dp(26), density()));
+        ImageView bi = Views.icon(this, "back", 24, pal.text);
+        bi.setScaleX(-1f);
+        back.addView(bi, new FrameLayout.LayoutParams(dp(24), dp(24), Gravity.CENTER));
+        back.setContentDescription("חזרה לדשבורד");
+        back.setOnClickListener(v -> closeSchool());
+        head.addView(back, new LinearLayout.LayoutParams(bh, bh));
+        TextView title = Views.text(this, "תפריט בית ספר", wide ? 26 : 21, pal.text, true);
+        title.setPadding(dp(14), 0, dp(8), 0);
+        shadow(title);
+        head.addView(title, new LinearLayout.LayoutParams(0, -2, 1));
+        LinearLayout actions = head;
+        if (schoolEdit && !wide) {
+            actions = new LinearLayout(this);
+            actions.setGravity(Gravity.CENTER_VERTICAL);
+        }
+        if (schoolEdit) {
+            TextView fam = schoolBtn("ניהול משפחה", 0, this::schoolFamily);
+            actions.addView(fam, new LinearLayout.LayoutParams(-2, bh));
+            TextView clr = schoolBtn("נקה שבוע", 2, this::schoolClearWeek);
+            LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(-2, bh);
+            clp.setMarginStart(dp(8));
+            actions.addView(clr, clp);
+        }
+        TextView mode = schoolBtn(schoolEdit ? "סיום" : "עריכה", schoolEdit ? 1 : 0, () -> {
+            schoolEdit = !schoolEdit;
+            render();
+        });
+        LinearLayout.LayoutParams mlp = new LinearLayout.LayoutParams(-2, bh);
+        if (schoolEdit && (wide || actions != head)) mlp.setMarginStart(dp(8));
+        if (wide) head.addView(mode, mlp);
+        else {
+            head.addView(mode, new LinearLayout.LayoutParams(-2, bh));
+        }
+        content.addView(head, new LinearLayout.LayoutParams(-1, -2));
+        if (actions != head) {
+            LinearLayout.LayoutParams alp = new LinearLayout.LayoutParams(-1, -2);
+            alp.topMargin = dp(8);
+            content.addView(actions, alp);
+        }
+
+        // Day tabs, Sunday on the right.
+        LinearLayout tabs = new LinearLayout(this);
+        for (int d = 0; d < SchoolMenu.DAYS.length; d++) {
+            final int dd = d;
+            boolean sel = d == day;
+            FrameLayout tab = new FrameLayout(this);
+            tab.setBackground(sel ? Glass.accentPill(pal, dp(24), density()) : Glass.chip(pal, dp(24), density()));
+            TextView t = Views.text(this, SchoolMenu.DAYS[d], wide ? 18 : 15, sel ? Color.WHITE : pal.text, true);
+            t.setGravity(Gravity.CENTER);
+            t.setSingleLine(true);
+            tab.addView(t, new FrameLayout.LayoutParams(-1, -1));
+            if (m.anyone(d) && m.missing(d) > 0) {
+                View dot = new View(this);
+                dot.setBackground(Views.shape(sel ? Color.WHITE : pal.error, 0, 0, dp(5)));
+                FrameLayout.LayoutParams dlp = new FrameLayout.LayoutParams(dp(9), dp(9), Gravity.TOP | Gravity.END);
+                dlp.setMargins(dp(8), dp(7), dp(10), 0);
+                tab.addView(dot, dlp);
+                tab.setContentDescription(SchoolMenu.DAYS[d] + ", יש ארוחות שלא מולאו");
+            }
+            tab.setOnClickListener(v -> {
+                schoolDay = dd;
+                render();
+            });
+            LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(0, dp(wide ? 46 : 42), 1);
+            if (d > 0) tlp.setMarginStart(dp(wide ? 8 : 5));
+            tabs.addView(tab, tlp);
+        }
+        LinearLayout.LayoutParams tabsLp = new LinearLayout.LayoutParams(-1, -2);
+        tabsLp.topMargin = dp(10);
+        content.addView(tabs, tabsLp);
+
+        // The children of the chosen day.
+        LinearLayout.LayoutParams bodyLp = new LinearLayout.LayoutParams(-1, 0, 1);
+        bodyLp.topMargin = dp(10);
+        if (m.children.isEmpty()) {
+            LinearLayout empty = glassCard();
+            empty.setGravity(Gravity.CENTER);
+            TextView t1 = Views.text(this, "עוד לא נוספו ילדים", 22, pal.text, true);
+            shadow(t1);
+            t1.setGravity(Gravity.CENTER);
+            empty.addView(t1);
+            TextView t2 = Views.text(this, schoolEdit ? "לחצו על ״ניהול משפחה״ כדי להוסיף את הילדים"
+                    : "לחצו על ״עריכה״ ואז על ״ניהול משפחה״ כדי להוסיף את הילדים", 16, pal.sub, false);
+            t2.setGravity(Gravity.CENTER);
+            t2.setPadding(0, dp(6), 0, 0);
+            empty.addView(t2);
+            content.addView(empty, bodyLp);
+            return;
+        }
+        ScrollView sv = new ScrollView(this);
+        sv.setVerticalScrollBarEnabled(false);
+        sv.setFillViewport(true);
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(wide ? LinearLayout.HORIZONTAL : LinearLayout.VERTICAL);
+        box.setBaselineAligned(false);
+        for (int i = 0; i < m.children.size(); i++) {
+            LinearLayout.LayoutParams lp = wide ? new LinearLayout.LayoutParams(0, -1, 1) : new LinearLayout.LayoutParams(-1, -2);
+            if (i > 0) {
+                if (wide) lp.setMarginStart(dp(12));
+                else lp.topMargin = dp(10);
+            }
+            box.addView(schoolChildCard(m.children.get(i), day, wide), lp);
+        }
+        sv.addView(box, new ViewGroup.LayoutParams(-1, -2));
+        content.addView(sv, bodyLp);
+    }
+
+    /** One child on the chosen day: a card with his or her meals. */
+    private View schoolChildCard(SchoolMenu.Child ch, int day, boolean wide) {
+        LinearLayout card = glassCard();
+        card.setPadding(dp(14), dp(12), dp(14), dp(12));
+        TextView nm = Views.text(this, ch.name, wide ? 22 : 20, pal.text, true);
+        nm.setSingleLine(true);
+        nm.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        shadow(nm);
+        card.addView(nm, new LinearLayout.LayoutParams(-1, -2));
+        if (!ch.attends(day)) {
+            TextView none = Views.text(this, ch.days[day] ? "אין ארוחות ביום הזה" : "אין לימודים ביום הזה", 16, pal.sub, false);
+            none.setGravity(Gravity.CENTER);
+            card.addView(none, new LinearLayout.LayoutParams(-1, wide ? 0 : dp(56), wide ? 1 : 0));
+            return card;
+        }
+        for (int mi = 0; mi < SchoolMenu.MEALS.length; mi++) {
+            if (!ch.has(day, mi)) continue;
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, wide ? 0 : -2, wide ? 1 : 0);
+            lp.topMargin = dp(8);
+            card.addView(schoolMealBox(ch, day, mi, wide), lp);
+        }
+        return card;
+    }
+
+    private View schoolMealBox(SchoolMenu.Child ch, int day, int mi, boolean wide) {
+        LinearLayout box = column();
+        box.setPadding(dp(12), dp(8), dp(12), dp(10));
+        android.graphics.drawable.GradientDrawable bg = Glass.chip(pal, dp(14), density());
+        if (schoolEdit) bg.setStroke(dp(1.5f), pal.accent);
+        box.setBackground(bg);
+        TextView lb = Views.text(this, SchoolMenu.MEALS[mi], 13, pal.sub, true);
+        lb.setTextAlignment(View.TEXT_ALIGNMENT_VIEW_START);
+        box.addView(lb, new LinearLayout.LayoutParams(-1, -2));
+        SchoolMenu.Cell cell = school().cell(ch.id, day, mi);
+        if (cell == null) {
+            TextView h = Views.text(this, schoolEdit ? "+ הוסיפו" : "לא מולא", 17, schoolEdit ? pal.accent : pal.sub, true);
+            h.setTextAlignment(View.TEXT_ALIGNMENT_VIEW_START);
+            h.setPadding(0, dp(4), 0, 0);
+            box.addView(h, new LinearLayout.LayoutParams(-1, -2));
+        } else if (cell.off) {
+            TextView h = Views.text(this, "אין צורך", 18, pal.sub, true);
+            h.setTextAlignment(View.TEXT_ALIGNMENT_VIEW_START);
+            h.setPadding(0, dp(4), 0, 0);
+            box.addView(h, new LinearLayout.LayoutParams(-1, -2));
+        } else {
+            for (String it : cell.items) {
+                TextView t = Views.text(this, it, wide ? 19 : 17, pal.text, false);
+                t.setTextAlignment(View.TEXT_ALIGNMENT_VIEW_START);
+                t.setPadding(0, dp(3), 0, 0);
+                shadow(t);
+                box.addView(t, new LinearLayout.LayoutParams(-1, -2));
+            }
+        }
+        if (schoolEdit) {
+            final String cid = ch.id;
+            box.setOnClickListener(v -> schoolEditCell(cid, day, mi));
+            box.setContentDescription(ch.name + ", " + SchoolMenu.MEALS[mi] + ", " + SchoolMenu.DAYS[day] + ". לחיצה לעריכה");
+        }
+        return box;
+    }
+
+    private EditText schoolField(String hint, String value) {
+        EditText e = new EditText(this);
+        e.setSingleLine(true);
+        e.setHint(hint);
+        e.setText(value);
+        e.setTextSize(TypedValue.COMPLEX_UNIT_SP, 17);
+        e.setTextColor(pal.text);
+        e.setHintTextColor(pal.sub);
+        e.setTextDirection(View.TEXT_DIRECTION_ANY_RTL);
+        e.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_DONE);
+        e.setBackground(Glass.chip(pal, dp(14), density()));
+        e.setPadding(dp(14), dp(10), dp(14), dp(10));
+        return e;
+    }
+
+    private TextView schoolChip(String text, boolean selected) {
+        TextView c = Views.text(this, text, 16, selected ? Color.WHITE : pal.text, true);
+        c.setGravity(Gravity.CENTER);
+        c.setMinHeight(dp(40));
+        c.setPadding(dp(14), dp(6), dp(14), dp(6));
+        c.setBackground(selected ? Glass.accentPill(pal, dp(20), density()) : Glass.chip(pal, dp(20), density()));
+        return c;
+    }
+
+    /** One meal of one child on one day: pick from the items used before, add a new one, or mark "nothing to prepare". */
+    private void schoolEditCell(String childId, int day, int mi) {
+        final SchoolMenu m = school();
+        final SchoolMenu.Child ch = m.child(childId);
+        if (ch == null) return;
+        SchoolMenu.Cell src = m.cell(childId, day, mi);
+        final SchoolMenu.Cell cell = src == null ? new SchoolMenu.Cell() : src.copy();
+        for (String it : cell.items) m.know(it);   // an item that fell off the list stays visible while it is selected
+        GlassSheet sh = schoolNewSheet(ch.name + " · " + SchoolMenu.MEALS[mi]);
+        if (sh == null) return;
+        sh.note("יום " + SchoolMenu.DAYS[day]);
+
+        final EditText in = schoolField("פריט חדש, למשל: פיתה עם גבינה", "");
+        final Flow chips = new Flow(this, dp(8));
+        final Runnable[] fill = new Runnable[1];
+        fill[0] = () -> {
+            chips.removeAllViews();
+            for (String it : new ArrayList<>(m.recent)) {
+                TextView c = schoolChip(it, cell.items.contains(it));
+                c.setOnClickListener(v -> {
+                    if (!cell.items.remove(it)) cell.items.add(it);
+                    fill[0].run();
+                });
+                c.setOnLongClickListener(v -> {
+                    if (cell.items.contains(it)) return true;   // a selected item cannot be deleted from the list
+                    m.recent.remove(it);
+                    fill[0].run();
+                    return true;
+                });
+                chips.addView(c);
+            }
+        };
+        final Runnable addTyped = () -> {
+            String t = in.getText().toString().trim();
+            if (t.isEmpty()) return;
+            m.touch(t);
+            if (!cell.items.contains(t)) cell.items.add(t);
+            in.setText("");
+            fill[0].run();
+        };
+        in.setOnEditorActionListener((v, a, e) -> {
+            addTyped.run();
+            return true;
+        });
+        LinearLayout row = new LinearLayout(this);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.addView(in, new LinearLayout.LayoutParams(0, -2, 1));
+        TextView add = schoolChip("הוספה", true);
+        add.setOnClickListener(v -> addTyped.run());
+        LinearLayout.LayoutParams alp = new LinearLayout.LayoutParams(-2, -2);
+        alp.setMarginStart(dp(8));
+        row.addView(add, alp);
+        sh.add(row);
+        sh.section("פריטים מהרשימה (לחיצה בוחרת, לחיצה ארוכה מוחקת מהרשימה)");
+        fill[0].run();
+        sh.add(chips);
+        sh.check("אין צורך", "לא מכינים ארוחה ביום הזה", null, cell.off, v -> cell.off = v);
+        sh.primary("שמירה", () -> {
+            String t = in.getText().toString().trim();
+            if (!t.isEmpty()) {
+                m.touch(t);
+                if (!cell.items.contains(t)) cell.items.add(t);
+            }
+            if (cell.off) cell.items.clear();
+            for (int i = cell.items.size() - 1; i >= 0; i--) m.touch(cell.items.get(i));   // the first one ends up first on the list
+            m.put(childId, day, mi, cell);
+            schoolSave();
+            render();
+        });
+        sh.secondary("ביטול", null);
+        sh.show();
+    }
+
+    private void schoolClearWeek() {
+        schoolConfirm("ניקוי השבוע", "לנקות את התפריט של כל השבוע? הילדים ורשימת הפריטים נשארים.", "ניקוי", () -> {
+            school().clearWeek();
+            schoolSave();
+            render();
+        }, null);
+    }
+
+    private void schoolConfirm(String title, String text, String yes, Runnable act, Runnable cancel) {
+        GlassSheet sh = schoolNewSheet(title);
+        if (sh == null) return;
+        sh.text(text);
+        sh.danger(yes, act);
+        sh.secondary("ביטול", cancel);
+        sh.show();
+    }
+
+    /** The children: add, rename, reorder, remove; their meals and school days. */
+    private void schoolFamily() {
+        final SchoolMenu m = school();
+        GlassSheet sh = schoolNewSheet("ניהול המשפחה");
+        if (sh == null) return;
+        if (m.children.isEmpty()) sh.note("עוד לא נוספו ילדים. הוסיפו את הילד הראשון.");
+        for (SchoolMenu.Child c : m.children) {
+            final String id = c.id;
+            sh.row(c.name.isEmpty() ? "ללא שם" : c.name, SchoolMenu.mealsSummary(c.meals) + " · " + SchoolMenu.daysSummary(c.days),
+                    false, () -> schoolChildEdit(id));
+        }
+        sh.primary("הוספת ילד", () -> schoolChildEdit(null));
+        sh.secondary("סגירה", null);
+        sh.show();
+    }
+
+    private void schoolChildEdit(String id) {
+        final SchoolMenu m = school();
+        final SchoolMenu.Child old = id == null ? null : m.child(id);
+        final boolean isNew = old == null;
+        final boolean[] meals = isNew ? new boolean[]{true, true} : old.meals.clone();
+        final boolean[] days = isNew ? new boolean[]{true, true, true, true, true, false} : old.days.clone();
+        GlassSheet sh = schoolNewSheet(isNew ? "ילד חדש" : "עריכת ילד");
+        if (sh == null) return;
+        final EditText name = schoolField("שם הילד", isNew ? "" : old.name);
+        sh.add(name);
+        sh.section("ארוחות");
+        for (int mi = 0; mi < SchoolMenu.MEALS.length; mi++) {
+            final int fm = mi;
+            sh.check(SchoolMenu.MEALS[mi], null, null, meals[mi], v -> meals[fm] = v);
+        }
+        sh.section("ימי לימודים");
+        LinearLayout strip = new LinearLayout(this);
+        String[] letters = {"א׳", "ב׳", "ג׳", "ד׳", "ה׳", "ו׳"};
+        for (int d = 0; d < days.length; d++) {
+            final int dd = d;
+            final TextView t = schoolChip(letters[d], days[d]);
+            t.setOnClickListener(v -> {
+                days[dd] = !days[dd];
+                t.setTextColor(days[dd] ? Color.WHITE : pal.text);
+                t.setBackground(days[dd] ? Glass.accentPill(pal, dp(20), density()) : Glass.chip(pal, dp(20), density()));
+            });
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, -2, 1);
+            if (d > 0) lp.setMarginStart(dp(6));
+            strip.addView(t, lp);
+        }
+        sh.add(strip);
+
+        // Applies the fields to the child (creating it when new); shared by save and the move buttons.
+        final java.util.function.Supplier<SchoolMenu.Child> apply = () -> {
+            SchoolMenu.Child c = old != null ? old : m.addChild("");
+            String nm = name.getText().toString().trim();
+            c.name = nm.isEmpty() ? "ילד" : nm;
+            System.arraycopy(meals, 0, c.meals, 0, c.meals.length);
+            System.arraycopy(days, 0, c.days, 0, c.days.length);
+            return c;
+        };
+        if (!isNew && m.children.size() > 1) {
+            sh.section("מקום במסך");
+            LinearLayout mv = new LinearLayout(this);
+            String[] lab = {"הזזה ימינה", "הזזה שמאלה"};
+            int[] delta = {-1, 1};
+            for (int k = 0; k < 2; k++) {
+                final int dl = delta[k];
+                TextView b = schoolChip(lab[k], false);
+                b.setOnClickListener(v -> {
+                    apply.get();
+                    m.move(old.id, dl);
+                    schoolSave();
+                    render();
+                    schoolChildEdit(old.id);
+                });
+                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, -2, 1);
+                if (k > 0) lp.setMarginStart(dp(8));
+                mv.addView(b, lp);
+            }
+            sh.add(mv);
+        }
+        sh.primary("שמירה", () -> {
+            apply.get();
+            schoolSave();
+            render();
+            schoolFamily();
+        });
+        sh.secondary("ביטול", this::schoolFamily);
+        if (!isNew) {
+            sh.danger("מחיקה", () -> schoolConfirm("מחיקת ילד", "למחוק את " + old.name + " ואת כל התפריט שלו?", "מחיקה", () -> {
+                m.removeChild(old.id);
+                schoolSave();
+                render();
+                schoolFamily();
+            }, this::schoolFamily));
+        }
+        sh.show();
     }
 
     // ---------------- rooms cache ----------------

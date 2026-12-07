@@ -498,6 +498,66 @@ public class ShotTest {
         x.setAccessible(true); x.invoke(o);
     }
 
+    // ---- school menu (made-up children and a made-up week; Monday 2026-12-07 10:15 so the tab opens on Monday) ----
+    @Test public void schoolTablet8() throws Exception { school("iw-w960dp-h520dp-land-xhdpi", 1920, 1040, "school_tablet8", false, null); }
+    @Test public void schoolEditTablet8() throws Exception { school("iw-w960dp-h520dp-land-xhdpi", 1920, 1040, "school_edit_tablet8", true, null); }
+    @Test public void schoolCellTablet8() throws Exception { school("iw-w960dp-h520dp-land-xhdpi", 1920, 1040, "school_cell_tablet8", true, "cell"); }
+    @Test public void schoolFamilyTablet8() throws Exception { school("iw-w960dp-h520dp-land-xhdpi", 1920, 1040, "school_family_tablet8", true, "family"); }
+    @Test public void schoolPhone() throws Exception { school("iw-w392dp-h850dp-port-xxhdpi", 1176, 2550, "school_phone", false, null); }
+    @Test public void schoolEditPhone() throws Exception { school("iw-w392dp-h850dp-port-xxhdpi", 1176, 2550, "school_edit_phone", true, null); }
+    @Test public void schoolEmptyTablet8() throws Exception { school("iw-w960dp-h520dp-land-xhdpi", 1920, 1040, "school_empty_tablet8", false, "empty"); }
+
+    static SchoolMenu sampleMenu() {
+        SchoolMenu m = new SchoolMenu();
+        SchoolMenu.Child a = m.addChild("ילד א׳"), b = m.addChild("ילד ב׳"), c = m.addChild("ילד ג׳");
+        c.days[0] = true; c.days[1] = true; c.days[2] = true; c.days[3] = true; c.days[4] = true; c.days[5] = true;
+        for (int d = 0; d < 6; d++) a.days[d] = d < 5;
+        String[][] br = {{"פיתה עם גבינה", "ירקות", "אוכמניות"}, {"פיתה עם שניצל", "ירקות"}, {"פיתה עם חומוס", "ירקות", "פומלה"}};
+        String[][] lu = {{"פסטה עם גבינה", "ירקות", "פומלה"}, {"אורז עם פרגיות", "ירקות"}, {"שניצל", "צ׳יפס", "תפוח"}};
+        for (int d = 0; d < 3; d++) {
+            for (SchoolMenu.Child ch : new SchoolMenu.Child[]{a, b, c}) {
+                SchoolMenu.Cell x = new SchoolMenu.Cell(); for (String s : br[d]) x.items.add(s);
+                SchoolMenu.Cell y = new SchoolMenu.Cell(); for (String s : lu[(d + ch.id.length()) % 3]) y.items.add(s);
+                m.put(ch.id, d, 0, x); m.put(ch.id, d, 1, y);
+            }
+        }
+        SchoolMenu.Cell off = new SchoolMenu.Cell(); off.off = true;
+        m.put(b.id, 1, 0, off);
+        m.put(a.id, 5, 0, off); m.put(b.id, 5, 0, off);
+        String[] known = {"פיתה עם גבינה", "פיתה עם שניצל", "פיתה עם חומוס", "ירקות", "אוכמניות", "פומלה", "פסטה עם גבינה", "אורז עם פרגיות", "שניצל", "צ׳יפס", "תפוח", "עוגייה"};
+        for (String k : known) m.know(k);
+        return m;
+    }
+
+    void school(String q, int w, int h, String name, boolean edit, String what) throws Exception {
+        shabbat(2026, 11, 7, 10, 15);
+        MainActivity a = sample(q);
+        ((UiStore) get(a, "store")).schoolMenu = "empty".equals(what) ? "" : sampleMenu().toJson();
+        java.lang.reflect.Method sm = MainActivity.class.getDeclaredMethod("showMain", boolean.class);
+        sm.setAccessible(true); sm.invoke(a, false);
+        java.lang.reflect.Method os = MainActivity.class.getDeclaredMethod("openSchool");
+        os.setAccessible(true); os.invoke(a);
+        set(a, "schoolEdit", edit);
+        java.lang.reflect.Method rd = MainActivity.class.getDeclaredMethod("render");
+        rd.setAccessible(true); rd.invoke(a);
+        if ("cell".equals(what)) {
+            SchoolMenu m = sampleMenu();
+            java.lang.reflect.Method ec = MainActivity.class.getDeclaredMethod("schoolEditCell", String.class, int.class, int.class);
+            ec.setAccessible(true); ec.invoke(a, m.children.get(0).id, 0, 0);
+        } else if ("family".equals(what)) {
+            java.lang.reflect.Method fm = MainActivity.class.getDeclaredMethod("schoolFamily");
+            fm.setAccessible(true); fm.invoke(a);
+        }
+        View root = (View) get(a, "root");
+        for (int pass = 0; pass < 4; pass++) {
+            root.measure(View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(h, View.MeasureSpec.EXACTLY));
+            root.layout(0, 0, w, h);
+            ShadowLooper.idleMainLooper();
+            fixHs(root);
+        }
+        snap(root, w, h, name);
+    }
+
     static void fixHs(View v) {
         if (v instanceof android.widget.TextView) ((android.widget.TextView) v).setHorizontallyScrolling(false);
         if (v instanceof android.view.ViewGroup) { android.view.ViewGroup g = (android.view.ViewGroup) v; for (int i = 0; i < g.getChildCount(); i++) fixHs(g.getChildAt(i)); }
