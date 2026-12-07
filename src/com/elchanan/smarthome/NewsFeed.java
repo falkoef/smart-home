@@ -69,7 +69,7 @@ final class NewsFeed {
         DocumentBuilderFactory f = DocumentBuilderFactory.newInstance();
         f.setNamespaceAware(false);
         // Android's parser throws UnsupportedOperationException ("This parser does not support specification
-        // "Unknown" version "0.0"") from these two; it has no XInclude and no external entities anyway.
+        // "Unknown" version "0.0"") from setXIncludeAware; it has no XInclude anyway.
         try {
             f.setXIncludeAware(false);
         } catch (UnsupportedOperationException ignored) {
@@ -78,7 +78,7 @@ final class NewsFeed {
         try {
             f.setExpandEntityReferences(false);
         } catch (UnsupportedOperationException ignored) {
-            // same
+            // harmless if a parser refuses it
         }
         // No DTD at all: nothing from the network or the disk can be pulled in by a feed.
         try {
