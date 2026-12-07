@@ -37,4 +37,6 @@
 - `tools/check.sh` מריץ את בדיקות הלוגיקה ואת `build.sh` במקביל, ואחר כך את הצילומים (`SHOT_TEST=...` לצילומים ספציפיים, `NO_SHOTS=1` לשינוי לוגיקה בלבד). לא מריצים `build.sh` ו-`tools/screenshot/run.sh` במקביל: שניהם כותבים ל-`out/`.
 - כש-Maven Central מחזיר 429 הסקריפטים מנסים שוב לבד. זו לא תקלה, לא מדווחים עליה כתקלה.
 - קובץ לוגיקה טהור חדש (בלי Android) חייב להיכנס לרשימת הקבצים ב-`test/run.sh`, אחרת הבדיקות לא יקמפלו אותו.
-- בסביבת הענן יש setup script שמריץ `PREFETCH_WARM=1 tools/screenshot/prefetch.sh` בבניית המכולה: מוריד את ה-jars ומחמם את Maven. הוא עובד רק כשהסקריפט קיים ב-`main`. אם משנים את `prefetch.sh`, לוודא שהוא ממשיך לעבוד גם עם מטמון ריק (`SHOT_CACHE=<תיקייה ריקה>`).
+- בסביבת הענן (`smart-home`) יש setup script שמוריד ב-`curl` את שני ה-jars של Robolectric אל `~/.cache/smarthome-shots` ואת `/tmp/json-java.jar` בבניית המכולה. הוא לא תלוי ב-repo ולא ב-Android SDK, כי ה-SDK עוד לא קיים בזמן ה-setup (נבדק). הוא לא מחמם את Maven: בהרצה הראשונה Maven מוריד את התוספים בעצמו.
+- הסקריפט כותב ל-`/tmp/smarthome-setup.log` (לכל קובץ: downloaded, have או FAILED). אם הצילומים הראשונים איטיים, לבדוק קודם את הלוג הזה.
+- ה-setup script שמור בהגדרות הסביבה ולא ב-repo. אם משנים את ה-jars ב-`prefetch.sh` (גרסה או נתיב), לעדכן גם אותו. `prefetch.sh` עצמו ממשיך להוריד חסר בכל הרצה, וצריך להמשיך לעבוד עם מטמון ריק (`SHOT_CACHE=<תיקייה ריקה>`).
