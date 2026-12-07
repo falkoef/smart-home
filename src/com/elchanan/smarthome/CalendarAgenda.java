@@ -14,7 +14,7 @@ final class CalendarAgenda {
     static final int HOLIDAY = 0, FAST = 1, FAMILY = 2, EVENT = 3;
 
     /** How many days ahead the list looks. */
-    static final int HORIZON = 120;
+    static final int HORIZON = 365;
 
     static final class Row {
         /** First and last day (Rata Die); equal for a single day. */
