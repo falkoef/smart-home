@@ -610,9 +610,14 @@ public class ShotTest {
     @Test public void calendarFastTablet8() throws Exception { calendar("iw-w960dp-h520dp-land-xhdpi", 1920, 1040, "calendar_fast_tablet8", 1, 0, -20); }
     @Test public void calendarOmerTablet8() throws Exception { calendar("iw-w960dp-h520dp-land-xhdpi", 1920, 1040, "calendar_omer_tablet8", 1, 0, -35); }
 
-    void calendar(String q, int w, int h, String name, int view, int dayOffset, int weeks) throws Exception {
+    @Test public void calendarWeekLightTablet8() throws Exception { calendar("iw-w960dp-h520dp-land-xhdpi", 1920, 1040, "calendar_week_light_tablet8", 1, 0, 0, true); }
+
+    void calendar(String q, int w, int h, String name, int view, int dayOffset, int weeks) throws Exception { calendar(q, w, h, name, view, dayOffset, weeks, false); }
+
+    void calendar(String q, int w, int h, String name, int view, int dayOffset, int weeks, boolean light) throws Exception {
         shabbat(2026, 11, 7, 10, 15);
         MainActivity a = sample(q);
+        if (light) { ((UiStore) get(a, "store")).theme = "light"; set(a, "pal", Palette.of("light")); }
         ((UiStore) get(a, "store")).calendarView = view;
         java.lang.reflect.Method sm = MainActivity.class.getDeclaredMethod("showMain", boolean.class);
         sm.setAccessible(true); sm.invoke(a, false);

@@ -4153,6 +4153,8 @@ public class MainActivity extends Activity {
 
     private boolean calendarOpen;
     private long calAnchor;
+    /** A day was tapped: show the day view this once, without changing the remembered view. */
+    private boolean calDayOnce;
 
     /** Today's Rata Die in Tel Aviv (the fixed clock of the screenshot renders when set). */
     private long calToday() {
@@ -4184,6 +4186,7 @@ public class MainActivity extends Activity {
 
     private void openCalendar() {
         calendarOpen = true;
+        calDayOnce = false;
         calAnchor = calToday();
         render();
     }
@@ -4194,15 +4197,16 @@ public class MainActivity extends Activity {
     }
 
     private void buildCalendar() {
-        CalendarScreen.build(this, pal, content, store.calendarView, calAnchor, calToday(), wide(), new CalendarScreen.Host() {
+        CalendarScreen.build(this, pal, content, calDayOnce ? CalendarScreen.DAY : store.calendarView, calAnchor, calToday(), wide(), new CalendarScreen.Host() {
             @Override public void back() { closeCalendar(); }
             @Override public void setView(int view) {
+                calDayOnce = false;
                 store.calendarView = view;
                 store.save();
                 render();
             }
             @Override public void move(int step) {
-                calAnchor = CalendarScreen.step(store.calendarView, calAnchor, step);
+                calAnchor = CalendarScreen.step(calDayOnce ? CalendarScreen.DAY : store.calendarView, calAnchor, step);
                 render();
             }
             @Override public void today() {
@@ -4211,8 +4215,7 @@ public class MainActivity extends Activity {
             }
             @Override public void openDay(long rd) {
                 calAnchor = rd;
-                store.calendarView = CalendarScreen.DAY;
-                store.save();
+                calDayOnce = true;   // shown once, not saved as the chosen view
                 render();
             }
         });

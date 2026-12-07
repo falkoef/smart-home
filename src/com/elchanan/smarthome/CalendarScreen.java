@@ -363,9 +363,10 @@ final class CalendarScreen {
             c.addView(t, new LinearLayout.LayoutParams(-1, -2));
         }
         if (HebrewDate.weekday(rd) == 5 || (CalendarHolidays.isRest(rd + 1) && !rest)) {
-            List<CalendarTimes.Time> ts = CalendarTimes.forRata(rd);
-            if (!ts.isEmpty()) {
-                TextView t = Views.text(a, ltr(ts.get(0).hhmm()) + " 🕯", wide ? 12 : 9, pal.text, false);
+            CalendarTimes.Time candles = null;
+            for (CalendarTimes.Time tm : CalendarTimes.forRata(rd)) if (candles == null && tm.label.startsWith("הדלקת נרות")) candles = tm;
+            if (candles != null) {
+                TextView t = Views.text(a, ltr(candles.hhmm()) + " 🕯", wide ? 12 : 9, pal.text, false);
                 t.setSingleLine(true);
                 c.addView(t, new LinearLayout.LayoutParams(-1, -2));
             }
