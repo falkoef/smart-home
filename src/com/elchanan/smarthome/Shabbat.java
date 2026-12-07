@@ -43,7 +43,7 @@ final class Shabbat {
     /**
      * What to show next to the clock. On the last rest day of a run (Saturday and/or yom tov): "צאת השבת HH:mm" /
      * "צאת החג HH:mm" / "צאת השבת והחג HH:mm" all day, then for half an hour "השבת יצאה" / "החג יצא". On the day
-     * before a Shabbat or a yom tov: "כניסת שבת HH:mm · שקיעה HH:mm" until the candle lighting. Otherwise null.
+     * before a Shabbat or a yom tov: "כניסת שבת HH:mm · שקיעה HH:mm" until half an hour after sunset. Otherwise null.
      */
     static String text(long nowMs) {
         Calendar c = Calendar.getInstance(TZ, Locale.US);
@@ -61,7 +61,7 @@ final class Shabbat {
         // is lit from an existing flame after nightfall, so nothing is shown.
         if (restTomorrow && (!restToday || isSaturday(tomorrow))) {
             long sunset = timeMs(y, mo, d, SUNSET_ZENITH), candles = sunset - CANDLE_MIN * 60_000L;
-            if (nowMs >= candles) return null;
+            if (nowMs >= sunset + AFTER_MS) return null;   // stays up for half an hour after sunset
             String what = isSaturday(tomorrow) ? "כניסת שבת" : "כניסת החג";
             return what + " \u2066" + hhmm(candles - 30_000)  /* candle lighting is rounded down, like Hebcal */ + "\u2069 · שקיעה \u2066" + hhmm(sunset) + "\u2069";
         }

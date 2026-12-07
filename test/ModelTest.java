@@ -94,7 +94,10 @@ public class ModelTest {
             check(t.startsWith((String) e[3]) && t.contains((String) e[4]) && t.contains("שקיעה"),
                     "erev text " + e[0] + "-" + e[1] + "-" + e[2] + ": " + t);
             day.set((Integer) e[0], (Integer) e[1], (Integer) e[2], 23, 0, 0);
-            check(call("Shabbat", "text", lt, day.getTimeInMillis()) == null, "erev text gone after candle lighting");
+            check(call("Shabbat", "text", lt, day.getTimeInMillis()) == null, "erev text gone long after sunset");
+            long sun = (Long) call("Shabbat", "timeMs", new Class[]{int.class, int.class, int.class, double.class}, e[0], e[1], e[2], 90.833);
+            check(call("Shabbat", "text", lt, sun + 20 * 60_000L) != null, "erev text still up 20 min after sunset");
+            check(call("Shabbat", "text", lt, sun + 31 * 60_000L) == null, "erev text gone 31 min after sunset");
         }
         Calendar yt = Calendar.getInstance(jlm);
         yt.clear(); yt.set(2027, 3, 22, 9, 0, 0);   // Thu: first day of Pesach, last rest day of the run
