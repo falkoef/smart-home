@@ -114,13 +114,13 @@ public final class HolidayGreeting {
     }
 
     /** Rata Die (1 = 0001-01-01 Gregorian) of 1 Tishrei of the Hebrew year. */
-    private static long newYear(int hy) {
+    static long newYear(int hy) {
         long ny0 = elapsedDays(hy - 1), ny1 = elapsedDays(hy), ny2 = elapsedDays(hy + 1);
         long delay = ny2 - ny1 == 356 ? 2 : ny1 - ny0 == 382 ? 1 : 0;
         return -1373427 + ny1 + delay;
     }
 
-    private static int yearLength(int hy) {
+    static int yearLength(int hy) {
         return (int) (newYear(hy + 1) - newYear(hy));
     }
 
@@ -128,7 +128,7 @@ public final class HolidayGreeting {
         return yearLength(hy) % 10 == 3 ? 29 : 30;
     }
 
-    private static int[] monthLengths(int hy) {
+    static int[] monthLengths(int hy) {
         int len = yearLength(hy);
         boolean leap = isLeap(hy);
         int cheshvan = len % 10 == 5 ? 30 : 29, kislev = kislevLength(hy);

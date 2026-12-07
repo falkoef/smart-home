@@ -77,7 +77,7 @@ final class Shabbat {
         return hhmm(endMs(c.get(Calendar.YEAR), c.get(Calendar.MONTH), c.get(Calendar.DAY_OF_MONTH)));
     }
 
-    private static String hhmm(long ms) {
+    static String hhmm(long ms) {
         Calendar c = Calendar.getInstance(TZ, Locale.US);
         c.setTimeInMillis(ms + 30_000); // to the nearest minute
         return String.format(Locale.US, "%02d:%02d", c.get(Calendar.HOUR_OF_DAY), c.get(Calendar.MINUTE));
@@ -87,19 +87,26 @@ final class Shabbat {
     static long endMs(int year, int month, int day) { return timeMs(year, month, day, 90 + DEPRESSION); }
 
     /** Epoch ms of the evening on which the sun reaches the given zenith angle (90.833 = sunset). */
-    static long timeMs(int year, int month, int day, double zenith) {
+    static long timeMs(int year, int month, int day, double zenith) { return timeMs(year, month, day, zenith, false); }
+
+    /** Alot hashachar: the sun {@link #DAWN_DEPRESSION} degrees below the horizon on the morning of that (Tel Aviv) day. */
+    static long dawnMs(int year, int month, int day) { return timeMs(year, month, day, 90 + DAWN_DEPRESSION, true); }
+
+    static final double DAWN_DEPRESSION = 16.1;
+
+    private static long timeMs(int year, int month, int day, double zenith, boolean morning) {
         Calendar c = Calendar.getInstance(TZ, Locale.US);
         c.clear();
         c.set(year, month, day, 12, 0, 0);
         long noon = c.getTimeInMillis();
-        double minutes = 18 * 60; // first guess (UTC minutes of the day), refined twice
+        double minutes = morning ? 3 * 60 : 18 * 60; // first guess (UTC minutes of the day), refined twice
         double utcMidnight = noon - 12 * 3600_000L + c.get(Calendar.ZONE_OFFSET) + c.get(Calendar.DST_OFFSET);
-        for (int i = 0; i < 3; i++) minutes = solarMinutes(utcMidnight + minutes * 60_000.0, zenith);
+        for (int i = 0; i < 3; i++) minutes = solarMinutes(utcMidnight + minutes * 60_000.0, zenith, morning);
         return Math.round(utcMidnight + minutes * 60_000.0);
     }
 
     /** UTC minutes after UTC-midnight of the evening time when the sun reaches the given zenith (NOAA). */
-    private static double solarMinutes(double epochMs, double zenithDeg) {
+    private static double solarMinutes(double epochMs, double zenithDeg, boolean morning) {
         double jd = epochMs / 86400000.0 + 2440587.5;
         double t = (jd - 2451545.0) / 36525.0;
         double l0 = Math.toRadians((280.46646 + t * (36000.76983 + t * 0.0003032)) % 360);
@@ -120,7 +127,7 @@ final class Shabbat {
         double lat = Math.toRadians(LAT);
         double ha = Math.toDegrees(Math.acos(Math.cos(Math.toRadians(zenithDeg)) / (Math.cos(lat) * Math.cos(decl))
                 - Math.tan(lat) * Math.tan(decl)));
-        double minutes = 720 - 4 * (LON - ha) - eqTime; // sunset-side: longitude east is positive
+        double minutes = 720 - 4 * (LON + (morning ? ha : -ha)) - eqTime; // longitude east is positive; noon -/+ the hour angle
         return minutes;
     }
 }
