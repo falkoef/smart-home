@@ -600,6 +600,37 @@ public class ShotTest {
         return m;
     }
 
+    // ---- calendar (Monday 2026-12-07: the week of Hanukkah, Rosh Chodesh Tevet and Shabbat) ----
+    @Test public void calendarWeekTablet8() throws Exception { calendar("iw-w960dp-h520dp-land-xhdpi", 1920, 1040, "calendar_week_tablet8", 1, 0, 0); }
+    @Test public void calendarMonthTablet8() throws Exception { calendar("iw-w960dp-h520dp-land-xhdpi", 1920, 1040, "calendar_month_tablet8", 2, 0, 0); }
+    @Test public void calendarDayTablet8() throws Exception { calendar("iw-w960dp-h520dp-land-xhdpi", 1920, 1040, "calendar_day_tablet8", 0, 4, 0); }
+    @Test public void calendarWeekPhone() throws Exception { calendar("iw-w392dp-h850dp-port-xxhdpi", 1176, 2550, "calendar_week_phone", 1, 0, 0); }
+    @Test public void calendarMonthPhone() throws Exception { calendar("iw-w392dp-h850dp-port-xxhdpi", 1176, 2550, "calendar_month_phone", 2, 0, 0); }
+    /** The week of Tisha B'Av and a Friday with candle lighting (Thursday 2026-07-23). */
+    @Test public void calendarFastTablet8() throws Exception { calendar("iw-w960dp-h520dp-land-xhdpi", 1920, 1040, "calendar_fast_tablet8", 1, 0, -20); }
+    @Test public void calendarOmerTablet8() throws Exception { calendar("iw-w960dp-h520dp-land-xhdpi", 1920, 1040, "calendar_omer_tablet8", 1, 0, -35); }
+
+    void calendar(String q, int w, int h, String name, int view, int dayOffset, int weeks) throws Exception {
+        shabbat(2026, 11, 7, 10, 15);
+        MainActivity a = sample(q);
+        ((UiStore) get(a, "store")).calendarView = view;
+        java.lang.reflect.Method sm = MainActivity.class.getDeclaredMethod("showMain", boolean.class);
+        sm.setAccessible(true); sm.invoke(a, false);
+        java.lang.reflect.Method oc = MainActivity.class.getDeclaredMethod("openCalendar");
+        oc.setAccessible(true); oc.invoke(a);
+        set(a, "calAnchor", (Long) get(a, "calAnchor") + dayOffset + 7L * weeks);
+        java.lang.reflect.Method rd = MainActivity.class.getDeclaredMethod("render");
+        rd.setAccessible(true); rd.invoke(a);
+        View root = (View) get(a, "root");
+        for (int pass = 0; pass < 4; pass++) {
+            root.measure(View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(h, View.MeasureSpec.EXACTLY));
+            root.layout(0, 0, w, h);
+            ShadowLooper.idleMainLooper();
+            fixHs(root);
+        }
+        snap(root, w, h, name);
+    }
+
     void school(String q, int w, int h, String name, boolean edit, String what) throws Exception {
         shabbat(2026, 11, 7, 10, 15);
         MainActivity a = sample(q);

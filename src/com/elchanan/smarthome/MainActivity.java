@@ -563,7 +563,7 @@ public class MainActivity extends Activity {
     /** Only on the dashboard (not in edit mode or settings), when it is on and there are photos. */
     private void maybeShowSaver() {
         if (!resumed || saver != null) return;
-        if (goodnight != null || quiet || batterySleep() || !onMain || editMode || schoolEdit || !store.saverOn || PhotoFrame.count(this) == 0) {
+        if (goodnight != null || quiet || batterySleep() || !onMain || editMode || schoolEdit || calendarOpen || !store.saverOn || PhotoFrame.count(this) == 0) {
             bumpIdle();
             return;
         }
@@ -618,6 +618,8 @@ public class MainActivity extends Activity {
             holidaySheet.dismiss();
         } else if (schoolSheet != null && schoolSheet.isShowing()) {
             schoolSheet.dismiss();
+        } else if (calendarOpen) {
+            closeCalendar();
         } else if (schoolOpen) {
             closeSchool();
         } else if (editMode) {
@@ -923,6 +925,7 @@ public class MainActivity extends Activity {
         schoolOpen = false;
         schoolEdit = false;
         schoolSheet = null;
+        calendarOpen = false;
         root = newRoot(bgFrom);
 
         LinearLayout page = new LinearLayout(this);
@@ -1040,6 +1043,10 @@ public class MainActivity extends Activity {
         onChip = null;
         if (schoolOpen) {
             buildSchool();
+            return;
+        }
+        if (calendarOpen) {
+            buildCalendar();
             return;
         }
 
@@ -1460,7 +1467,7 @@ public class MainActivity extends Activity {
     // ---------------- edit mode ----------------
 
     private void enterEdit() {
-        if (schoolOpen) return;   // the school menu has its own edit mode
+        if (schoolOpen || calendarOpen) return;   // the school menu has its own edit mode
         editMode = true;
         editResize = true;   // the header takes height from the tiles; no drag can be running yet
         if (headerBar != null) headerBar.setVisibility(View.VISIBLE);
@@ -2863,7 +2870,12 @@ public class MainActivity extends Activity {
         c.addView(row, rowLp);
         LinearLayout.LayoutParams plp = new LinearLayout.LayoutParams(-1, dp(shortScreen() ? 34 : 42));
         plp.topMargin = dp(shortScreen() ? 6 : 8);
-        c.addView(schoolPill(), plp);
+        LinearLayout pills = new LinearLayout(this);
+        LinearLayout.LayoutParams sp1 = new LinearLayout.LayoutParams(0, -1, 1), cp1 = new LinearLayout.LayoutParams(0, -1, 1);
+        cp1.setMarginStart(dp(8));
+        pills.addView(schoolPill(), sp1);
+        pills.addView(calendarPill(), cp1);
+        c.addView(pills, plp);
         LinearLayout.LayoutParams hlp = new LinearLayout.LayoutParams(-1, dp(shortScreen() ? 34 : 42));
         hlp.topMargin = dp(shortScreen() ? 6 : 8);
         c.addView(holidayPill(), hlp);
@@ -4135,6 +4147,75 @@ public class MainActivity extends Activity {
         lp.bottomMargin = dp(10);
         e.setLayoutParams(lp);
         return e;
+    }
+
+    // ---------------- calendar ----------------
+
+    private boolean calendarOpen;
+    private long calAnchor;
+
+    /** Today's Rata Die in Tel Aviv (the fixed clock of the screenshot renders when set). */
+    private long calToday() {
+        java.util.Calendar c = java.util.Calendar.getInstance(Shabbat.TZ, Locale.US);
+        if (ScreenSaver.fixedNow >= 0) c.setTimeInMillis(ScreenSaver.fixedNow);
+        return HebrewDate.rata(c.get(java.util.Calendar.YEAR), c.get(java.util.Calendar.MONTH) + 1, c.get(java.util.Calendar.DAY_OF_MONTH));
+    }
+
+    /** The "calendar" button, next to the school menu one. */
+    private View calendarPill() {
+        LinearLayout pill = new LinearLayout(this);
+        pill.setGravity(Gravity.CENTER);
+        pill.setPadding(dp(10), 0, dp(10), 0);
+        pill.setBackground(Glass.chip(pal, dp(22), density()));
+        pill.setContentDescription("לוח שנה עברי ולועזי");
+        pill.addView(Views.icon(this, "calendar", 18, pal.sub));
+        TextView label = Views.text(this, "לוח שנה", 14, pal.text, true);
+        label.setSingleLine(true);
+        label.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        shadow(label);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, -2);
+        lp.setMarginStart(dp(6));
+        pill.addView(label, lp);
+        pill.setOnClickListener(v -> {
+            if (!editMode) openCalendar();
+        });
+        return pill;
+    }
+
+    private void openCalendar() {
+        calendarOpen = true;
+        calAnchor = calToday();
+        render();
+    }
+
+    private void closeCalendar() {
+        calendarOpen = false;
+        render();
+    }
+
+    private void buildCalendar() {
+        CalendarScreen.build(this, pal, content, store.calendarView, calAnchor, calToday(), wide(), new CalendarScreen.Host() {
+            @Override public void back() { closeCalendar(); }
+            @Override public void setView(int view) {
+                store.calendarView = view;
+                store.save();
+                render();
+            }
+            @Override public void move(int step) {
+                calAnchor = CalendarScreen.step(store.calendarView, calAnchor, step);
+                render();
+            }
+            @Override public void today() {
+                calAnchor = calToday();
+                render();
+            }
+            @Override public void openDay(long rd) {
+                calAnchor = rd;
+                store.calendarView = CalendarScreen.DAY;
+                store.save();
+                render();
+            }
+        });
     }
 
     // ---------------- school menu ----------------

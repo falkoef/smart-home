@@ -1,0 +1,375 @@
+package com.elchanan.smarthome;
+
+import android.app.Activity;
+import android.graphics.Color;
+import android.view.Gravity;
+import android.view.View;
+import android.widget.FrameLayout;
+import android.widget.ImageView;
+import android.widget.LinearLayout;
+import android.widget.TextView;
+
+import java.util.List;
+
+/**
+ * The calendar screen (day / week / month views). Sorted by Gregorian date, every day shows both dates, the holidays
+ * and the times (Shabbat, yom tov, fasts) of {@link CalendarHolidays} and {@link CalendarTimes}. It only builds views:
+ * what to show comes from the arguments, and what a tap does goes back through {@link Host}.
+ */
+final class CalendarScreen {
+    private CalendarScreen() {}
+
+    static final int DAY = 0, WEEK = 1, MONTH = 2;
+
+    interface Host {
+        void back();
+
+        void setView(int view);
+
+        /** Step in units of the current view (-1 / +1). */
+        void move(int step);
+
+        void today();
+
+        /** A day was tapped: open it in the day view. */
+        void openDay(long rd);
+    }
+
+    private static final String[] WEEKDAYS = {"ראשון", "שני", "שלישי", "רביעי", "חמישי", "שישי", "שבת"};
+    private static final String[] MONTHS = {"ינואר", "פברואר", "מרץ", "אפריל", "מאי", "יוני", "יולי", "אוגוסט", "ספטמבר", "אוקטובר", "נובמבר", "דצמבר"};
+    private static final String[] VIEWS = {"יומי", "שבועי", "חודשי"};
+
+    /** Week start (Sunday) of the day. */
+    static long weekStart(long rd) {
+        return rd - HebrewDate.weekday(rd);
+    }
+
+    static String gregorianMonth(int m) {
+        return MONTHS[m - 1];
+    }
+
+    /** The title of the shown period: "7–13 דצמבר 2026 · כ״ז כסלו – ד׳ טבת תשפ״ז". */
+    static String title(int view, long anchor) {
+        int[] g = HebrewDate.gregorian(anchor);
+        if (view == MONTH) {
+            long first = HebrewDate.rata(g[0], g[1], 1), last = first + monthDays(g[0], g[1]) - 1;
+            return MONTHS[g[1] - 1] + " " + g[0] + " · " + hebrewSpan(first, last);
+        }
+        if (view == DAY) {
+            return "יום " + WEEKDAYS[HebrewDate.weekday(anchor)] + ", " + g[2] + " " + MONTHS[g[1] - 1] + " " + g[0] + " · " + HebrewDate.full(HebrewDate.hebrew(anchor));
+        }
+        long s = weekStart(anchor), e = s + 6;
+        int[] a = HebrewDate.gregorian(s), b = HebrewDate.gregorian(e);
+        String greg = a[1] == b[1] ? "\u2066" + a[2] + "–" + b[2] + "\u2069 " + MONTHS[b[1] - 1] + " " + b[0]
+                : a[2] + " " + MONTHS[a[1] - 1] + (a[0] == b[0] ? "" : " " + a[0]) + " – " + b[2] + " " + MONTHS[b[1] - 1] + " " + b[0];
+        return greg + " · " + hebrewSpan(s, e);
+    }
+
+    /** "כסלו – טבת תשפ״ז" for a span of days (one month name if it stays in one month). */
+    private static String hebrewSpan(long s, long e) {
+        int[] a = HebrewDate.hebrew(s), b = HebrewDate.hebrew(e);
+        if (a[0] == b[0] && a[1] == b[1]) return HebrewDate.monthName(b[0], b[1]) + " " + HebrewDate.gimatria(b[0] % 1000);
+        String left = HebrewDate.monthName(a[0], a[1]), right = HebrewDate.monthName(b[0], b[1]);
+        return a[0] == b[0] ? left + " – " + right + " " + HebrewDate.gimatria(b[0] % 1000)
+                : left + " " + HebrewDate.gimatria(a[0] % 1000) + " – " + right + " " + HebrewDate.gimatria(b[0] % 1000);
+    }
+
+    static int monthDays(int y, int m) {
+        return (int) (HebrewDate.rata(m == 12 ? y + 1 : y, m == 12 ? 1 : m + 1, 1) - HebrewDate.rata(y, m, 1));
+    }
+
+    /** The new anchor after stepping: a day, a week or a month. */
+    static long step(int view, long anchor, int n) {
+        if (view == DAY) return anchor + n;
+        if (view == WEEK) return anchor + 7L * n;
+        int[] g = HebrewDate.gregorian(anchor);
+        int m = g[1] - 1 + n, y = g[0] + Math.floorDiv(m, 12);
+        m = Math.floorMod(m, 12) + 1;
+        return HebrewDate.rata(y, m, Math.min(g[2], monthDays(y, m)));
+    }
+
+    // ---------------- building ----------------
+
+    private static int dp(Activity a, float v) {
+        return Views.dp(a, v);
+    }
+
+    private static TextView button(Activity a, Palette pal, String text, boolean accent, boolean wide, View.OnClickListener click) {
+        return button(a, pal, text, accent, wide ? 16 : 14, wide, click);
+    }
+
+    private static TextView button(Activity a, Palette pal, String text, boolean accent, int sp, boolean wide, View.OnClickListener click) {
+        TextView b = Views.text(a, text, sp, accent ? Color.WHITE : pal.text, true);
+        b.setGravity(Gravity.CENTER);
+        b.setSingleLine(true);
+        b.setPadding(dp(a, wide ? 18 : 12), 0, dp(a, wide ? 18 : 12), 0);
+        b.setBackground(accent ? Glass.accentPill(pal, dp(a, 26), a.getResources().getDisplayMetrics().density)
+                : Glass.chip(pal, dp(a, 26), a.getResources().getDisplayMetrics().density));
+        b.setOnClickListener(click);
+        return b;
+    }
+
+    /** Adds the whole screen (header, view switch, body) to {@code content}. */
+    static void build(Activity a, Palette pal, LinearLayout content, int view, long anchor, long today, boolean wide, Host host) {
+        float density = a.getResources().getDisplayMetrics().density;
+        int bh = dp(a, wide ? 52 : 46);
+
+        LinearLayout head = new LinearLayout(a);
+        head.setGravity(Gravity.CENTER_VERTICAL);
+        FrameLayout back = new FrameLayout(a);
+        back.setBackground(Glass.card(pal, dp(a, 26), density));
+        ImageView bi = Views.icon(a, "back", 24, pal.text);
+        bi.setScaleX(-1f);
+        back.addView(bi, new FrameLayout.LayoutParams(dp(a, 24), dp(a, 24), Gravity.CENTER));
+        back.setContentDescription("חזרה לדשבורד");
+        back.setOnClickListener(v -> host.back());
+        head.addView(back, new LinearLayout.LayoutParams(bh, bh));
+        TextView t = Views.text(a, "לוח שנה", wide ? 26 : 21, pal.text, true);
+        t.setPadding(dp(a, 14), 0, dp(a, 8), 0);
+        if (pal.dark) t.setShadowLayer(dp(a, 2), 0, dp(a, 1), pal.shadow);
+        head.addView(t, new LinearLayout.LayoutParams(0, -2, 1));
+        for (int v = 0; v < 3; v++) {
+            final int vv = v;
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, bh);
+            if (v > 0) lp.setMarginStart(dp(a, 6));
+            head.addView(button(a, pal, VIEWS[v], v == view, wide, x -> host.setView(vv)), lp);
+        }
+        content.addView(head, new LinearLayout.LayoutParams(-1, -2));
+
+        LinearLayout nav = new LinearLayout(a);
+        nav.setGravity(Gravity.CENTER_VERTICAL);
+        int nh = dp(a, wide ? 46 : 42);
+        // In RTL "previous" is on the right.
+        nav.addView(button(a, pal, "›", false, 30, wide, x -> host.move(-1)), new LinearLayout.LayoutParams(dp(a, wide ? 56 : 48), nh));
+        TextView ttl = Views.text(a, title(view, anchor), wide ? 19 : 14, pal.text, true);
+        ttl.setGravity(Gravity.CENTER);
+        ttl.setMaxLines(2);
+        if (pal.dark) ttl.setShadowLayer(dp(a, 2), 0, dp(a, 1), pal.shadow);
+        nav.addView(ttl, new LinearLayout.LayoutParams(0, -2, 1));
+        nav.addView(button(a, pal, "‹", false, 30, wide, x -> host.move(1)), new LinearLayout.LayoutParams(dp(a, wide ? 56 : 48), nh));
+        LinearLayout.LayoutParams todayLp = new LinearLayout.LayoutParams(-2, nh);
+        todayLp.setMarginStart(dp(a, 8));
+        nav.addView(button(a, pal, "היום", false, wide, x -> host.today()), todayLp);
+        LinearLayout.LayoutParams navLp = new LinearLayout.LayoutParams(-1, -2);
+        navLp.topMargin = dp(a, 8);
+        content.addView(nav, navLp);
+
+        LinearLayout.LayoutParams bodyLp = new LinearLayout.LayoutParams(-1, 0, 1);
+        bodyLp.topMargin = dp(a, 8);
+        if (view == MONTH) content.addView(month(a, pal, anchor, today, wide, host), bodyLp);
+        else if (view == DAY) content.addView(dayCard(a, pal, anchor, today, wide, true, host), bodyLp);
+        else content.addView(wide ? week(a, pal, anchor, today, wide, host) : weekList(a, pal, anchor, today, host), bodyLp);
+    }
+
+    private static int kindColor(Palette pal, int kind) {
+        switch (kind) {
+            case CalendarHolidays.CHAG: return pal.accent;
+            case CalendarHolidays.FAST: return pal.error;
+            case CalendarHolidays.MOED: return pal.good;
+            default: return pal.sub;
+        }
+    }
+
+    private static String ltr(String s) {
+        return "⁦" + s + "⁩";
+    }
+
+    private static View week(Activity a, Palette pal, long anchor, long today, boolean wide, Host host) {
+        LinearLayout row = new LinearLayout(a);
+        row.setBaselineAligned(false);
+        long start = weekStart(anchor);
+        for (int i = 0; i < 7; i++) {
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, -1, 1);
+            if (i > 0) lp.setMarginStart(dp(a, wide ? 8 : 4));
+            row.addView(dayCard(a, pal, start + i, today, wide, false, host), lp);
+        }
+        return row;
+    }
+
+    /** The week on a narrow (portrait) screen: one row per day, Sunday on top. */
+    private static View weekList(Activity a, Palette pal, long anchor, long today, Host host) {
+        float density = a.getResources().getDisplayMetrics().density;
+        android.widget.ScrollView sv = new android.widget.ScrollView(a);
+        sv.setVerticalScrollBarEnabled(false);
+        LinearLayout box = new LinearLayout(a);
+        box.setOrientation(LinearLayout.VERTICAL);
+        long start = weekStart(anchor);
+        for (int i = 0; i < 7; i++) {
+            long rd = start + i;
+            int[] g = HebrewDate.gregorian(rd), h = HebrewDate.hebrew(rd);
+            boolean rest = CalendarHolidays.isRest(rd), isToday = rd == today;
+            LinearLayout row = new LinearLayout(a);
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            row.setPadding(dp(a, 12), dp(a, 8), dp(a, 12), dp(a, 8));
+            android.graphics.drawable.GradientDrawable bg = Glass.card(pal, dp(a, 16), density);
+            if (isToday) bg.setStroke(dp(a, 2), pal.accent);
+            row.setBackground(bg);
+            row.setOnClickListener(v -> host.openDay(rd));
+            LinearLayout date = new LinearLayout(a);
+            date.setOrientation(LinearLayout.VERTICAL);
+            date.setGravity(Gravity.CENTER);
+            TextView wd = Views.text(a, WEEKDAYS[HebrewDate.weekday(rd)], 14, rest ? pal.accent : pal.text, true);
+            wd.setGravity(Gravity.CENTER);
+            date.addView(wd, new LinearLayout.LayoutParams(-1, -2));
+            TextView gd = Views.text(a, g[2] + " " + MONTHS[g[1] - 1], 17, isToday ? pal.accent : pal.text, true);
+            gd.setGravity(Gravity.CENTER);
+            date.addView(gd, new LinearLayout.LayoutParams(-1, -2));
+            TextView hd = Views.text(a, HebrewDate.gimatria(h[2]) + " " + HebrewDate.monthName(h[0], h[1]), 13, pal.sub, false);
+            hd.setGravity(Gravity.CENTER);
+            date.addView(hd, new LinearLayout.LayoutParams(-1, -2));
+            row.addView(date, new LinearLayout.LayoutParams(dp(a, 104), -2));
+            LinearLayout info = new LinearLayout(a);
+            info.setOrientation(LinearLayout.VERTICAL);
+            info.setPadding(dp(a, 10), 0, 0, 0);
+            for (CalendarHolidays.Item it : CalendarHolidays.forRata(rd)) {
+                info.addView(Views.text(a, it.name, 15, kindColor(pal, it.kind), it.kind != CalendarHolidays.ROSH_CHODESH), new LinearLayout.LayoutParams(-1, -2));
+            }
+            int omer = CalendarHolidays.omerDay(rd);
+            if (omer > 0) info.addView(Views.text(a, "עומר " + omer, 13, pal.sub, false), new LinearLayout.LayoutParams(-1, -2));
+            for (CalendarTimes.Time tm : CalendarTimes.forRata(rd)) {
+                info.addView(Views.text(a, tm.label + " " + ltr(tm.hhmm()), 13, pal.text, false), new LinearLayout.LayoutParams(-1, -2));
+            }
+            row.addView(info, new LinearLayout.LayoutParams(0, -2, 1));
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
+            if (i > 0) lp.topMargin = dp(a, 6);
+            box.addView(row, lp);
+        }
+        sv.addView(box, new FrameLayout.LayoutParams(-1, -2));
+        return sv;
+    }
+
+    /** One day as a card: weekday, Gregorian and Hebrew dates, holidays, omer, times. {@code big}: the day view. */
+    private static View dayCard(Activity a, Palette pal, long rd, long today, boolean wide, boolean big, Host host) {
+        float density = a.getResources().getDisplayMetrics().density;
+        int[] g = HebrewDate.gregorian(rd), h = HebrewDate.hebrew(rd);
+        boolean rest = CalendarHolidays.isRest(rd), isToday = rd == today;
+        LinearLayout c = new LinearLayout(a);
+        c.setOrientation(LinearLayout.VERTICAL);
+        int pad = dp(a, big ? 18 : wide ? 8 : 4);
+        c.setPadding(pad, pad, pad, pad);
+        android.graphics.drawable.GradientDrawable bg = Glass.card(pal, dp(a, big ? 20 : 14), density);
+        if (isToday) bg.setStroke(dp(a, 2), pal.accent);
+        c.setBackground(bg);
+        if (!big) c.setOnClickListener(v -> host.openDay(rd));
+
+        int s1 = big ? 22 : wide ? 15 : 11, s2 = big ? 18 : wide ? 13 : 10, s3 = big ? 17 : wide ? 12 : 9;
+        TextView wd = Views.text(a, WEEKDAYS[HebrewDate.weekday(rd)], s1, rest ? pal.accent : pal.text, true);
+        wd.setGravity(Gravity.CENTER);
+        wd.setSingleLine(true);
+        c.addView(wd, new LinearLayout.LayoutParams(-1, -2));
+        String gdate = g[2] + (big || g[2] == 1 ? " " + MONTHS[g[1] - 1] : "");
+        TextView gd = Views.text(a, gdate, big ? 34 : wide ? 24 : 16, isToday ? pal.accent : pal.text, true);
+        gd.setGravity(Gravity.CENTER);
+        gd.setSingleLine(true);
+        c.addView(gd, new LinearLayout.LayoutParams(-1, -2));
+        String hdate = HebrewDate.gimatria(h[2]) + (h[2] == 1 || big ? " " + HebrewDate.monthName(h[0], h[1]) : "");
+        TextView hd = Views.text(a, hdate, s2, pal.sub, false);
+        hd.setGravity(Gravity.CENTER);
+        hd.setSingleLine(true);
+        c.addView(hd, new LinearLayout.LayoutParams(-1, -2));
+
+        int gap = dp(a, big ? 8 : 5);
+        for (CalendarHolidays.Item it : CalendarHolidays.forRata(rd)) {
+            TextView t = Views.text(a, it.name, s3 + (big ? 2 : 0), kindColor(pal, it.kind), it.kind != CalendarHolidays.ROSH_CHODESH);
+            t.setGravity(Gravity.CENTER);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
+            lp.topMargin = gap;
+            c.addView(t, lp);
+        }
+        int omer = CalendarHolidays.omerDay(rd);
+        if (omer > 0) {
+            TextView t = Views.text(a, big ? omerText(omer) : "עומר " + omer, s3, pal.sub, false);
+            t.setGravity(Gravity.CENTER);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
+            lp.topMargin = gap;
+            c.addView(t, lp);
+        }
+        List<CalendarTimes.Time> times = CalendarTimes.forRata(rd);
+        for (CalendarTimes.Time tm : times) {
+            TextView t = Views.text(a, tm.label + " " + ltr(tm.hhmm()), s3, pal.text, false);
+            t.setGravity(Gravity.CENTER);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
+            lp.topMargin = gap;
+            c.addView(t, lp);
+        }
+        return c;
+    }
+
+    /** "יום 12 לעומר · שבוע אחד ו-5 ימים". */
+    static String omerText(int n) {
+        String s = "היום " + n + " לעומר";
+        int w = n / 7, d = n % 7;
+        if (w == 0) return s;
+        String weeks = w == 1 ? "שבוע אחד" : w + " שבועות";
+        return s + " · " + weeks + (d == 0 ? "" : " ו-" + (d == 1 ? "יום אחד" : d + " ימים"));
+    }
+
+    private static View month(Activity a, Palette pal, long anchor, long today, boolean wide, Host host) {
+        int[] g = HebrewDate.gregorian(anchor);
+        long first = HebrewDate.rata(g[0], g[1], 1);
+        long gridStart = weekStart(first);
+        int days = monthDays(g[0], g[1]);
+        int rows = (int) Math.ceil((HebrewDate.weekday(first) + days) / 7.0);
+        float density = a.getResources().getDisplayMetrics().density;
+        LinearLayout box = new LinearLayout(a);
+        box.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout names = new LinearLayout(a);
+        for (int i = 0; i < 7; i++) {
+            TextView t = Views.text(a, WEEKDAYS[i], wide ? 15 : 11, i == 6 ? pal.accent : pal.sub, true);
+            t.setGravity(Gravity.CENTER);
+            names.addView(t, new LinearLayout.LayoutParams(0, -2, 1));
+        }
+        box.addView(names, new LinearLayout.LayoutParams(-1, -2));
+        for (int r = 0; r < rows; r++) {
+            LinearLayout row = new LinearLayout(a);
+            row.setBaselineAligned(false);
+            for (int i = 0; i < 7; i++) {
+                long rd = gridStart + r * 7L + i;
+                boolean inMonth = rd >= first && rd < first + days;
+                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, -1, 1);
+                lp.setMargins(dp(a, 2), dp(a, 2), dp(a, 2), dp(a, 2));
+                row.addView(monthCell(a, pal, rd, today, inMonth, wide, density, host), lp);
+            }
+            box.addView(row, new LinearLayout.LayoutParams(-1, 0, 1));
+        }
+        return box;
+    }
+
+    private static View monthCell(Activity a, Palette pal, long rd, long today, boolean inMonth, boolean wide, float density, Host host) {
+        int[] g = HebrewDate.gregorian(rd), h = HebrewDate.hebrew(rd);
+        boolean rest = CalendarHolidays.isRest(rd);
+        LinearLayout c = new LinearLayout(a);
+        c.setOrientation(LinearLayout.VERTICAL);
+        c.setPadding(dp(a, wide ? 8 : 3), dp(a, wide ? 4 : 2), dp(a, wide ? 8 : 3), dp(a, 2));
+        android.graphics.drawable.GradientDrawable bg = Glass.card(pal, dp(a, 10), density);
+        if (rd == today) bg.setStroke(dp(a, 2), pal.accent);
+        c.setBackground(bg);
+        c.setAlpha(inMonth ? 1f : 0.45f);
+        c.setOnClickListener(v -> host.openDay(rd));
+        LinearLayout top = new LinearLayout(a);
+        top.setGravity(Gravity.CENTER_VERTICAL);
+        TextView gd = Views.text(a, String.valueOf(g[2]), wide ? 18 : 13, rd == today ? pal.accent : rest ? pal.accent : pal.text, true);
+        top.addView(gd, new LinearLayout.LayoutParams(0, -2, 1));
+        TextView hd = Views.text(a, HebrewDate.gimatria(h[2]) + (h[2] == 1 ? " " + HebrewDate.monthName(h[0], h[1]) : ""), wide ? 12 : 9, pal.sub, false);
+        hd.setSingleLine(true);
+        top.addView(hd, new LinearLayout.LayoutParams(-2, -2));
+        c.addView(top, new LinearLayout.LayoutParams(-1, -2));
+        int shown = 0;
+        for (CalendarHolidays.Item it : CalendarHolidays.forRata(rd)) {
+            if (shown++ >= 2) break;
+            TextView t = Views.text(a, wide ? it.name : "●", wide ? 12 : 9, kindColor(pal, it.kind), false);   // narrow cells: a coloured dot, the names are in the week and day views
+            t.setSingleLine(true);
+            t.setEllipsize(android.text.TextUtils.TruncateAt.END);
+            c.addView(t, new LinearLayout.LayoutParams(-1, -2));
+        }
+        if (HebrewDate.weekday(rd) == 5 || (CalendarHolidays.isRest(rd + 1) && !rest)) {
+            List<CalendarTimes.Time> ts = CalendarTimes.forRata(rd);
+            if (!ts.isEmpty()) {
+                TextView t = Views.text(a, ltr(ts.get(0).hhmm()) + " 🕯", wide ? 12 : 9, pal.text, false);
+                t.setSingleLine(true);
+                c.addView(t, new LinearLayout.LayoutParams(-1, -2));
+            }
+        }
+        return c;
+    }
+}
