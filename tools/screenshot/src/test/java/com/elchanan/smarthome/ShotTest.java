@@ -193,6 +193,71 @@ public class ShotTest {
         java.util.TimeZone.setDefault(DEFAULT_TZ);
     }
 
+    /** Moves inside the calendar (days, views) and the school menu (days) as video frames; tools/screenshot/video.sh withinVideoFrames WITHIN_VIDEO within. */
+    @Test public void withinVideoFrames() throws Exception {
+        org.junit.Assume.assumeTrue("WITHIN_VIDEO=1 only", "1".equals(System.getenv("WITHIN_VIDEO")));
+        final int w = 1920, h = 1040, ow = 1280, oh = 692;
+        shabbat(2026, 11, 12, 11, 59);
+        MainActivity a = sample("iw-w960dp-h520dp-land-xhdpi");
+        UiStore st = (UiStore) get(a, "store");
+        CalendarEvents ce = new CalendarEvents();
+        ce.add("אסיפת הורים", HebrewDate.rata(2026, 12, 7), CalendarEvents.ALL_DAY);
+        ce.add("חוג כדורגל", HebrewDate.rata(2026, 12, 9), 17 * 60);
+        st.calendarEvents = ce.toJson();
+        java.lang.reflect.Method sm = MainActivity.class.getDeclaredMethod("showMain", boolean.class);
+        java.lang.reflect.Method oc = MainActivity.class.getDeclaredMethod("openCalendar");
+        java.lang.reflect.Method cc = MainActivity.class.getDeclaredMethod("closeCalendar");
+        java.lang.reflect.Method os = MainActivity.class.getDeclaredMethod("openSchool");
+        java.lang.reflect.Method sl = MainActivity.class.getDeclaredMethod("slide", int.class, Runnable.class);
+        java.lang.reflect.Method rd = MainActivity.class.getDeclaredMethod("render");
+        for (java.lang.reflect.Method m : new java.lang.reflect.Method[]{sm, oc, cc, os, sl, rd}) m.setAccessible(true);
+        sm.invoke(a, false);
+        settle(a, w, h);
+        java.io.File out = new java.io.File(System.getProperty("shot.dir", "target"), "within"); out.mkdirs();
+        for (java.io.File f : out.listFiles()) f.delete();
+        int[] n = {0};
+        View stage = a.findViewById(android.R.id.content);
+        oc.invoke(a);
+        ((PageSlide) get(a, "pageSlide")).finish();
+        // each step is a state change inside the page, run through the same slide() the screen uses
+        Object[][] steps = {
+            {"לוח שנה: יום הבא", 1, (Runnable) () -> { try { set(a, "calDayOnce", true); set(a, "calAnchor", (Long) get(a, "calAnchor") + 1); rd.invoke(a); } catch (Exception e) { throw new RuntimeException(e); } }},
+            {"לוח שנה: יום קודם", -1, (Runnable) () -> { try { set(a, "calAnchor", (Long) get(a, "calAnchor") - 1); rd.invoke(a); } catch (Exception e) { throw new RuntimeException(e); } }},
+            {"לוח שנה: מעבר לתצוגת שבוע", 1, (Runnable) () -> { try { set(a, "calDayOnce", false); st.calendarView = CalendarScreen.WEEK; rd.invoke(a); } catch (Exception e) { throw new RuntimeException(e); } }},
+            {"לוח שנה: מעבר לתצוגת חודש", 1, (Runnable) () -> { try { st.calendarView = CalendarScreen.MONTH; rd.invoke(a); } catch (Exception e) { throw new RuntimeException(e); } }},
+            {"לוח שנה: חודש הבא", 1, (Runnable) () -> { try { set(a, "calAnchor", CalendarScreen.step(CalendarScreen.MONTH, (Long) get(a, "calAnchor"), 1)); rd.invoke(a); } catch (Exception e) { throw new RuntimeException(e); } }},
+            {"לוח שנה: חזרה לתצוגת יום", -1, (Runnable) () -> { try { st.calendarView = CalendarScreen.DAY; rd.invoke(a); } catch (Exception e) { throw new RuntimeException(e); } }},
+        };
+        for (Object[] step : steps) play(a, stage, sl, step, w, h, ow, oh, out, n);
+        cc.invoke(a);
+        ((PageSlide) get(a, "pageSlide")).finish();
+        os.invoke(a);
+        ((PageSlide) get(a, "pageSlide")).finish();
+        set(a, "schoolDay", 0);
+        rd.invoke(a);
+        Object[][] school = {
+            {"בית ספר: יום ראשון ← שלישי", 1, (Runnable) () -> { try { set(a, "schoolDay", 2); rd.invoke(a); } catch (Exception e) { throw new RuntimeException(e); } }},
+            {"בית ספר: שלישי ← חמישי", 1, (Runnable) () -> { try { set(a, "schoolDay", 4); rd.invoke(a); } catch (Exception e) { throw new RuntimeException(e); } }},
+            {"בית ספר: חמישי ← שני", -1, (Runnable) () -> { try { set(a, "schoolDay", 1); rd.invoke(a); } catch (Exception e) { throw new RuntimeException(e); } }},
+        };
+        for (Object[] step : school) play(a, stage, sl, step, w, h, ow, oh, out, n);
+        ScreenSaver.fixedNow = -1;
+        java.util.TimeZone.setDefault(DEFAULT_TZ);
+    }
+
+    static void play(MainActivity a, View stage, java.lang.reflect.Method slide, Object[] step, int w, int h, int ow, int oh, java.io.File out, int[] n) throws Exception {
+        settle(a, w, h);
+        hold(stage, w, h, ow, oh, out, n, "", 8);
+        slide.invoke(a, step[1], step[2]);
+        PageSlide ps = (PageSlide) get(a, "pageSlide");
+        org.junit.Assert.assertNotNull("no slide for " + step[0], ps);
+        ps.freeze();
+        for (int k = 0; k <= 14; k++) { ps.setProgress(k / 14f); frame(stage, w, h, ow, oh, out, n, (String) step[0]); }
+        ps.finish();
+        settle(a, w, h);
+        hold(stage, w, h, ow, oh, out, n, "", 4);
+    }
+
     static RollClock findRoll(View v) {
         if (v instanceof RollClock) return (RollClock) v;
         if (v instanceof android.view.ViewGroup) {

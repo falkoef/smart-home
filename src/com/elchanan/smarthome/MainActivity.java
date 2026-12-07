@@ -4808,25 +4808,27 @@ public class MainActivity extends Activity {
         CalendarScreen.build(this, pal, content, calDayOnce ? CalendarScreen.DAY : store.calendarView, calAnchor, calToday(), wide(), calListOpen, new CalendarScreen.Host() {
             @Override public void back() { closeCalendar(); }
             @Override public void setView(int view) {
+                int from = calDayOnce ? CalendarScreen.DAY : store.calendarView;
                 calDayOnce = false;
                 calListOpen = false;
                 store.calendarView = view;
                 store.save();
-                render();
+                slide(Integer.compare(view, from), MainActivity.this::render);   // day -> week -> month: left; back: right
             }
             @Override public void move(int step) {
                 calAnchor = CalendarScreen.step(calDayOnce ? CalendarScreen.DAY : store.calendarView, calAnchor, step);
-                render();
+                slide(Integer.compare(step, 0), MainActivity.this::render);   // the arrows: next moves the page to the left
             }
             @Override public void today() {
+                long was = calAnchor;
                 calAnchor = calToday();
-                render();
+                slide(Long.compare(calAnchor, was), MainActivity.this::render);
             }
             @Override public void openDay(long rd) {
                 calListOpen = false;
                 calAnchor = rd;
                 calDayOnce = true;   // shown once, not saved as the chosen view
-                render();
+                slide(1, MainActivity.this::render);
             }
             @Override public List<CalendarEvents.Event> eventsOn(long rd) { return calEvents().on(rd); }
             @Override public List<FamilyEvents.Occurrence> familyOn(long rd) { return family().on(rd); }
@@ -4997,8 +4999,9 @@ public class MainActivity extends Activity {
                 tab.setContentDescription(SchoolMenu.DAYS[d] + ", יש ארוחות שלא מולאו");
             }
             tab.setOnClickListener(v -> {
+                int was = schoolDay;
                 schoolDay = dd;
-                render();
+                slide(Integer.compare(dd, was), this::render);   // a later day is further to the left in the tab row
             });
             LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(0, dp(wide ? 46 : 42), 1);
             if (d > 0) tlp.setMarginStart(dp(wide ? 8 : 5));

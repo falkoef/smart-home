@@ -10,6 +10,7 @@ description: Make an mp4 that shows an animation or a flow of the smart-home app
 ## קיימים כבר
 - `tools/screenshot/transition-video.sh [out.mp4]`: מעברי דפים (פתיחה מימין לשמאל, סגירה משמאל לימין).
 - `tools/screenshot/motion-video.sh [out.mp4]`: גלגול ספרות השעון ויציאות משומר המסך.
+- `tools/screenshot/within-video.sh [out.mp4]`: מעברים בתוך לוח השנה (יום, שבוע, חודש) ובתפריט בית ספר (ימים).
 
 ## סרטון חדש
 1. בודקים ב-`ShotTest.java` את `transitionVideoFrames` ו-`motionVideoFrames` כדוגמה. הבדיקה:
