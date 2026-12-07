@@ -68,8 +68,18 @@ final class NewsFeed {
         if (head.contains("<!DOCTYPE") || head.contains("<!ENTITY")) throw new Exception("DOCTYPE");
         DocumentBuilderFactory f = DocumentBuilderFactory.newInstance();
         f.setNamespaceAware(false);
-        f.setXIncludeAware(false);
-        f.setExpandEntityReferences(false);
+        // Android's parser throws UnsupportedOperationException ("This parser does not support specification
+        // "Unknown" version "0.0"") from these two; it has no XInclude and no external entities anyway.
+        try {
+            f.setXIncludeAware(false);
+        } catch (UnsupportedOperationException ignored) {
+            // not supported, and not needed
+        }
+        try {
+            f.setExpandEntityReferences(false);
+        } catch (UnsupportedOperationException ignored) {
+            // same
+        }
         // No DTD at all: nothing from the network or the disk can be pulled in by a feed.
         try {
             f.setFeature("http://apache.org/xml/features/disallow-doctype-decl", true);
