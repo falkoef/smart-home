@@ -149,7 +149,9 @@ public class ShotTest {
         s.measure(View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(h, View.MeasureSpec.EXACTLY));
         s.layout(0, 0, w, h);
         s.start();
-        for (int i = 0; i < 40; i++) { Thread.sleep(50); ShadowLooper.idleMainLooper(); }
+        // Wait (at most 2 s) until the first photo is on screen, instead of a fixed 2 s sleep.
+        Object[] shown = (Object[]) get(s, "shown");
+        for (int i = 0; i < 100 && shown[0] == null && shown[1] == null; i++) { Thread.sleep(20); ShadowLooper.idleMainLooper(); }
         ShadowLooper.idleMainLooper(2, java.util.concurrent.TimeUnit.SECONDS);
         fixHs(s);
         snap(s, w, h, name);

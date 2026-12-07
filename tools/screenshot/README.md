@@ -21,12 +21,12 @@ tools/screenshot/run.sh [תיקיית-פלט]    # ברירת מחדל: tools/sc
 
 ההרצה הראשונה מורידה כ-300MB (Robolectric ו-android-all) ל-`~/.cache/smarthome-shots`. הקבצים האלה לא ב-repo
 (גדולים מדי ל-GitHub, ו-jar כבר דחוס אז זיפ לא עוזר), ו-`prefetch.sh` מוריד אותם, עם ניסיונות חוזרים ומראות כש-Maven Central מחזיר 429.
-הרצה מלאה עם מטמון חם לוקחת כ-85 שניות.
+הרצה מלאה עם מטמון חם לוקחת כ-30 שניות.
 
 ### הרצה חלקית, הכנה מראש ועזרים
 
 ```bash
-SHOT_TEST='ShotTest#saverHanukkah*' tools/screenshot/run.sh   # רק הבדיקות שמתאימות (תחביר mvn -Dtest), כ-20 שניות
+SHOT_TEST='ShotTest#saverHanukkah*' tools/screenshot/run.sh   # רק הבדיקות שמתאימות (תחביר mvn -Dtest), כ-12 שניות
 PREFETCH_WARM=1 tools/screenshot/prefetch.sh                  # רק הכנה: משאבים, jars, והרצת בדיקה אחת שמחממת את Maven
 tools/screenshot/montage.sh out.png [-c x,y,w,h] קבצים...      # פס חתוך מכל צילום, בתמונה אחת (ברירת מחדל: פס עליון של טאבלט)
 tools/check.sh                                                # בדיקות לוגיקה + build.sh במקביל, ואחר כך הצילומים

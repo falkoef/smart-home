@@ -68,5 +68,5 @@ if [ "${PREFETCH_WARM:-}" = 1 ]; then
   done
   # for test/run.sh as well
   JSON="${JSON_JAR:-/tmp/json-java.jar}"
-  [ -f "$JSON" ] || curl -fsSL --retry 3 --retry-all-errors -o "$JSON" https://repo1.maven.org/maven2/org/json/json/20240303/json-20240303.jar || true
+  [ -f "$JSON" ] || { curl -fsSL --retry 3 --retry-all-errors -o "$JSON.part" https://repo1.maven.org/maven2/org/json/json/20240303/json-20240303.jar && mv "$JSON.part" "$JSON"; } || true
 fi
