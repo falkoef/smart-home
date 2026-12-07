@@ -183,8 +183,14 @@ final class SharedAlbum {
         Batch b = new Batch();
         if (have.isEmpty() && fresh.isEmpty()) {
             b.reset = !unique.isEmpty();
-            java.util.Collections.shuffle(unique, rnd);
-            for (String name : unique) {
+            // The photos on disk are the batch that just ended: they come last, so a new round does not open
+            // with them (only a small album needs them to fill the batch).
+            List<String> other = new ArrayList<>(), last = new ArrayList<>();
+            for (String name : unique) (onDisk.contains(name) ? last : other).add(name);
+            java.util.Collections.shuffle(other, rnd);
+            java.util.Collections.shuffle(last, rnd);
+            other.addAll(last);
+            for (String name : other) {
                 if (b.chosen.size() >= n) break;
                 b.chosen.add(name);
             }
@@ -195,6 +201,61 @@ final class SharedAlbum {
         for (String name : have) if (b.chosen.size() < n) b.chosen.add(name);
         for (String name : fresh) if (b.chosen.size() < n) b.chosen.add(name);
         return b;
+    }
+
+    /** The next batch is fetched while this many photos (or fewer) are still waiting, so the saver never runs dry. */
+    static final int PREFETCH_LEFT = 4;
+
+    /**
+     * Time for the next batch (given the photos on disk and the history): no photos, every photo shown, or only
+     * {@link #PREFETCH_LEFT} waiting while some already shown can be replaced. The download then runs while the
+     * last ones are on screen, instead of the shown ones coming round again until it ends. When nothing on disk
+     * is shown yet there is nothing to replace, so a nearly used-up album does not sync over and over.
+     */
+    static boolean syncDue(java.util.Collection<String> onDisk, java.util.Set<String> shown) {
+        if (onDisk.isEmpty()) return true;
+        int waiting = 0;
+        for (String n : onDisk) if (!shown.contains(n)) waiting++;
+        return waiting == 0 || (waiting <= PREFETCH_LEFT && waiting < onDisk.size());
+    }
+
+    /**
+     * After a new round starts ({@link Batch#reset}) the history is cleared, but the photos of the new batch that
+     * the saver already showed while it was downloading ({@code now} minus {@code before}) stay in it.
+     */
+    static java.util.Set<String> keptAfterReset(java.util.Set<String> now, java.util.Set<String> before,
+                                                java.util.Set<String> batch) {
+        java.util.Set<String> keep = new java.util.HashSet<>();
+        for (String n : now) if (!before.contains(n) && batch.contains(n)) keep.add(n);
+        return keep;
+    }
+
+    /**
+     * True if the downloaded picture is whole: a JPEG ends with its end marker, a PNG with IEND, a GIF with ';',
+     * and a WebP is as long as its header says. A download cut off on the way would otherwise stay on disk as a
+     * photo the saver can never show.
+     */
+    static boolean isComplete(byte[] b) {
+        if (b == null || b.length < 12) return false;
+        int len = b.length;
+        if ((b[0] & 0xFF) == 0xFF && (b[1] & 0xFF) == 0xD8) {
+            for (int i = len - 2; i >= Math.max(2, len - 512); i--) {
+                if ((b[i] & 0xFF) == 0xFF && (b[i + 1] & 0xFF) == 0xD9) return true;
+            }
+            return false;
+        }
+        if ((b[0] & 0xFF) == 0x89 && b[1] == 'P') {
+            for (int i = len - 4; i >= Math.max(8, len - 64); i--) {
+                if (b[i] == 'I' && b[i + 1] == 'E' && b[i + 2] == 'N' && b[i + 3] == 'D') return true;
+            }
+            return false;
+        }
+        if (b[0] == 'G' && b[1] == 'I' && b[2] == 'F') return b[len - 1] == 0x3B;
+        if (b[0] == 'R' && b[1] == 'I' && b[2] == 'F' && b[3] == 'F') {
+            long size = (b[4] & 0xFFL) | (b[5] & 0xFFL) << 8 | (b[6] & 0xFFL) << 16 | (b[7] & 0xFFL) << 24;
+            return size + 8 <= len;
+        }
+        return false;
     }
 
     /**
