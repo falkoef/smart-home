@@ -77,9 +77,26 @@ final class UiStore {
     /** Red-alert banner (optional keys, added in schema 1): on by default, pre-alert shown by default, bar at the top. */
     boolean alertOn = true, alertPre = true, alertTop = true;
 
+    /**
+     * News headlines on the screen saver, only from candle lighting to nightfall on Shabbat and yom tov (optional keys,
+     * added in schema 1, default off). Source: {@link NewsFeed#SRC_YNET} or {@link NewsFeed#SRC_CUSTOM} with an https url.
+     */
+    boolean newsOn = false;
+    String newsSource = NewsFeed.SRC_YNET, newsUrl = "";
+    int newsPollMin = 5, newsRotateSec = 8, newsMaxAgeMin = 90;
+    /** Where Shabbat times are computed (optional keys, default Tel Aviv); candleMin 0 = the city's custom. */
+    String shabbatCity = Shabbat.DEFAULT_CITY;
+    int candleMin = 0;
+
     UiStore(Context c) {
         p = c.getSharedPreferences("smarthome_ui", Context.MODE_PRIVATE);
         load();
+        Shabbat.configure(shabbatCity, candleMin);
+    }
+
+    private static int oneOf(int v, int def, int... allowed) {
+        for (int a : allowed) if (a == v) return v;
+        return def;
     }
 
     private void load() {
@@ -140,6 +157,15 @@ final class UiStore {
             alertOn = o.optBoolean("alertOn", true);
             alertPre = o.optBoolean("alertPre", true);
             alertTop = o.optBoolean("alertTop", true);
+            newsOn = o.optBoolean("newsOn", false);
+            newsSource = NewsFeed.SRC_CUSTOM.equals(o.optString("newsSource")) ? NewsFeed.SRC_CUSTOM : NewsFeed.SRC_YNET;
+            newsUrl = o.optString("newsUrl", "");
+            newsPollMin = oneOf(o.optInt("newsPollMin", 5), 5, 2, 5, 10, 15);
+            newsRotateSec = oneOf(o.optInt("newsRotateSec", 8), 8, 5, 8, 12, 20);
+            newsMaxAgeMin = oneOf(o.optInt("newsMaxAgeMin", 90), 90, 30, 60, 90, 180, 360);
+            shabbatCity = Shabbat.city(o.optString("shabbatCity", Shabbat.DEFAULT_CITY)).id;
+            int cm = o.optInt("candleMin", 0);
+            candleMin = cm >= 10 && cm <= 60 ? cm : 0;
         } catch (Exception e) {
             // Damaged: keep the raw text so nothing is lost, start from defaults.
             p.edit().putString("ui_backup", raw).apply();
@@ -158,6 +184,7 @@ final class UiStore {
     }
 
     void save() {
+        Shabbat.configure(shabbatCity, candleMin);
         try {
             JSONObject o = new JSONObject();
             o.put("v", SCHEMA);
@@ -198,6 +225,14 @@ final class UiStore {
             o.put("alertOn", alertOn);
             o.put("alertPre", alertPre);
             o.put("alertTop", alertTop);
+            o.put("newsOn", newsOn);
+            o.put("newsSource", newsSource);
+            o.put("newsUrl", newsUrl);
+            o.put("newsPollMin", newsPollMin);
+            o.put("newsRotateSec", newsRotateSec);
+            o.put("newsMaxAgeMin", newsMaxAgeMin);
+            o.put("shabbatCity", shabbatCity);
+            o.put("candleMin", candleMin);
             p.edit().putString("ui", o.toString()).apply();
         } catch (Exception ignored) {
         }
