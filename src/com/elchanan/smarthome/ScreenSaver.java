@@ -235,7 +235,10 @@ final class ScreenSaver extends FrameLayout {
     private void updateNews(long now) {
         List<NewsFeed.Item> list = newsSource == null ? null : newsSource.headlines(now);
         if (list == null || list.isEmpty()) {
-            if (newsShown != null) news.setVisibility(View.GONE);
+            if (newsShown != null) {
+                if (newsAnim != null) newsAnim.cancel();
+                news.setVisibility(View.GONE);
+            }
             newsShown = null;
             newsIndex = -1;
             return;
@@ -246,14 +249,49 @@ final class ScreenSaver extends FrameLayout {
         NewsFeed.Item it = NewsFeed.item(list, newsIndex);
         String t = it.dated ? "\u2066" + new SimpleDateFormat("HH:mm", Locale.US).format(new Date(it.timeMs)) + "\u2069 · " + it.title : it.title;
         if (t.equals(newsShown)) return;
+        boolean had = newsShown != null;
         newsShown = t;
-        news.animate().cancel();
-        news.setText(t);
-        fitNews(t);
-        news.setVisibility(View.VISIBLE);
-        news.setAlpha(0f);
-        news.animate().alpha(1f).setDuration(600).start();
+        if (newsAnim != null) newsAnim.cancel();
+        final float shift = dp(16), split = 0.375f;   // the first 300 ms of 800: the old headline floats up and out
+        final boolean[] swapped = {!had};
+        final CharSequence old = news.getText();
+        if (!had) {   // the first one only rises in
+            news.setText(t);
+            fitNews(t);
+            news.setVisibility(View.VISIBLE);
+        }
+        android.animation.ValueAnimator an = android.animation.ValueAnimator.ofFloat(had ? 0f : split, 1f);
+        an.setDuration((long) ((1f - (had ? 0f : split)) * 800));
+        an.setInterpolator(new android.view.animation.LinearInterpolator());
+        an.addUpdateListener(v -> {
+            float f = (Float) v.getAnimatedValue();
+            if (f < split) {
+                if (swapped[0]) {   // played backwards (or restarted): the old headline is back
+                    swapped[0] = false;
+                    news.setText(old);
+                }
+                float p = f / split;
+                p *= p;
+                news.setAlpha(1f - p);
+                news.setTranslationY(-shift * p);
+                return;
+            }
+            if (!swapped[0]) {
+                swapped[0] = true;
+                news.setText(t);
+                fitNews(t);
+                news.setVisibility(View.VISIBLE);
+            }
+            float q = (f - split) / (1f - split);
+            q = 1f - (1f - q) * (1f - q);
+            news.setAlpha(q);
+            news.setTranslationY(shift * (1f - q));
+        });
+        newsAnim = an;
+        an.start();
     }
+
+    private android.animation.ValueAnimator newsAnim;
 
     /** The biggest text size (of 4) at which the headline fits in 3 lines; the smallest one when none does (then it is cut). */
     private void fitNews(String t) {

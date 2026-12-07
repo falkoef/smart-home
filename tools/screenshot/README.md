@@ -65,3 +65,4 @@ ffmpeg -framerate 30 -i /tmp/gn/f%04d.png -vf scale=1280:-2 -c:v libx264 -pix_fm
 - `ShotTest.fixHs` עוקף באג של Robolectric שבו טקסט ממורכז בשורה אחת לא נראה. במכשיר אמיתי אין בעיה כזאת.
 - כדי לצלם מצב אחר (למשל מזגן כבוי, מסך הגדרות), משנים את נתוני הדמה ב-`ShotTest.java`.
 - הקבצים שנוצרים (`target/`, `src/test/resources/`) ב-`.gitignore`. לא מכניסים לכאן מפתחות או נתונים אמיתיים.
+- `tools/screenshot/news-video.sh [out.mp4]`: סרטון של 14 שניות של שומר המסך עם מעבר בין שלושה מבזקים (צריך ffmpeg).

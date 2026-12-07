@@ -82,6 +82,60 @@ public class ShotTest {
     @Test public void saverNewsTablet() throws Exception { news = "ראש הממשלה הודיע הערב על כינוס הקבינט המדיני־ביטחוני בעקבות ההתפתחויות בצפון, ושרי הממשלה יגיעו לישיבה מיוחדת שתעסוק גם בהיערכות לקראת החורף ובתקציב המדינה לשנה הבאה"; shabbat(11, 0); saver("iw-w960dp-h520dp-land-xhdpi", 1920, 1040, "saver_news_tablet8"); }
     @Test public void saverNewsPhone() throws Exception { news = "ראש הממשלה הודיע הערב על כינוס הקבינט המדיני־ביטחוני בעקבות ההתפתחויות בצפון, ושרי הממשלה יגיעו לישיבה מיוחדת שתעסוק גם בהיערכות לקראת החורף ובתקציב המדינה לשנה הבאה"; shabbat(2026, 11, 12, 17, 10); saver("iw-w392dp-h850dp-port-xxhdpi", 1176, 2550, "saver_news_phone"); }
     @Test public void saverNewsShortTablet() throws Exception { news = "מבזק קצר: שריפה בחיפה"; shabbat(2026, 11, 12, 17, 10); saver("iw-w960dp-h520dp-land-xhdpi", 1920, 1040, "saver_news_short_tablet8"); }
+    /** Frames (25 per second) of the screen saver while three headlines change; tools/screenshot/news-video.sh makes an mp4 of them. */
+    @Test public void newsVideoFrames() throws Exception {
+        org.junit.Assume.assumeTrue("NEWS_VIDEO=1 only (350 frames)", "1".equals(System.getenv("NEWS_VIDEO")));
+        android.animation.ValueAnimator.class.getMethod("setDurationScale", float.class).invoke(null, 1f);   // Robolectric plays animations instantly otherwise
+        java.util.Locale.setDefault(new java.util.Locale("he","IL"));
+        RuntimeEnvironment.setQualifiers("iw-w960dp-h520dp-land-xhdpi");
+        RuntimeEnvironment.setFontScale(1f);
+        battery();
+        shabbat(11, 0);
+        MainActivity a = Robolectric.buildActivity(MainActivity.class).create().get();
+        java.io.File dir = PhotoFrame.dir(a); dir.mkdirs();
+        samplePhoto(new java.io.File(dir, "0000.jpg"), 1600, 1000);
+        final int w = 1920, h = 1040, ow = 1280, oh = 693;
+        ScreenSaver s = new ScreenSaver(a, PhotoFrame.photos(a), () -> new java.util.HashSet<String>());
+        s.measure(View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(h, View.MeasureSpec.EXACTLY));
+        s.layout(0, 0, w, h);
+        ((android.view.ViewGroup) a.getWindow().getDecorView()).addView(s, new android.widget.FrameLayout.LayoutParams(w, h));   // attached: animations run only then
+        final long t0 = ScreenSaver.fixedNow;
+        final java.util.List<NewsFeed.Item> its = java.util.Arrays.asList(
+                new NewsFeed.Item("הממשלה אישרה את תקציב המדינה לשנה הבאה לאחר דיון ארוך", t0 - 4 * 60_000L),
+                new NewsFeed.Item("שריפה פרצה ביער ליד חיפה, כוחות הכיבוי פועלים במקום", t0 - 9 * 60_000L),
+                new NewsFeed.Item("ראש הממשלה הודיע הערב על כינוס הקבינט המדיני־ביטחוני בעקבות ההתפתחויות בצפון, ושרי הממשלה יגיעו לישיבה מיוחדת שתעסוק גם בהיערכות לקראת החורף", t0 - 15 * 60_000L));
+        s.setNewsSource(new ScreenSaver.NewsSource() {
+            @Override public java.util.List<NewsFeed.Item> headlines(long now) { return its; }
+            @Override public int rotateSec() { return 4; }
+        });
+        s.start();
+        java.io.File out = new java.io.File(System.getProperty("shot.dir", "target"), "video"); out.mkdirs();
+        for (java.io.File f : out.listFiles()) f.delete();
+        Object[] shown = (Object[]) get(s, "shown");
+        for (int i = 0; i < 100 && shown[0] == null && shown[1] == null; i++) { Thread.sleep(20); ShadowLooper.idleMainLooper(); }
+        android.animation.ValueAnimator lastAnim = null;
+        int animFrames = 0;
+        for (int i = 0; i < 25 * 14; i++) {
+            ScreenSaver.fixedNow += 40;
+            ShadowLooper.idleMainLooper(40, java.util.concurrent.TimeUnit.MILLISECONDS);
+            // Animators do not follow the simulated clock here: put the headline animation at this frame's time by hand.
+            android.animation.ValueAnimator an = (android.animation.ValueAnimator) get(s, "newsAnim");
+            if (an != lastAnim) { lastAnim = an; animFrames = 0; }
+            if (an != null && animFrames * 40L <= an.getDuration()) an.setCurrentPlayTime(animFrames * 40L);
+            animFrames++;
+            fixHs(s);
+            s.measure(View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(h, View.MeasureSpec.EXACTLY));
+            s.layout(0, 0, w, h);
+            Bitmap bm = Bitmap.createBitmap(ow, oh, Bitmap.Config.ARGB_8888);
+            Canvas c = new Canvas(bm);
+            c.scale(ow / (float) w, oh / (float) h);
+            s.draw(c);
+            try (FileOutputStream o = new FileOutputStream(new java.io.File(out, String.format("f%04d.png", i)))) { bm.compress(Bitmap.CompressFormat.PNG, 90, o); }
+        }
+        s.stop();
+        ScreenSaver.fixedNow = -1;
+        java.util.TimeZone.setDefault(DEFAULT_TZ);
+    }
     static String news;
     static long fixedNowMs() { return ScreenSaver.fixedNow; }
     static boolean portraitPhoto;
