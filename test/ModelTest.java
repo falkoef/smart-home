@@ -663,6 +663,8 @@ public class ModelTest {
             check(HolidayCopies.pill("20270415", true, false, "", none).text.contains("ממתין ליצירה"), "pill: in the window, not synced yet");
             check(HolidayCopies.pill("20270415", true, false, "20270422", none).text.contains("מוכן ✓"), "pill: ready with no copies (a holiday that needs none) is still ready");
             check(HolidayCopies.pill("20270415", true, false, "20270422", rs.created).text.contains("מוכן ✓"), "pill: ready with copies");
+            check(HolidayCopies.pill("20270423", true, false, "20270422,20270428", none).text.contains("מוכן ✓"), "pill: Shabbat between two holidays, the second was covered by the same sync");
+            check("20270422,20270428".equals(HolidayCopies.readyKeys("20270415")) && HolidayCopies.isReady("20270422,20270428", "20270428") && !HolidayCopies.isReady("", "20270428"), "pill: ready keys cover every holiday in the window");
             check(HolidayCopies.pill("20270415", true, false, "20260912", none).text.contains("ממתין"), "pill: an old ready mark for another holiday does not count");
 
             // dates and the picker's support check

@@ -145,6 +145,23 @@ public final class HolidayCopies {
         return null;
     }
 
+    /** True when {@code key} (first day of a holiday) is among the comma-separated holidays a sync last covered. */
+    public static boolean isReady(String readyKeys, String key) {
+        if (readyKeys == null || readyKeys.isEmpty()) return false;
+        for (String k : readyKeys.split(",")) if (k.equals(key)) return true;
+        return false;
+    }
+
+    /** The holidays a sync run on {@code today} covers, as the comma-separated value {@link #isReady} reads. */
+    public static String readyKeys(String today) {
+        StringBuilder sb = new StringBuilder();
+        for (YomTov.Segment s : YomTov.segments(today, YomTov.addDays(today, HORIZON_DAYS))) {
+            if (sb.length() > 0) sb.append(',');
+            sb.append(s.days.get(0));
+        }
+        return sb.toString();
+    }
+
     /** The text of the holiday button on the main screen, and whether it is a warning. */
     public static final class Pill {
         public String text;
@@ -152,7 +169,7 @@ public final class HolidayCopies {
     }
 
     /**
-     * @param readyKey first day of the holiday for which a sync last finished without a failure ("" = none yet).
+     * @param readyKey first days of the holidays (comma-separated) covered by the last sync that finished without a failure ("" = none yet).
      *                 Not inferred from the number of copies: a holiday may need none, and that is also "ready".
      */
     public static Pill pill(String today, boolean hasAutos, boolean failed, String readyKey, List<Copy> copies) {
@@ -176,7 +193,7 @@ public final class HolidayCopies {
         String head = s.name + (n <= 0 ? " · עכשיו" : " בעוד " + n + (n == 1 ? " יום" : " ימים"));
         if (n > HORIZON_DAYS) {
             p.text = head + " · עותקים בעוד " + (n - HORIZON_DAYS);
-        } else if (key.equals(readyKey)) {
+        } else if (isReady(readyKey, key)) {
             p.text = head + " · מוכן ✓";   // how many copies: in the menu (the button has no room)
         } else {
             p.text = head + " · ממתין ליצירה";

@@ -1697,7 +1697,7 @@ public class MainActivity extends Activity {
             } else if (holidayFailed) {
                 state = "העותקים לא עודכנו בגלל השגיאה";
                 color = pal.error;
-            } else if (key.equals(store.holidayReady)) {
+            } else if (HolidayCopies.isReady(store.holidayReady, key)) {
                 state = "✓ הכול מוכן לחג";
                 color = pal.good;
             } else {
@@ -1717,7 +1717,7 @@ public class MainActivity extends Activity {
                 t.setPadding(0, dp(4), 0, 0);
                 b.addView(t);
             }
-        } else if (next != null && next.days.get(0).equals(store.holidayReady)) {
+        } else if (next != null && HolidayCopies.isReady(store.holidayReady, next.days.get(0))) {
             b.addView(sh.line("לא נדרשו עותקים: הטיימרים הרגילים כבר מכסים את ימי החג", 13, pal.sub, false));
         }
         return b;
@@ -1960,10 +1960,9 @@ public class MainActivity extends Activity {
         });
     }
 
-    /** A run finished without a failure: the holiday in the window (if any) is covered, even when it needed no copy. */
+    /** A run finished without a failure: every holiday in the window is covered, even when it needed no copy. */
     private void holidayMarkReady(String today) {
-        YomTov.Segment s = HolidayCopies.nextHoliday(today, HolidayCopies.HORIZON_DAYS);
-        store.holidayReady = s == null ? "" : s.days.get(0);
+        store.holidayReady = HolidayCopies.readyKeys(today);
         store.save();
     }
 
