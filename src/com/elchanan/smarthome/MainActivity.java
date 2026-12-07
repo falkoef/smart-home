@@ -4431,6 +4431,38 @@ public class MainActivity extends Activity {
         }
     }
 
+    /** Makes the field a tap-to-pick date field: no keyboard, the text stays dd/MM/yyyy for parseGregorian. */
+    private void datePickerField(final EditText e, final long fallbackRd) {
+        e.setInputType(InputType.TYPE_NULL);
+        e.setFocusable(false);
+        e.setFocusableInTouchMode(false);
+        e.setCursorVisible(false);
+        e.setKeyListener(null);
+        e.setOnClickListener(v -> {
+            int[] g = parseGregorian(e.getText().toString());
+            if (g == null) g = HebrewDate.gregorian(fallbackRd);
+            new android.app.DatePickerDialog(this, android.R.style.Theme_DeviceDefault_Dialog_Alert,
+                    (dp, y, m0, d) -> e.setText(gregorianText(new int[]{y, m0 + 1, d})),
+                    g[0], g[1] - 1, g[2]).show();
+        });
+    }
+
+    /** Same for a time field: a 24h clock picker writes HH:mm. */
+    private void timePickerField(final EditText e) {
+        e.setInputType(InputType.TYPE_NULL);
+        e.setFocusable(false);
+        e.setFocusableInTouchMode(false);
+        e.setCursorVisible(false);
+        e.setKeyListener(null);
+        e.setOnClickListener(v -> {
+            int t = parseTime(e.getText().toString());
+            if (t < 0) t = 16 * 60;
+            new android.app.TimePickerDialog(this, android.R.style.Theme_DeviceDefault_Dialog_Alert,
+                    (tp, h, m) -> e.setText(String.format(Locale.US, "%02d:%02d", h, m)),
+                    t / 60, t % 60, true).show();
+        });
+    }
+
     /** Draft of the event form, so that a wrong entry reopens the form with what was typed. */
     private static final class EventDraft {
         String title = "", date = "", time = "";
@@ -4452,14 +4484,14 @@ public class MainActivity extends Activity {
         if (sh == null) return;
         final EditText title = schoolField("מה האירוע", d.title);
         sh.add(title);
-        sh.section("תאריך (יום/חודש/שנה)");
-        final EditText date = schoolField("15/03/2027", d.date);
+        sh.section("תאריך");
+        final EditText date = schoolField("לחיצה לבחירת תאריך", d.date);
         date.setTextDirection(View.TEXT_DIRECTION_LTR);
-        date.setInputType(InputType.TYPE_CLASS_DATETIME | InputType.TYPE_DATETIME_VARIATION_DATE);
+        datePickerField(date, rd);
         sh.add(date);
-        final EditText time = schoolField("שעה, למשל 16:30", d.time);
+        final EditText time = schoolField("לחיצה לבחירת שעה", d.time);
         time.setTextDirection(View.TEXT_DIRECTION_LTR);
-        time.setInputType(InputType.TYPE_CLASS_DATETIME | InputType.TYPE_DATETIME_VARIATION_TIME);
+        timePickerField(time);
         time.setVisibility(d.allDay ? View.GONE : View.VISIBLE);
         sh.check("כל היום", null, null, d.allDay, v -> {
             d.allDay = v;
@@ -4477,8 +4509,8 @@ public class MainActivity extends Activity {
             int[] g = parseGregorian(d.date);
             int minute = d.allDay ? CalendarEvents.ALL_DAY : parseTime(d.time);
             if (t.isEmpty()) showToast("חסר שם לאירוע");
-            else if (g == null) showToast("התאריך לא תקין. כותבים יום/חודש/שנה, למשל 15/03/2027");
-            else if (minute == -2) showToast("השעה לא תקינה. כותבים למשל 16:30");
+            else if (g == null) showToast("התאריך לא תקין. בוחרים תאריך");
+            else if (minute == -2) showToast("השעה לא תקינה. בוחרים שעה");
             else {
                 long day = HebrewDate.rata(g[0], g[1], g[2]);
                 if (old == null) ce.add(t, day, minute);
@@ -4618,9 +4650,9 @@ public class MainActivity extends Activity {
             gBox.setVisibility(d.hebrew ? View.GONE : View.VISIBLE);
             hBox.setVisibility(d.hebrew ? View.VISIBLE : View.GONE);
         }));
-        final EditText greg = schoolField("יום/חודש/שנה, למשל 15/03/1990", d.greg);
+        final EditText greg = schoolField("לחיצה לבחירת תאריך", d.greg);
         greg.setTextDirection(View.TEXT_DIRECTION_LTR);
-        greg.setInputType(InputType.TYPE_CLASS_DATETIME | InputType.TYPE_DATETIME_VARIATION_DATE);
+        datePickerField(greg, calToday());
         final TextView preview = Views.text(this, "", 13, pal.sub, false);
         if (wide()) {
             // Wide: the date and its Hebrew date side by side, so the whole form fits without scrolling.
@@ -4690,7 +4722,7 @@ public class MainActivity extends Activity {
             if (nm.isEmpty()) err = "חסר שם לאירוע";
             else if (!d.hebrew) {
                 int[] g = parseGregorian(d.greg);
-                if (g == null) err = "התאריך לא תקין. כותבים יום/חודש/שנה, למשל 15/03/1990";
+                if (g == null) err = "התאריך לא תקין. בוחרים תאריך";
                 else { y = g[0]; m = g[1]; dd = g[2]; }
             } else {
                 try {
