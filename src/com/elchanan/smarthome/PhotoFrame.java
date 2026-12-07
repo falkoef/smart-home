@@ -385,6 +385,21 @@ final class PhotoFrame {
         return n >= MAX_FAILS;
     }
 
+    /** A photo that came down: its earlier failures no longer count. */
+    private static synchronized void forgetFailures(String name) {
+        failures.remove(name);
+    }
+
+    /**
+     * A new round of the album: the history is cleared (as are the failure counts), but the photos of the new
+     * batch the saver already showed while it was downloading stay counted. One step under the lock, so a photo
+     * marked meanwhile is not lost.
+     */
+    static synchronized void startNewRound(Context c, java.util.Set<String> before, java.util.Set<String> batch) {
+        resetShown(c, ALBUM_LOG, SharedAlbum.keptAfterReset(shown(c), before, batch));
+        failures.clear();
+    }
+
     /** True if the bytes are a whole picture that Android can open, so a cut-off download is never kept. */
     private static boolean opens(byte[] img) {
         if (!SharedAlbum.isComplete(img)) return false;
@@ -501,7 +516,10 @@ final class PhotoFrame {
                             o.write(img);
                             o.getFD().sync(); // whole on disk before it gets its name, even if the power goes now
                         }
-                        if (part.renameTo(new File(dir, name))) got++;
+                        if (part.renameTo(new File(dir, name))) {
+                            got++;
+                            forgetFailures(name);
+                        }
                     } catch (Exception e) {
                         part.delete(); // one photo failed: the next sync tries again, but not for ever
                         if (e instanceof Http) answered = true;
@@ -528,7 +546,7 @@ final class PhotoFrame {
                 int now = count(app);
                 if (now == 0) throw new Msg("לא הצלחתי להוריד אף תמונה מהאלבום.");
                 // A new round: the history is cleared, but not the new photos the saver already showed meanwhile.
-                if (batch.reset) resetShown(app, ALBUM_LOG, SharedAlbum.keptAfterReset(shownCopy(app), seenNow, wanted));
+                if (batch.reset) startNewRound(app, seenNow, wanted);
                 for (String name : skipped) markShown(app, name); // after a reset, so it is not wiped
                 prefs.edit().putString(PREF_ALBUM_TITLE, album.title)
                         .putLong(PREF_ALBUM_SYNCED, System.currentTimeMillis()).apply();
