@@ -89,7 +89,7 @@ public class ShotTest {
         ScreenSaver.fixedNow = c.getTimeInMillis();
         java.util.TimeZone.setDefault(java.util.TimeZone.getTimeZone("Asia/Jerusalem")); // the clock shows device time
     }
-    /** The settings page, scrolled to the screen saver card. */
+    /** The settings menu and some of its pages. */
     @Test public void settings() throws Exception {
         java.util.Locale.setDefault(new java.util.Locale("he","IL"));
         RuntimeEnvironment.setQualifiers("iw-w960dp-h520dp-land-xhdpi");
@@ -97,23 +97,27 @@ public class ShotTest {
         MainActivity a = Robolectric.buildActivity(MainActivity.class).create().get();
         UiStore st = (UiStore) get(a, "store"); st.quietOn = true; // show the quiet-hours card with its time buttons
         java.lang.reflect.Method sm = MainActivity.class.getDeclaredMethod("showSettings", Palette.class);
-        sm.setAccessible(true); sm.invoke(a, (Object) null);
-        View root = (View) get(a, "root");
+        java.lang.reflect.Method pm = MainActivity.class.getDeclaredMethod("showSettingsPage", String.class, Palette.class);
+        sm.setAccessible(true); pm.setAccessible(true);
         int w = 1920, h = 1040;
-        android.widget.ScrollView sv = (android.widget.ScrollView) ((android.view.ViewGroup) root).getChildAt(0);
-        android.view.ViewGroup col = (android.view.ViewGroup) sv.getChildAt(0);
+        sm.invoke(a, (Object) null);
+        settle(a, w, h);
+        snap((View) get(a, "root"), w, h, "settings_menu");
+        for (String key : new String[]{"lock", "saver", "quiet"}) {
+            pm.invoke(a, key, null);
+            settle(a, w, h);
+            snap((View) get(a, "root"), w, h, "settings_" + key);
+        }
+    }
+
+    static void settle(MainActivity a, int w, int h) throws Exception {
+        View root = (View) get(a, "root");
         for (int pass = 0; pass < 3; pass++) {
             root.measure(View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(h, View.MeasureSpec.EXACTLY));
             root.layout(0, 0, w, h);
             ShadowLooper.idleMainLooper();
             fixHs(root);
         }
-        sv.scrollTo(0, col.getChildAt(2).getTop() - 40); // 0 title, 1 look, 2 admin code, 3 tuya, 4 weather, 5 saver
-        snap(root, w, h, "settings_lock");
-        sv.scrollTo(0, col.getChildAt(5).getTop() - 40);
-        snap(root, w, h, "settings_saver");
-        sv.scrollTo(0, col.getChildAt(6).getTop() - 40); // 6 quiet hours
-        snap(root, w, h, "settings_quiet");
     }
 
     static void battery() {

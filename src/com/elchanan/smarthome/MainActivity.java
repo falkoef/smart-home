@@ -135,7 +135,7 @@ public class MainActivity extends Activity {
         weather = store.weatherJson.isEmpty() ? null : Weather.fromJson(store.weatherJson);
         loadRoomCache();
         if (makeClient()) showMain(false);
-        else showSettings(null);
+        else showSettingsPage("tuya", null);
     }
 
     @Override
@@ -510,7 +510,7 @@ public class MainActivity extends Activity {
             closeSchool();
         } else if (editMode) {
             exitEdit();
-        } else if (inManage) {
+        } else if (inManage || settingsPage != null) {
             showSettings(null);
         } else if (!onMain && client != null) {
             showMain(false);
@@ -805,6 +805,7 @@ public class MainActivity extends Activity {
     private void showMain(boolean fadeIn, Palette bgFrom) {
         hideSaver(false);
         inManage = false;
+        settingsPage = null;
         onMain = true;
         editMode = false;
         schoolOpen = false;
@@ -2959,11 +2960,25 @@ public class MainActivity extends Activity {
 
     // ---------------- settings ----------------
 
+    /** Settings menu: a grid of categories, each opening its own page. */
+    private static final String[][] SETTINGS_MENU = {
+            {"look", "מראה", "moon"}, {"lock", "קוד מנהל ונעילה", "lock"}, {"tuya", "חיבור ל-Tuya Cloud", "plug"},
+            {"weather", "מזג אוויר", "w_cloud"}, {"saver", "שומר מסך", "photo"}, {"quiet", "שעות כיבוי מסך", "clock"},
+            {"custom", "אייקונים ושמות", "bulb"}, {"devices", "ניהול מכשירים", "home"}, {"update", "עדכון גרסה", "power"}};
+
+    private String settingsPage;   // null: the menu
+
+    private static String settingsTitle(String key) {
+        for (String[] m : SETTINGS_MENU) if (m[0].equals(key)) return m[1];
+        return "הגדרות";
+    }
+
     private void showSettings(Palette bgFrom) {
         hideSaver(false);
         inManage = false;
         onMain = false;
         editMode = false;
+        settingsPage = null;
         content = null;
         status = null;
         ui.removeCallbacks(tick);
@@ -2995,247 +3010,321 @@ public class MainActivity extends Activity {
         top.addView(title);
         c.addView(top);
 
-        // --- appearance ---
-        LinearLayout look = section("מראה");
-        LinearLayout seg = new LinearLayout(this);
-        seg.addView(segment("כהה", store.theme.equals("dark"), () -> setTheme("dark")),
-                new LinearLayout.LayoutParams(0, dp(48), 1));
-        seg.addView(segment("בהיר", store.theme.equals("light"), () -> setTheme("light")),
-                new LinearLayout.LayoutParams(0, dp(48), 1));
-        look.addView(seg);
-        c.addView(look, cardLp());
-
-        // --- admin code / kiosk lock ---
-        LinearLayout lock = section("קוד מנהל ונעילה");
-        LinearLayout lockBody = column();
-        lock.addView(lockBody);
-        fillPinSection(lockBody);
-        c.addView(lock, cardLp());
-
-        // --- Tuya ---
-        LinearLayout tuya = section("חיבור ל-Tuya Cloud");
-        TextView help = Views.text(this, "את הפרטים לוקחים מהפרויקט ב-iot.tuya.com ← Cloud ← Overview "
-                + "(Authorization Key). ההוראות המלאות ב-README של התיקייה smart-home.", 13, pal.sub, false);
-        help.setPadding(0, 0, 0, dp(10));
-        tuya.addView(help);
-        tuya.addView(Views.text(this, "Access ID / Client ID", 13, pal.text, true));
-        EditText id = input(prefs.getString("access_id", ""), false);
-        tuya.addView(id);
-        tuya.addView(Views.text(this, "Access Secret / Client Secret", 13, pal.text, true));
-        // The saved secret is never shown again; leave the field empty to keep it.
-        final boolean haveSecret = !SecretStore.load(prefs).isEmpty();
-        EditText secret = input("", true);
-        secret.setHint(haveSecret ? "שמור ומוצפן. השאירו ריק כדי לא לשנות" : "");
-        tuya.addView(withRevealToggle(secret));
-        tuya.addView(Views.text(this, "אזור הנתונים (Data Center)", 13, pal.text, true));
-        Spinner region = new Spinner(this);
-        String[] labels = new String[REGIONS.length];
-        for (int i = 0; i < REGIONS.length; i++) labels[i] = REGIONS[i][0];
-        region.setAdapter(new ArrayAdapter<String>(this, android.R.layout.simple_spinner_dropdown_item, labels) {
-            @Override
-            public View getView(int position, View convert, ViewGroup parent) {
-                View v = super.getView(position, convert, parent);
-                if (v instanceof TextView) ((TextView) v).setTextColor(pal.text);
-                return v;
+        final int cols = 3;
+        LinearLayout row = null;
+        for (int i = 0; i < SETTINGS_MENU.length; i++) {
+            if (i % cols == 0) {
+                row = new LinearLayout(this);
+                c.addView(row, topLp(-1, -2, dp(12)));
             }
-        });
-        region.setSelection(regionIndex());
-        tuya.addView(region, new LinearLayout.LayoutParams(-1, dp(52)));
-        TextView result = Views.text(this, "", 13, pal.error, false);
-        result.setPadding(0, dp(10), 0, 0);
-        if (!haveSecret && !prefs.getString("access_id", "").isEmpty()) {
-            result.setText("הסוד השמור לא זמין יותר (למשל אחרי שחזור או איפוס). יש להזין אותו שוב.");
+            final String[] m = SETTINGS_MENU[i];
+            LinearLayout tile = new LinearLayout(this);
+            tile.setOrientation(LinearLayout.VERTICAL);
+            tile.setGravity(Gravity.CENTER);
+            tile.setPadding(dp(8), dp(10), dp(8), dp(10));
+            tile.setBackground(Glass.card(pal, dp(22), density()));
+            ImageView ic = Views.icon(this, m[2], 30, pal.text);
+            tile.addView(ic);
+            TextView nm = Views.text(this, m[1], 15, pal.text, true);
+            nm.setGravity(Gravity.CENTER);
+            nm.setPadding(0, dp(8), 0, 0);
+            tile.addView(nm);
+            tile.setContentDescription(m[1]);
+            tile.setOnClickListener(v -> {
+                if ("devices".equals(m[0])) showDevices(); else showSettingsPage(m[0], null);
+            });
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, dp(104), 1);
+            if (i % cols != 0) lp.setMarginStart(dp(12));
+            row.addView(tile, lp);
         }
-        Button save = primary("שמירה ובדיקת חיבור");
-        LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(-1, dp(50));
-        slp.topMargin = dp(14);
-        tuya.addView(save, slp);
-        tuya.addView(result);
-        c.addView(tuya, cardLp());
+        for (int i = SETTINGS_MENU.length; i % cols != 0; i++) {   // keep the last row's tiles the same width
+            LinearLayout.LayoutParams pad = new LinearLayout.LayoutParams(0, 1, 1);
+            pad.setMarginStart(dp(12));
+            row.addView(new View(this), pad);
+        }
+        setContentView(root);
+        applyImmersive();
+    }
 
-        save.setOnClickListener(v -> {
-            String idV = id.getText().toString().trim(), secretV = secret.getText().toString().trim();
-            int r = region.getSelectedItemPosition();
-            final boolean keepSecret = secretV.isEmpty() && haveSecret;
-            if (keepSecret) secretV = SecretStore.load(prefs);
-            if (idV.isEmpty() || secretV.isEmpty()) {
-                result.setTextColor(pal.error);
-                result.setText(haveSecret ? "צריך למלא Access ID." : "צריך למלא את שני השדות.");
-                return;
+    /** One settings category, with a back arrow to the menu. */
+    private void showSettingsPage(String key, Palette bgFrom) {
+        hideSaver(false);
+        inManage = false;
+        onMain = false;
+        settingsPage = key;
+        editMode = false;
+        content = null;
+        status = null;
+        ui.removeCallbacks(tick);
+        stopWiggle();
+        root = newRoot(bgFrom == null ? pal : bgFrom);
+
+        ScrollView scroll = new ScrollView(this);
+        LinearLayout c = column();
+        c.setPadding(dp(16), dp(8), dp(16), dp(32));
+        scroll.addView(c);
+        root.addView(scroll, new FrameLayout.LayoutParams(-1, -1));
+
+        LinearLayout top = new LinearLayout(this);
+        top.setGravity(Gravity.CENTER_VERTICAL);
+        ImageView back = Views.icon(this, "back", 24, pal.text);
+        back.setPadding(dp(12), dp(12), dp(12), dp(12));
+        back.setContentDescription("חזרה");
+        back.setScaleX(-1f); // arrow points to the start side in RTL
+        back.setOnClickListener(v -> showSettings(null));
+        top.addView(back, new LinearLayout.LayoutParams(dp(48), dp(48)));
+        TextView title = Views.text(this, settingsTitle(key), 22, pal.text, true);
+        title.setPadding(dp(8), 0, 0, 0);
+        top.addView(title);
+        c.addView(top);
+
+        if ("look".equals(key)) {
+            // --- appearance ---
+            LinearLayout look = section("מראה");
+            LinearLayout seg = new LinearLayout(this);
+            seg.addView(segment("כהה", store.theme.equals("dark"), () -> setTheme("dark")),
+                    new LinearLayout.LayoutParams(0, dp(48), 1));
+            seg.addView(segment("בהיר", store.theme.equals("light"), () -> setTheme("light")),
+                    new LinearLayout.LayoutParams(0, dp(48), 1));
+            look.addView(seg);
+            c.addView(look, cardLp());
+
+        }
+        if ("lock".equals(key)) {
+            // --- admin code / kiosk lock ---
+            LinearLayout lock = section("קוד מנהל ונעילה");
+            LinearLayout lockBody = column();
+            lock.addView(lockBody);
+            fillPinSection(lockBody);
+            c.addView(lock, cardLp());
+
+        }
+        if ("tuya".equals(key)) {
+            // --- Tuya ---
+            LinearLayout tuya = section("חיבור ל-Tuya Cloud");
+            TextView help = Views.text(this, "את הפרטים לוקחים מהפרויקט ב-iot.tuya.com ← Cloud ← Overview "
+                    + "(Authorization Key). ההוראות המלאות ב-README של התיקייה smart-home.", 13, pal.sub, false);
+            help.setPadding(0, 0, 0, dp(10));
+            tuya.addView(help);
+            tuya.addView(Views.text(this, "Access ID / Client ID", 13, pal.text, true));
+            EditText id = input(prefs.getString("access_id", ""), false);
+            tuya.addView(id);
+            tuya.addView(Views.text(this, "Access Secret / Client Secret", 13, pal.text, true));
+            // The saved secret is never shown again; leave the field empty to keep it.
+            final boolean haveSecret = !SecretStore.load(prefs).isEmpty();
+            EditText secret = input("", true);
+            secret.setHint(haveSecret ? "שמור ומוצפן. השאירו ריק כדי לא לשנות" : "");
+            tuya.addView(withRevealToggle(secret));
+            tuya.addView(Views.text(this, "אזור הנתונים (Data Center)", 13, pal.text, true));
+            Spinner region = new Spinner(this);
+            String[] labels = new String[REGIONS.length];
+            for (int i = 0; i < REGIONS.length; i++) labels[i] = REGIONS[i][0];
+            region.setAdapter(new ArrayAdapter<String>(this, android.R.layout.simple_spinner_dropdown_item, labels) {
+                @Override
+                public View getView(int position, View convert, ViewGroup parent) {
+                    View v = super.getView(position, convert, parent);
+                    if (v instanceof TextView) ((TextView) v).setTextColor(pal.text);
+                    return v;
+                }
+            });
+            region.setSelection(regionIndex());
+            tuya.addView(region, new LinearLayout.LayoutParams(-1, dp(52)));
+            TextView result = Views.text(this, "", 13, pal.error, false);
+            result.setPadding(0, dp(10), 0, 0);
+            if (!haveSecret && !prefs.getString("access_id", "").isEmpty()) {
+                result.setText("הסוד השמור לא זמין יותר (למשל אחרי שחזור או איפוס). יש להזין אותו שוב.");
             }
-            final String secretFinal = secretV;
-            save.setEnabled(false);
-            result.setTextColor(pal.sub);
-            result.setText("בודק…");
-            TuyaClient test = new TuyaClient(REGIONS[r][1], idV, secretFinal);
-            bg.execute(() -> {
-                try {
-                    test.token();
-                    ui.post(() -> {
-                        try {
-                            SecretStore.save(prefs, secretFinal);
-                        } catch (Exception e) {
-                            // Never fall back to storing the secret in plaintext.
+            Button save = primary("שמירה ובדיקת חיבור");
+            LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(-1, dp(50));
+            slp.topMargin = dp(14);
+            tuya.addView(save, slp);
+            tuya.addView(result);
+            c.addView(tuya, cardLp());
+
+            save.setOnClickListener(v -> {
+                String idV = id.getText().toString().trim(), secretV = secret.getText().toString().trim();
+                int r = region.getSelectedItemPosition();
+                final boolean keepSecret = secretV.isEmpty() && haveSecret;
+                if (keepSecret) secretV = SecretStore.load(prefs);
+                if (idV.isEmpty() || secretV.isEmpty()) {
+                    result.setTextColor(pal.error);
+                    result.setText(haveSecret ? "צריך למלא Access ID." : "צריך למלא את שני השדות.");
+                    return;
+                }
+                final String secretFinal = secretV;
+                save.setEnabled(false);
+                result.setTextColor(pal.sub);
+                result.setText("בודק…");
+                TuyaClient test = new TuyaClient(REGIONS[r][1], idV, secretFinal);
+                bg.execute(() -> {
+                    try {
+                        test.token();
+                        ui.post(() -> {
+                            try {
+                                SecretStore.save(prefs, secretFinal);
+                            } catch (Exception e) {
+                                // Never fall back to storing the secret in plaintext.
+                                save.setEnabled(true);
+                                result.setTextColor(pal.error);
+                                result.setText("לא הצלחתי להצפין את הסוד במכשיר הזה, ולכן לא שמרתי אותו: " + e);
+                                return;
+                            }
+                            prefs.edit().putString("access_id", idV).putInt("region", r).apply();
+                            client = test;
+                            roomsFresh = false;
+                            showMain(false);
+                            refresh();
+                            ensureWeather(false);
+                        });
+                    } catch (Exception e) {
+                        ui.post(() -> {
                             save.setEnabled(true);
                             result.setTextColor(pal.error);
-                            result.setText("לא הצלחתי להצפין את הסוד במכשיר הזה, ולכן לא שמרתי אותו: " + e);
-                            return;
-                        }
-                        prefs.edit().putString("access_id", idV).putInt("region", r).apply();
-                        client = test;
-                        roomsFresh = false;
-                        showMain(false);
-                        refresh();
-                        ensureWeather(false);
-                    });
-                } catch (Exception e) {
-                    ui.post(() -> {
-                        save.setEnabled(true);
-                        result.setTextColor(pal.error);
-                        result.setText(describe(e));
-                    });
-                }
+                            result.setText(describe(e));
+                        });
+                    }
+                });
             });
-        });
 
-        // --- weather ---
-        LinearLayout wx = section("מזג אוויר");
-        wx.addView(Views.text(this, "עיר", 13, pal.text, true));
-        EditText city = input(store.city, false);
-        city.setTextDirection(View.TEXT_DIRECTION_ANY_RTL);
-        wx.addView(city);
-        TextView wres = Views.text(this, store.place.isEmpty() ? "" : "נמצא: " + store.place, 13, pal.sub, false);
-        Button wsave = primary("חיפוש ושמירה");
-        wx.addView(wsave, new LinearLayout.LayoutParams(-1, dp(50)));
-        wres.setPadding(0, dp(10), 0, 0);
-        wx.addView(wres);
-        c.addView(wx, cardLp());
-        wsave.setOnClickListener(v -> {
-            String name = city.getText().toString().trim();
-            if (name.isEmpty()) {
-                store.city = "";
-                store.lat = store.lon = 0;
-                store.place = "";
-                weather = null;
-                store.weatherJson = "";
-                store.save();
-                wres.setTextColor(pal.sub);
-                wres.setText("העיר נמחקה. הווידג'ט יציג הנחיה.");
-                return;
-            }
-            wsave.setEnabled(false);
-            wres.setTextColor(pal.sub);
-            wres.setText("מחפש…");
-            bg.execute(() -> {
-                try {
-                    Weather.Place p = Weather.geocode(name);
-                    ui.post(() -> {
-                        wsave.setEnabled(true);
-                        if (p == null) {
-                            wres.setTextColor(pal.error);
-                            wres.setText("לא מצאתי עיר בשם הזה.");
-                            return;
-                        }
-                        store.city = name;
-                        store.lat = p.lat;
-                        store.lon = p.lon;
-                        store.place = p.name;
-                        weather = null;
-                        store.weatherJson = "";
-                        store.save();
-                        wres.setTextColor(pal.sub);
-                        wres.setText("נשמר: " + p.name);
-                    });
-                } catch (Exception e) {
-                    ui.post(() -> {
-                        wsave.setEnabled(true);
-                        wres.setTextColor(pal.error);
-                        wres.setText(describe(e));
-                    });
-                }
-            });
-        });
-
-        // --- screen saver ---
-        LinearLayout ss = section("שומר מסך (Google Photos)");
-        LinearLayout ssBody = column();
-        ss.addView(ssBody);
-        fillSaverSection(ssBody);
-        c.addView(ss, cardLp());
-
-        // --- quiet hours ---
-        LinearLayout qh = section("שעות כיבוי מסך");
-        LinearLayout qhBody = column();
-        qh.addView(qhBody);
-        fillQuietSection(qhBody);
-        c.addView(qh, cardLp());
-
-        // --- customisation ---
-        LinearLayout cust = section("אייקונים ושמות");
-        cust.addView(Views.text(this, "לחיצה ארוכה על אריח או ווידג'ט במסך הראשי פותחת מצב עריכה: "
-                + "שינוי סדר, שם ואייקון. ההתאמות נשמרות גם אחרי עדכון של האפליקציה.", 13, pal.sub, false));
-        Button reset = primary("איפוס אייקונים ושמות");
-        reset.setBackground(Views.shape(pal.track, 0, 0, dp(14)));
-        reset.setTextColor(pal.text);
-        LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(-1, dp(48));
-        rlp.topMargin = dp(12);
-        cust.addView(reset, rlp);
-        reset.setOnClickListener(v -> new AlertDialog.Builder(this, android.R.style.Theme_Material_Light_Dialog_Alert)
-                .setMessage("לאפס את כל האייקונים והשמות שהגדרתם? הסדר יישמר.")
-                .setPositiveButton("איפוס", (d, w) -> {
-                    store.overrides.clear();
-                    store.save();
-                })
-                .setNegativeButton("ביטול", null)
-                .show());
-        c.addView(cust, cardLp());
-
-        // --- device management ---
-        LinearLayout mgmt = section("ניהול מכשירים");
-        mgmt.addView(Views.text(this, "מכשירים ושעון או מזג אוויר שהסתרתם במצב עריכה לא מופיעים במסך הראשי. "
-                + "כאן אפשר להחזיר אותם או להסתיר אותם מחדש.", 13, pal.sub, false));
-        Button manage = primary("ניהול מכשירים");
-        LinearLayout.LayoutParams mlp = new LinearLayout.LayoutParams(-1, dp(48));
-        mlp.topMargin = dp(12);
-        mgmt.addView(manage, mlp);
-        manage.setOnClickListener(v -> showDevices());
-        c.addView(mgmt, cardLp());
-
-        // --- app update ---
-        LinearLayout upd = section("עדכון גרסה");
-        upd.addView(Views.text(this, "הגרסה המותקנת: " + installedVersion(), 14, pal.text, false));
-        TextView uhelp = Views.text(this, "כשהאפליקציה פתוחה היא בודקת בעצמה כל דקה אם יש בנייה חדשה, "
-                + "ומתקינה אותה. הכפתור בודק ומעדכן מיד. בזמן ההתקנה האפליקציה נסגרת ונפתחת מחדש. "
-                + "כל ההגדרות, האייקונים והשמות נשמרים.",
-                13, pal.sub, false);
-        uhelp.setPadding(0, dp(6), 0, 0);
-        upd.addView(uhelp);
-        Button download = primary("בדיקה ועדכון");
-        LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(-1, dp(50));
-        dlp.topMargin = dp(12);
-        upd.addView(download, dlp);
-        TextView ures = Views.text(this, "", 13, pal.sub, false);
-        ures.setPadding(0, dp(10), 0, 0);
-        upd.addView(ures);
-        download.setOnClickListener(v -> {
-            // A first update can show the system's install dialog, which pinning blocks: behind the code.
-            if (!pinSet() || deviceOwner()) startUpdate(download, ures);
-            else leaveLock(() -> startUpdate(download, ures));
-        });
-        if (!canRelaunch()) {
-            // One-time permission, so the app can reopen itself once an update is installed.
-            TextView rhelp = Views.text(this, "כדי שהאפליקציה תיפתח מחדש לבד אחרי עדכון, צריך לאשר פעם אחת "
-                    + "\"הצגה מעל אפליקציות אחרות\": לוחצים על הכפתור, מפעילים, וחוזרים.", 13, pal.sub, false);
-            rhelp.setPadding(0, dp(12), 0, 0);
-            upd.addView(rhelp);
-            Button relaunch = primary("אישור פתיחה מחדש אחרי עדכון");
-            LinearLayout.LayoutParams relp = new LinearLayout.LayoutParams(-1, dp(50));
-            relp.topMargin = dp(10);
-            upd.addView(relaunch, relp);
-            relaunch.setOnClickListener(v -> openOverlayPermission());
         }
-        c.addView(upd, cardLp());
+        if ("weather".equals(key)) {
+            // --- weather ---
+            LinearLayout wx = section("מזג אוויר");
+            wx.addView(Views.text(this, "עיר", 13, pal.text, true));
+            EditText city = input(store.city, false);
+            city.setTextDirection(View.TEXT_DIRECTION_ANY_RTL);
+            wx.addView(city);
+            TextView wres = Views.text(this, store.place.isEmpty() ? "" : "נמצא: " + store.place, 13, pal.sub, false);
+            Button wsave = primary("חיפוש ושמירה");
+            wx.addView(wsave, new LinearLayout.LayoutParams(-1, dp(50)));
+            wres.setPadding(0, dp(10), 0, 0);
+            wx.addView(wres);
+            c.addView(wx, cardLp());
+            wsave.setOnClickListener(v -> {
+                String name = city.getText().toString().trim();
+                if (name.isEmpty()) {
+                    store.city = "";
+                    store.lat = store.lon = 0;
+                    store.place = "";
+                    weather = null;
+                    store.weatherJson = "";
+                    store.save();
+                    wres.setTextColor(pal.sub);
+                    wres.setText("העיר נמחקה. הווידג'ט יציג הנחיה.");
+                    return;
+                }
+                wsave.setEnabled(false);
+                wres.setTextColor(pal.sub);
+                wres.setText("מחפש…");
+                bg.execute(() -> {
+                    try {
+                        Weather.Place p = Weather.geocode(name);
+                        ui.post(() -> {
+                            wsave.setEnabled(true);
+                            if (p == null) {
+                                wres.setTextColor(pal.error);
+                                wres.setText("לא מצאתי עיר בשם הזה.");
+                                return;
+                            }
+                            store.city = name;
+                            store.lat = p.lat;
+                            store.lon = p.lon;
+                            store.place = p.name;
+                            weather = null;
+                            store.weatherJson = "";
+                            store.save();
+                            wres.setTextColor(pal.sub);
+                            wres.setText("נשמר: " + p.name);
+                        });
+                    } catch (Exception e) {
+                        ui.post(() -> {
+                            wsave.setEnabled(true);
+                            wres.setTextColor(pal.error);
+                            wres.setText(describe(e));
+                        });
+                    }
+                });
+            });
 
+        }
+        if ("saver".equals(key)) {
+            // --- screen saver ---
+            LinearLayout ss = section("שומר מסך (Google Photos)");
+            LinearLayout ssBody = column();
+            ss.addView(ssBody);
+            fillSaverSection(ssBody);
+            c.addView(ss, cardLp());
+
+        }
+        if ("quiet".equals(key)) {
+            // --- quiet hours ---
+            LinearLayout qh = section("שעות כיבוי מסך");
+            LinearLayout qhBody = column();
+            qh.addView(qhBody);
+            fillQuietSection(qhBody);
+            c.addView(qh, cardLp());
+
+        }
+        if ("custom".equals(key)) {
+            // --- customisation ---
+            LinearLayout cust = section("אייקונים ושמות");
+            cust.addView(Views.text(this, "לחיצה ארוכה על אריח או ווידג'ט במסך הראשי פותחת מצב עריכה: "
+                    + "שינוי סדר, שם ואייקון. ההתאמות נשמרות גם אחרי עדכון של האפליקציה.", 13, pal.sub, false));
+            Button reset = primary("איפוס אייקונים ושמות");
+            paintButton(reset, false);
+            LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(-1, dp(48));
+            rlp.topMargin = dp(12);
+            cust.addView(reset, rlp);
+            reset.setOnClickListener(v -> new AlertDialog.Builder(this, android.R.style.Theme_Material_Light_Dialog_Alert)
+                    .setMessage("לאפס את כל האייקונים והשמות שהגדרתם? הסדר יישמר.")
+                    .setPositiveButton("איפוס", (d, w) -> {
+                        store.overrides.clear();
+                        store.save();
+                    })
+                    .setNegativeButton("ביטול", null)
+                    .show());
+            c.addView(cust, cardLp());
+
+        }
+        if ("update".equals(key)) {
+            // --- app update ---
+            LinearLayout upd = section("עדכון גרסה");
+            upd.addView(Views.text(this, "הגרסה המותקנת: " + installedVersion(), 14, pal.text, false));
+            TextView uhelp = Views.text(this, "כשהאפליקציה פתוחה היא בודקת בעצמה כל דקה אם יש בנייה חדשה, "
+                    + "ומתקינה אותה. הכפתור בודק ומעדכן מיד. בזמן ההתקנה האפליקציה נסגרת ונפתחת מחדש. "
+                    + "כל ההגדרות, האייקונים והשמות נשמרים.",
+                    13, pal.sub, false);
+            uhelp.setPadding(0, dp(6), 0, 0);
+            upd.addView(uhelp);
+            Button download = primary("בדיקה ועדכון");
+            LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(-1, dp(50));
+            dlp.topMargin = dp(12);
+            upd.addView(download, dlp);
+            TextView ures = Views.text(this, "", 13, pal.sub, false);
+            ures.setPadding(0, dp(10), 0, 0);
+            upd.addView(ures);
+            download.setOnClickListener(v -> {
+                // A first update can show the system's install dialog, which pinning blocks: behind the code.
+                if (!pinSet() || deviceOwner()) startUpdate(download, ures);
+                else leaveLock(() -> startUpdate(download, ures));
+            });
+            if (!canRelaunch()) {
+                // One-time permission, so the app can reopen itself once an update is installed.
+                TextView rhelp = Views.text(this, "כדי שהאפליקציה תיפתח מחדש לבד אחרי עדכון, צריך לאשר פעם אחת "
+                        + "\"הצגה מעל אפליקציות אחרות\": לוחצים על הכפתור, מפעילים, וחוזרים.", 13, pal.sub, false);
+                rhelp.setPadding(0, dp(12), 0, 0);
+                upd.addView(rhelp);
+                Button relaunch = primary("אישור פתיחה מחדש אחרי עדכון");
+                LinearLayout.LayoutParams relp = new LinearLayout.LayoutParams(-1, dp(50));
+                relp.topMargin = dp(10);
+                upd.addView(relaunch, relp);
+                relaunch.setOnClickListener(v -> openOverlayPermission());
+            }
+            c.addView(upd, cardLp());
+
+        }
+        // The page title already names the card, so its own heading goes.
+        if (c.getChildCount() > 1 && c.getChildAt(1) instanceof LinearLayout) ((LinearLayout) c.getChildAt(1)).removeViewAt(0);
         setContentView(root);
         applyImmersive();
     }
@@ -3265,16 +3354,10 @@ public class MainActivity extends Activity {
         box.removeAllViews();
         box.addView(Views.text(this, "בטווח השעות שנבחר המסך כבוי ושומר המסך לא מופיע: בתחילת הטווח המסך נכבה (מיד, עם אישור כיבוי מסך מיידי, "
                 + "אחרת לפי זמן הכיבוי של המערכת). בסוף הטווח המסך נדלק מעצמו והדשבורד חוזר.", 13, pal.sub, false));
-        LinearLayout seg = new LinearLayout(this);
-        seg.addView(segment("מופעל", store.quietOn, () -> {
-            store.quietOn = true;
+        box.addView(toggleRow("שעות כיבוי מסך", store.quietOn, on -> {
+            store.quietOn = on;
             quietChanged(box);
-        }), new LinearLayout.LayoutParams(0, dp(48), 1));
-        seg.addView(segment("כבוי", !store.quietOn, () -> {
-            store.quietOn = false;
-            quietChanged(box);
-        }), new LinearLayout.LayoutParams(0, dp(48), 1));
-        box.addView(seg, topLp(-1, -2, dp(10)));
+        }), topLp(-1, dp(64), dp(10)));
         if (!store.quietOn) return;
 
         LinearLayout times = new LinearLayout(this);
@@ -3382,8 +3465,7 @@ public class MainActivity extends Activity {
 
     private Button secondary(String label) {
         Button b = primary(label);
-        b.setBackground(Views.shape(pal.track, 0, 0, dp(14)));
-        b.setTextColor(pal.text);
+        paintButton(b, false);
         return b;
     }
 
@@ -3402,18 +3484,11 @@ public class MainActivity extends Activity {
         box.removeAllViews();
         box.addView(Views.text(this, "אחרי " + (IDLE_MS / 60_000) + " דקות בלי נגיעה במסך מוצגות התמונות מ-Google Photos, "
                 + "עם השעה ואחוז הסוללה. נגיעה במסך חוזרת לדשבורד.", 13, pal.sub, false));
-        LinearLayout seg = new LinearLayout(this);
-        seg.addView(segment("מופעל", store.saverOn, () -> {
-            store.saverOn = true;
+        box.addView(toggleRow("שומר מסך", store.saverOn, on -> {
+            store.saverOn = on;
             store.save();
             fillSaverSection(box);
-        }), new LinearLayout.LayoutParams(0, dp(48), 1));
-        seg.addView(segment("כבוי", !store.saverOn, () -> {
-            store.saverOn = false;
-            store.save();
-            fillSaverSection(box);
-        }), new LinearLayout.LayoutParams(0, dp(48), 1));
-        box.addView(seg, topLp(-1, -2, dp(10)));
+        }), topLp(-1, dp(64), dp(10)));
 
         TextView cl = Views.text(this, "בלי מטען: " + (store.chargeOnly
                 ? "המסך לא נשאר דלוק והשומר לא מופיע, והמסך נכבה לפי הגדרות המערכת."
@@ -3698,18 +3773,14 @@ public class MainActivity extends Activity {
         names.addView(Views.text(this, name, 15, pal.text, true));
         if (!note.isEmpty()) names.addView(Views.text(this, note, 12, pal.sub, false));
         row.addView(names, new LinearLayout.LayoutParams(0, -2, 1));
-        Button b = segment("", !hidden.contains(id), () -> {});
-        b.setMinWidth(dp(96));
-        b.setText(hidden.contains(id) ? "מוסתר" : "מוצג");
-        b.setOnClickListener(v -> {
+        View sw = makeSwitch(!hidden.contains(id));
+        row.setOnClickListener(v -> {
             if (!hidden.remove(id)) hidden.add(id);
             store.save();
-            boolean shown = !hidden.contains(id);
-            b.setText(shown ? "מוצג" : "מוסתר");
-            b.setTextColor(shown ? (pal.dark ? 0xFF0B1B3A : Color.WHITE) : pal.text);
-            b.setBackground(Views.shape(shown ? (pal.dark ? pal.on : pal.accent) : pal.track, 0, 0, dp(14)));
+            paintSwitch(sw, !hidden.contains(id));
         });
-        row.addView(b, new LinearLayout.LayoutParams(-2, dp(42)));
+        row.setContentDescription(name + ": מוצג או מוסתר");
+        row.addView(sw);
         return row;
     }
 
@@ -3719,7 +3790,7 @@ public class MainActivity extends Activity {
         store.theme = theme;
         store.save();
         pal = Palette.of(theme);
-        showSettings(old);
+        showSettingsPage("look", old);
     }
 
     private LinearLayout section(String title) {
@@ -3743,20 +3814,75 @@ public class MainActivity extends Activity {
         b.setAllCaps(false);
         b.setText(label);
         b.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
-        b.setTextColor(selected ? (pal.dark ? 0xFF0B1B3A : Color.WHITE) : pal.text);
-        b.setBackground(Views.shape(selected ? (pal.dark ? pal.on : pal.accent) : pal.track, 0, 0, dp(14)));
+        b.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+        paintButton(b, selected);
         b.setStateListAnimator(null);
         b.setOnClickListener(v -> onClick.run());
         return b;
+    }
+
+    /** The dashboard look for a button: the amber pill of "done" when selected, glass like a tile otherwise. */
+    private void paintButton(Button b, boolean selected) {
+        b.setTextColor(selected ? Color.WHITE : pal.text);
+        b.setBackground(selected ? Glass.accentPill(pal, dp(26), density()) : Glass.card(pal, dp(26), density()));
+    }
+
+    /** A small on/off switch (track and thumb) in the dashboard's colours. */
+    private View makeSwitch(boolean on) {
+        FrameLayout f = new FrameLayout(this);
+        View thumb = new View(this);
+        thumb.setBackground(Views.shape(Color.WHITE, 0, 0, dp(13)));
+        f.addView(thumb, new FrameLayout.LayoutParams(dp(26), dp(26), Gravity.CENTER_VERTICAL | Gravity.START));
+        f.setTag(thumb);
+        paintSwitch(f, on);
+        f.setLayoutParams(new LinearLayout.LayoutParams(dp(54), dp(32)));
+        return f;
+    }
+
+    private void paintSwitch(View sw, boolean on) {
+        FrameLayout f = (FrameLayout) sw;
+        f.setBackground(on ? Glass.accentPill(pal, dp(16), density()) : Glass.card(pal, dp(16), density()));
+        View thumb = (View) f.getTag();
+        FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) thumb.getLayoutParams();
+        lp.gravity = Gravity.CENTER_VERTICAL | (on ? Gravity.END : Gravity.START);
+        lp.setMarginStart(dp(3));
+        lp.setMarginEnd(dp(3));
+        thumb.setLayoutParams(lp);
+        thumb.setAlpha(on ? 1f : 0.7f);
+    }
+
+    /** One row for an on/off setting: name and state on the start side, a single switch on the end side. */
+    private View toggleRow(String label, boolean on, java.util.function.Consumer<Boolean> change) {
+        LinearLayout row = new LinearLayout(this);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(dp(16), 0, dp(16), 0);
+        row.setBackground(on ? Glass.onCard(pal, dp(22), density()) : Glass.card(pal, dp(22), density()));
+        LinearLayout names = column();
+        names.addView(Views.text(this, label, 15, pal.text, true));
+        TextView state = Views.text(this, on ? "מופעל" : "כבוי", 12, on ? pal.text : pal.sub, false);
+        names.addView(state);
+        row.addView(names, new LinearLayout.LayoutParams(0, -2, 1));
+        View sw = makeSwitch(on);
+        row.addView(sw);
+        row.setContentDescription(label + ": " + (on ? "מופעל" : "כבוי"));
+        final boolean[] cur = {on};
+        row.setOnClickListener(v -> {
+            cur[0] = !cur[0];
+            paintSwitch(sw, cur[0]);
+            state.setText(cur[0] ? "מופעל" : "כבוי");
+            row.setBackground(cur[0] ? Glass.onCard(pal, dp(22), density()) : Glass.card(pal, dp(22), density()));
+            change.accept(cur[0]);
+        });
+        return row;
     }
 
     private Button primary(String label) {
         Button b = new Button(this);
         b.setAllCaps(false);
         b.setText(label);
-        b.setTextColor(pal.dark ? 0xFF0B1B3A : Color.WHITE);
         b.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
-        b.setBackground(Views.shape(pal.dark ? pal.on : pal.accent, 0, 0, dp(14)));
+        b.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+        paintButton(b, true);
         b.setStateListAnimator(null);
         return b;
     }
