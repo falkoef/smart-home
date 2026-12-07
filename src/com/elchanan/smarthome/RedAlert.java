@@ -94,12 +94,33 @@ final class RedAlert {
         return title.contains("תרגיל");
     }
 
+    /** The title decides (it is unambiguous); the category only when the title says nothing about pre-alert or release. */
     static Kind classify(String cat, String title) {
-        if ("14".equals(cat)) return Kind.PRE;
-        if ("13".equals(cat)) return Kind.RELEASE;
         if (title.contains("בדקות הקרובות")) return Kind.PRE;
         if (title.contains("האירוע הסתיים") || title.contains("ניתן לצאת")) return Kind.RELEASE;
+        if (title.isEmpty()) {
+            if ("14".equals(cat)) return Kind.PRE;
+            if ("13".equals(cat)) return Kind.RELEASE;
+        }
         return Kind.ALERT;
+    }
+
+    /**
+     * True when the body is something the feed would send: blank / BOM only (no alert), or a JSON object.
+     * Anything else (an HTML block page, garbage) is a failed poll, so the settings page never says "connected" for it.
+     */
+    static boolean readable(String body) {
+        if (body == null) return false;
+        String s = body.trim();
+        while (!s.isEmpty() && (s.charAt(0) == '\uFEFF' || s.charAt(0) == '\u0000')) s = s.substring(1).trim();
+        if (s.isEmpty()) return true;
+        if (s.charAt(0) != '{') return false;
+        try {
+            new JSONObject(s);
+            return true;
+        } catch (Exception e) {
+            return false;
+        }
     }
 
     // ---------------- state ----------------
@@ -121,8 +142,8 @@ final class RedAlert {
     static final class Tracker {
         private Kind kind = Kind.NONE;
         private String title = "";
-        private final LinkedHashSet<String> areas = new LinkedHashSet<>();
-        private long lastSeen;
+        /** Settlement -> when the feed last named it (each one expires on its own). */
+        private final java.util.LinkedHashMap<String, Long> areas = new java.util.LinkedHashMap<>();
         private long lastOk = -1;
         private boolean dismissed;
         private boolean showPre = true;
@@ -131,7 +152,7 @@ final class RedAlert {
             showPre = on;
         }
 
-        /** A poll finished: msg is null when the feed had nothing. */
+        /** A poll finished and the body was readable: msg is null when the feed had nothing. */
         void onPoll(long now, Msg msg) {
             lastOk = now;
             if (msg == null) return;
@@ -143,28 +164,37 @@ final class RedAlert {
             if (msg.kind == Kind.NONE || (msg.kind == Kind.PRE && !showPre)) return;
             expire(now);
             if (msg.kind == Kind.PRE && kind == Kind.ALERT) return;   // an alert already up wins over a pre-alert
+            if (msg.kind == Kind.RELEASE && kind == Kind.ALERT) {
+                // Alerts in other regions may still be live: a release only takes its own settlements off the list.
+                if (msg.areas.isEmpty()) areas.clear(); else areas.keySet().removeAll(msg.areas);
+                if (!areas.isEmpty()) return;
+            }
             if (kind != msg.kind) {
                 kind = msg.kind;
                 areas.clear();
                 dismissed = false;
             }
             title = msg.title;
-            areas.addAll(msg.areas);
-            lastSeen = now;
+            for (String a : msg.areas) {
+                if (!areas.containsKey(a) && kind != Kind.RELEASE) dismissed = false;   // a new settlement reopens a dismissed bar
+                areas.put(a, now);
+            }
+            if (msg.areas.isEmpty()) areas.put("", now);   // a release without names still has to expire
         }
 
         private void expire(long now) {
             if (kind == Kind.NONE) return;
             long hold = kind == Kind.ALERT ? ALERT_HOLD_MS : kind == Kind.PRE ? PRE_HOLD_MS : RELEASE_HOLD_MS;
-            if (now - lastSeen > hold) {
+            java.util.Iterator<java.util.Map.Entry<String, Long>> it = areas.entrySet().iterator();
+            while (it.hasNext()) if (now - it.next().getValue() > hold) it.remove();
+            if (areas.isEmpty()) {
                 kind = Kind.NONE;
-                areas.clear();
                 title = "";
                 dismissed = false;
             }
         }
 
-        /** The user tapped the banner away: it stays away until the kind changes (pre-alert, alert, release) or the state expires. */
+        /** The user tapped the bar away: it stays away until a new settlement or a new kind (pre-alert, alert, release) shows up. */
         void dismiss() {
             dismissed = true;
         }
@@ -172,10 +202,11 @@ final class RedAlert {
         /** @return the banner to show now, or null for none. */
         Banner current(long now) {
             expire(now);
-            if (kind == Kind.NONE) return null;
-            if (dismissed) return null;
+            if (kind == Kind.NONE || dismissed) return null;
             if (kind == Kind.PRE && !showPre) return null;
-            return new Banner(kind, title, new ArrayList<>(areas));
+            List<String> l = new ArrayList<>();
+            for (String a : areas.keySet()) if (!a.isEmpty()) l.add(a);
+            return new Banner(kind, title, l);
         }
 
         /** True once polls have succeeded recently: otherwise the settings page says there is no connection. */

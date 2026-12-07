@@ -82,10 +82,32 @@ public class RedAlertTest {
         check(t.current(3) != null, "alert still shown with the pre-alert off");
         t.dismiss();
         t.onPoll(4, RedAlert.parse(json("1", "ירי", "חולון", "לוד")));
-        check(t.current(5) == null, "dismissed alert stays away while the same alert continues");
-        t.onPoll(6, RedAlert.parse(json("13", "האירוע הסתיים", "חולון")));
+        check(t.current(5) != null && t.current(5).areas.contains("לוד"), "a new settlement reopens a dismissed bar");
+        t.dismiss();
+        t.onPoll(5, RedAlert.parse(json("1", "ירי", "חולון", "לוד")));
+        check(t.current(5) == null, "the same settlements again keep a dismissed bar hidden");
+        t.onPoll(6, RedAlert.parse(json("13", "האירוע הסתיים", "חולון", "לוד")));
         check(t.current(7) != null && t.current(7).kind == RedAlert.Kind.RELEASE, "a new kind shows again after a dismiss");
 
+        // a partial release keeps the other regions red
+        t.clear();
+        t.onPoll(0, RedAlert.parse(json("1", "ירי", "קריית שמונה", "שדרות")));
+        t.onPoll(1, RedAlert.parse(json("13", "האירוע הסתיים", "שדרות")));
+        check(t.current(2).kind == RedAlert.Kind.ALERT && t.current(2).areas.equals(Arrays.asList("קריית שמונה")), "a partial release leaves the rest red");
+        t.onPoll(3, RedAlert.parse(json("13", "האירוע הסתיים", "קריית שמונה")));
+        check(t.current(4).kind == RedAlert.Kind.RELEASE, "the last settlement released = release");
+        // settlements expire one by one
+        t.clear();
+        t.onPoll(0, RedAlert.parse(json("1", "ירי", "א")));
+        t.onPoll(RedAlert.ALERT_HOLD_MS - 1, RedAlert.parse(json("1", "ירי", "ב")));
+        check(t.current(RedAlert.ALERT_HOLD_MS + 1).areas.equals(Arrays.asList("ב")), "an old settlement drops off while a newer one stays");
+
+        // readable bodies: only these count as a successful poll
+        check(RedAlert.readable("") && RedAlert.readable(" \uFEFF\r\n") && RedAlert.readable(json("1", "x", "א")), "blank and JSON are readable");
+        check(!RedAlert.readable("<html><body>Access Denied</body></html>") && !RedAlert.readable("{broken") && !RedAlert.readable(null), "HTML, broken JSON and null are failed polls");
+
+        // the title wins over the category
+        check(RedAlert.parse(json("13", "ירי רקטות וטילים", "חולון")).kind == RedAlert.Kind.ALERT, "a real alert title is not turned green by a category 13");
         check(RedAlert.headline(RedAlert.Kind.ALERT, "").equals("צבע אדום"), "default headline");
         check(RedAlert.headline(RedAlert.Kind.ALERT, "ירי רקטות").equals("ירי רקטות"), "feed headline wins");
 

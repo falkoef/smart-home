@@ -257,8 +257,9 @@ public class MainActivity extends Activity {
                 RedAlert.Msg msg = null;
                 boolean ok = false;
                 try {
-                    msg = RedAlert.parse(fetchAlerts());
-                    ok = true;
+                    String body = fetchAlerts();
+                    ok = RedAlert.readable(body);   // a block page or garbage is not "connected"
+                    msg = RedAlert.parse(body);
                 } catch (Exception ignored) {
                 }
                 final RedAlert.Msg m = msg;
@@ -310,11 +311,18 @@ public class MainActivity extends Activity {
             });
         }
         ViewGroup decor = (ViewGroup) getWindow().getDecorView();
-        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(-1, -2, store.alertTop ? Gravity.TOP : Gravity.BOTTOM);
-        if (banner.getParent() == null) decor.addView(banner, lp);
-        else banner.setLayoutParams(lp);
+        int grav = store.alertTop ? Gravity.TOP : Gravity.BOTTOM;
+        if (banner.getParent() == null) decor.addView(banner, new FrameLayout.LayoutParams(-1, -2, grav));
+        else {
+            // Every poll lands here: touch the layout only when something changed, or a long list would restart its scroll.
+            FrameLayout.LayoutParams cur = (FrameLayout.LayoutParams) banner.getLayoutParams();
+            if (cur.gravity != grav) {
+                cur.gravity = grav;
+                banner.setLayoutParams(cur);
+            }
+            if (decor.getChildAt(decor.getChildCount() - 1) != banner) banner.bringToFront();
+        }
         banner.show(b);
-        banner.bringToFront();
     }
 
     /** Keeps the bar above a view that was just added to the decor (saver, goodnight). */
