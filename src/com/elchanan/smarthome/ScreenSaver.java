@@ -145,7 +145,7 @@ final class ScreenSaver extends FrameLayout {
         holiday.setGravity(Gravity.CENTER_VERTICAL);
         holiday.setVisibility(View.GONE);
         holidayIcon = new HolidayIcon(c);
-        holiday.addView(holidayIcon, new android.widget.LinearLayout.LayoutParams(-2, dp(big ? 40 : 32)));
+        holiday.addView(holidayIcon, new android.widget.LinearLayout.LayoutParams(-2, dp(big ? 46 : 32)));
         holidayText = greetingText(c, big ? 26 : 17);
         android.widget.LinearLayout.LayoutParams tlp = new android.widget.LinearLayout.LayoutParams(-2, -2);
         tlp.rightMargin = dp(10);

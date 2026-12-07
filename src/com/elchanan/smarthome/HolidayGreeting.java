@@ -80,8 +80,8 @@ public final class HolidayGreeting {
         c.set(year, month - 1, day, 12, 0, 0);
         c.add(Calendar.DAY_OF_MONTH, 5 - hd); // 5 Iyar of this year
         switch (c.get(Calendar.DAY_OF_WEEK)) {
-            case Calendar.FRIDAY: return 3;
-            case Calendar.SATURDAY: return 4;
+            case Calendar.FRIDAY: return 4;
+            case Calendar.SATURDAY: return 3;
             case Calendar.MONDAY: return 6;
             default: return 5;
         }

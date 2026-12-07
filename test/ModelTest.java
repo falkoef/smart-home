@@ -582,7 +582,28 @@ public class ModelTest {
                     if (r != null && r.icon == HolidayGreeting.FLAG) indep += c.get(Calendar.DAY_OF_MONTH) + "." + (c.get(Calendar.MONTH) + 1) + " ";
                 }
             }
-            check("22.4 12.5 2.5 18.4 ".equals(indep), "greeting: Yom Haatzmaut 2026-2029 incl. the Monday and Friday moves (" + indep.trim() + ")");
+            check("22.4 12.5 2.5 19.4 ".equals(indep), "greeting: Yom Haatzmaut 2026-2029 incl. the Monday and Friday moves (" + indep.trim() + ")");
+            // Invariant 2026-2045: the flag day is Wed 5 Iyar, Tue 6 Iyar, or Thu 3/4 Iyar; exactly one day a year.
+            boolean indepOk = true;
+            for (int y = 2026; y <= 2045; y++) {
+                Calendar c = Calendar.getInstance();
+                c.clear();
+                c.set(y, Calendar.APRIL, 1);
+                int count = 0;
+                for (int i = 0; i < 60; i++, c.add(Calendar.DAY_OF_MONTH, 1)) {
+                    HolidayGreeting.Result r = HolidayGreeting.forTime(c.getTimeInMillis());
+                    if (r == null || r.icon != HolidayGreeting.FLAG) continue;
+                    count++;
+                    int hd = HolidayGreeting.hebrew(c.get(Calendar.YEAR), c.get(Calendar.MONTH) + 1, c.get(Calendar.DAY_OF_MONTH))[2];
+                    int wd = c.get(Calendar.DAY_OF_WEEK);
+                    boolean ok = hd == 5 && wd == Calendar.WEDNESDAY || hd == 6 && wd == Calendar.TUESDAY || (hd == 3 || hd == 4) && wd == Calendar.THURSDAY;
+                    // 5 Iyar on Sunday or Thursday: the day stays 5 Iyar (Sun, Thu)
+                    ok |= hd == 5 && (wd == Calendar.SUNDAY || wd == Calendar.THURSDAY);
+                    if (!ok) indepOk = false;
+                }
+                if (count != 1) indepOk = false;
+            }
+            check(indepOk, "greeting: Yom Haatzmaut falls on an allowed weekday, once a year, 2026-2045");
             boolean eight = true, tevet3 = false;
             for (int y = 2026; y <= 2045; y++) {
                 int n = 0, last = 0;
