@@ -3033,7 +3033,8 @@ public class MainActivity extends Activity {
             tile.setOnClickListener(v -> {
                 if ("devices".equals(m[0])) showDevices(); else showSettingsPage(m[0], null);
             });
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, dp(104), 1);
+            tile.setMinimumHeight(dp(104));
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, -2, 1);
             if (i % cols != 0) lp.setMarginStart(dp(12));
             row.addView(tile, lp);
         }
@@ -3778,8 +3779,9 @@ public class MainActivity extends Activity {
             if (!hidden.remove(id)) hidden.add(id);
             store.save();
             paintSwitch(sw, !hidden.contains(id));
+            row.setContentDescription(name + ": " + (hidden.contains(id) ? "מוסתר" : "מוצג"));
         });
-        row.setContentDescription(name + ": מוצג או מוסתר");
+        row.setContentDescription(name + ": " + (hidden.contains(id) ? "מוסתר" : "מוצג"));
         row.addView(sw);
         return row;
     }

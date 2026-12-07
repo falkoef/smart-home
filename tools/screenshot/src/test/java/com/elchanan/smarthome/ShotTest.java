@@ -90,24 +90,29 @@ public class ShotTest {
         java.util.TimeZone.setDefault(java.util.TimeZone.getTimeZone("Asia/Jerusalem")); // the clock shows device time
     }
     /** The settings menu and some of its pages. */
-    @Test public void settings() throws Exception {
+    @Test public void settings() throws Exception { settings("iw-w960dp-h520dp-land-xhdpi", 1920, 1040, ""); }
+    @Test public void settingsPhone() throws Exception { settings("iw-w392dp-h850dp-port-xxhdpi", 1176, 2550, "_phone"); }
+    void settings(String q, int w, int h, String sfx) throws Exception {
         java.util.Locale.setDefault(new java.util.Locale("he","IL"));
-        RuntimeEnvironment.setQualifiers("iw-w960dp-h520dp-land-xhdpi");
+        RuntimeEnvironment.setQualifiers(q);
         RuntimeEnvironment.setFontScale(1f);
         MainActivity a = Robolectric.buildActivity(MainActivity.class).create().get();
         UiStore st = (UiStore) get(a, "store"); st.quietOn = true; // show the quiet-hours card with its time buttons
         java.lang.reflect.Method sm = MainActivity.class.getDeclaredMethod("showSettings", Palette.class);
         java.lang.reflect.Method pm = MainActivity.class.getDeclaredMethod("showSettingsPage", String.class, Palette.class);
         sm.setAccessible(true); pm.setAccessible(true);
-        int w = 1920, h = 1040;
         sm.invoke(a, (Object) null);
         settle(a, w, h);
-        snap((View) get(a, "root"), w, h, "settings_menu");
+        snap((View) get(a, "root"), w, h, "settings_menu" + sfx);
         for (String key : new String[]{"lock", "saver", "quiet"}) {
             pm.invoke(a, key, null);
             settle(a, w, h);
-            snap((View) get(a, "root"), w, h, "settings_" + key);
+            snap((View) get(a, "root"), w, h, "settings_" + key + sfx);
         }
+        java.lang.reflect.Method dm = MainActivity.class.getDeclaredMethod("showDevices");
+        dm.setAccessible(true); dm.invoke(a);
+        settle(a, w, h);
+        snap((View) get(a, "root"), w, h, "settings_devices" + sfx);
     }
 
     static void settle(MainActivity a, int w, int h) throws Exception {
