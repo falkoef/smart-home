@@ -83,6 +83,33 @@ public class ModelTest {
         fri.set(2026, 11, 13, 12, 0, 0);
         check(call("Shabbat", "endLabel", new Class[]{long.class}, fri.getTimeInMillis()) == null, "no label on Sunday");
 
+        // Candle lighting (20 min before sunset) vs Hebcal Tel Aviv; yom tov wording.
+        TimeZone jlm = TimeZone.getTimeZone("Asia/Jerusalem");
+        Object[][] cl = {{2026, 11, 11, "כניסת שבת", "16:16"}, {2027, 3, 21, "כניסת החג", "18:54"},
+                {2027, 5, 10, "כניסת החג", "19:26"}, {2027, 5, 11, "כניסת שבת", "19:27"}};
+        for (Object[] e : cl) {
+            Calendar day = Calendar.getInstance(jlm);
+            day.clear(); day.set((Integer) e[0], (Integer) e[1], (Integer) e[2], 9, 0, 0);
+            String t = String.valueOf(call("Shabbat", "text", lt, day.getTimeInMillis()));
+            check(t.startsWith((String) e[3]) && t.contains((String) e[4]) && t.contains("שקיעה"),
+                    "erev text " + e[0] + "-" + e[1] + "-" + e[2] + ": " + t);
+            day.set((Integer) e[0], (Integer) e[1], (Integer) e[2], 23, 0, 0);
+            check(call("Shabbat", "text", lt, day.getTimeInMillis()) == null, "erev text gone after candle lighting");
+        }
+        Calendar yt = Calendar.getInstance(jlm);
+        yt.clear(); yt.set(2027, 3, 22, 9, 0, 0);   // Thu: first day of Pesach, last rest day of the run
+        check(String.valueOf(call("Shabbat", "text", lt, yt.getTimeInMillis())).startsWith("צאת החג "), "chag end on Pesach day");
+        yt.set(2027, 3, 24, 9, 0, 0);               // Sat
+        check(String.valueOf(call("Shabbat", "text", lt, yt.getTimeInMillis())).startsWith("צאת השבת "), "Saturday end");
+        yt.set(2027, 5, 11, 9, 0, 0);               // Fri yom tov: lighting for Shabbat, no end
+        check(String.valueOf(call("Shabbat", "text", lt, yt.getTimeInMillis())).startsWith("כניסת שבת"), "yom tov on Friday: Shabbat entry");
+        yt.set(2026, 8, 12, 9, 0, 0);               // Sat before Rosh Hashana Sunday: lit from existing flame
+        check(call("Shabbat", "text", lt, yt.getTimeInMillis()) == null, "Shabbat into yom tov: nothing");
+        yt.set(2026, 8, 13, 9, 0, 0);               // Rosh Hashana Sunday, next day Monday not rest
+        check(String.valueOf(call("Shabbat", "text", lt, yt.getTimeInMillis())).startsWith("צאת החג "), "Rosh Hashana end");
+        yt.set(2026, 11, 13, 9, 0, 0);
+        check(call("Shabbat", "text", lt, yt.getTimeInMillis()) == null, "plain Sunday: nothing");
+
         Device kitchen = dev("k1", "מתגים מטבח", "kg", true, "switch_1", "switch_2", "countdown_1");
         Device plug = dev("p1", "שעון שבת", "cz", true, "switch_1");
         Device bath = dev("b1", "מתגים אמבטיה", "kg", false, "switch_1", "switch_2", "switch_3");
