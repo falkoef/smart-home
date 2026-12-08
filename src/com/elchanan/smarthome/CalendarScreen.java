@@ -44,6 +44,9 @@ final class CalendarScreen {
 
         void editEvent(String id);
 
+        /** A family event of the day was tapped: its edit sheet. */
+        void editFamily(String id);
+
         /** The family events screen. */
         void openFamily();
 
@@ -437,6 +440,11 @@ final class CalendarScreen {
         for (FamilyEvents.Occurrence o : host.familyOn(rd)) {
             TextView t = Views.text(a, o.icon() + " " + o.text() + (big ? " (" + o.basis() + ")" : ""), s3 + (big ? 1 : 0), pal.accent, true);
             t.setGravity(Gravity.CENTER);
+            if (big) {
+                t.setPadding(dp(a, 14), dp(a, wide ? 2 : 8), dp(a, 14), dp(a, wide ? 2 : 8));
+                t.setBackground(Glass.chip(pal, dp(a, 16), density));
+                t.setOnClickListener(v -> host.editFamily(o.event.id));
+            }
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
             lp.topMargin = gap;
             c.addView(t, lp);

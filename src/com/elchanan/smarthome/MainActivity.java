@@ -5055,7 +5055,11 @@ public class MainActivity extends Activity {
         int repeat = FamilyEvents.BOTH;
     }
 
+    /** The family event sheet was opened from the calendar day: closing it returns to the calendar, not to the family list. */
+    private boolean familyFromCal;
+
     private void familyList() {
+        familyFromCal = false;
         final FamilyEvents f = family();
         GlassSheet sh = schoolNewSheet("אירועים משפחתיים");
         if (sh == null) return;
@@ -5119,6 +5123,7 @@ public class MainActivity extends Activity {
             d.greg = gregorianText(new int[]{g[0], g[1], g[2]});
             d.afterSunset = !old.hebrewOrigin && old.afterSunset;
         }
+        final boolean fromCal = familyFromCal;
         GlassSheet sh = schoolNewSheet(old == null ? "אירוע משפחתי חדש" : "עריכת אירוע משפחתי");
         if (sh == null) return;
         final EditText name = schoolField("למשל: יום הולדת סבתא", d.name);
@@ -5201,15 +5206,15 @@ public class MainActivity extends Activity {
             }
             calSave();
             render();
-            familyList();
+            if (!fromCal) familyList();
         });
         if (old != null) sh.danger("מחיקה", () -> {
             f.remove(old.id);
             calSave();
             render();
-            familyList();
+            if (!fromCal) familyList();
         });
-        sh.secondary("חזרה", () -> familyList());
+        sh.secondary(fromCal ? "ביטול" : "חזרה", () -> { if (!fromCal) familyList(); });
         sh.show();
         // the preview of the Hebrew date of a Gregorian one
         greg.setText(greg.getText());
@@ -5281,6 +5286,11 @@ public class MainActivity extends Activity {
             @Override public void editEvent(String id) {
                 CalendarEvents.Event e = calEvents().get(id);
                 if (e != null) eventDialog(id, e.rd, null);
+            }
+            @Override public void editFamily(String id) {
+                if (family().get(id) == null) return;
+                familyFromCal = true;
+                familyEdit(id, null);
             }
             @Override public void openFamily() { familyList(); }
             @Override public void toggleList() {
