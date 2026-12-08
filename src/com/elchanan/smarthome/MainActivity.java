@@ -4879,10 +4879,11 @@ public class MainActivity extends Activity {
                 slideWithin(Long.compare(calAnchor, was), MainActivity.this::render);
             }
             @Override public void openDay(long rd) {
+                int from = calDayOnce ? CalendarScreen.DAY : store.calendarView;   // the same move as the day button
                 calListOpen = false;
                 calAnchor = rd;
                 calDayOnce = true;   // shown once, not saved as the chosen view
-                slideWithin(1, MainActivity.this::render);
+                slideWithin(Integer.compare(CalendarScreen.DAY, from), MainActivity.this::render);
             }
             @Override public List<CalendarEvents.Event> eventsOn(long rd) { return calEvents().on(rd); }
             @Override public List<FamilyEvents.Occurrence> familyOn(long rd) { return family().on(rd); }
