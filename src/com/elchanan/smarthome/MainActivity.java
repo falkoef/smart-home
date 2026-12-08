@@ -3271,7 +3271,7 @@ public class MainActivity extends Activity {
         top.addView(title);
         c.addView(top);
 
-        final int cols = getResources().getConfiguration().screenWidthDp >= 700 ? 4 : 3;   // 13 categories: four rows on a tablet, no scrolling
+        final int cols = 3;   // 13 categories: the menu scrolls
         LinearLayout row = null;
         for (int i = 0; i < SETTINGS_MENU.length; i++) {
             if (i % cols == 0) {
