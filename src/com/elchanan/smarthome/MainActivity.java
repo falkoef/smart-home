@@ -648,7 +648,7 @@ public class MainActivity extends Activity {
         } else if (editMode) {
             exitEdit();
         } else if (inManage || settingsPage != null) {
-            showSettings(null);
+            settingsBack();
         } else if (!onMain && client != null) {
             showMain(false);
             refresh();
@@ -939,7 +939,7 @@ public class MainActivity extends Activity {
 
     /** 0 main screen, 1 settings menu, 2 a settings page: deeper = opening (right to left), shallower = closing (left to right). */
     private int pageDepth() {
-        return inManage || settingsPage != null ? 2 : onMain ? 0 : 1;
+        return inManage ? 2 : settingsPage != null ? (settingsParent(settingsPage) != null ? 3 : 2) : onMain ? 0 : 1;
     }
 
     /**
@@ -1744,27 +1744,44 @@ public class MainActivity extends Activity {
 
         MiotClient.Spec sp = vac.spec;
         boolean controls = (sp == null || sp.usable()) && !RELOGIN.equals(vac.error);
-        if (controls) {
-            LinearLayout row = new LinearLayout(this);
-            boolean busy = vac.busy;
-            TextView go = schoolChip("התחלה", true);
-            TextView home = schoolChip("עצירה וחזרה", false);
-            go.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
-            home.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
-            home.setContentDescription("עצירה וחזרה לתחנה");
-            go.setAlpha(busy ? 0.5f : 1f);
-            home.setAlpha(busy ? 0.5f : 1f);
-            if (!busy && !editMode) {
-                go.setOnClickListener(v -> vac.start());
-                home.setOnClickListener(v -> vac.dock());
-            }
-            LinearLayout.LayoutParams l1 = new LinearLayout.LayoutParams(0, -2, 1);
-            l1.setMarginEnd(dp(8));
-            row.addView(go, l1);
-            row.addView(home, new LinearLayout.LayoutParams(0, -2, 1.3f));
-            c.addView(row);
-        }
+        if (controls) c.addView(vacButtons(false), topLp(-1, -2, dp(4)));
         return c;
+    }
+
+    /** Two pill buttons like the Smart Life panel: icon over the label, "התחלה" in gold. Inert while a command runs or in edit mode. */
+    private View vacButtons(boolean compact) {
+        LinearLayout row = new LinearLayout(this);
+        boolean live = !vac.busy && !editMode;
+        View go = vacButton("play", "התחלה", true, compact);
+        View home = vacButton("home", "עצירה וחזרה", false, compact);
+        go.setContentDescription("התחלת ניקוי");
+        home.setContentDescription("עצירה וחזרה לתחנה");
+        go.setAlpha(vac.busy ? 0.5f : 1f);
+        home.setAlpha(vac.busy ? 0.5f : 1f);
+        if (live) {
+            go.setOnClickListener(v -> vac.start());
+            home.setOnClickListener(v -> vac.dock());
+        }
+        LinearLayout.LayoutParams l1 = new LinearLayout.LayoutParams(0, -2, 1);
+        l1.setMarginEnd(dp(compact ? 6 : 10));
+        row.addView(go, l1);
+        row.addView(home, new LinearLayout.LayoutParams(0, -2, compact ? 1.45f : 1));
+        return row;
+    }
+
+    private View vacButton(String icon, String label, boolean primary, boolean compact) {
+        LinearLayout b = new LinearLayout(this);
+        b.setOrientation(LinearLayout.VERTICAL);
+        b.setGravity(Gravity.CENTER);
+        b.setPadding(dp(compact ? 3 : 6), dp(compact ? 5 : 8), dp(compact ? 3 : 6), dp(compact ? 5 : 8));
+        b.setBackground(primary ? Glass.accentPill(pal, dp(22), density()) : Glass.chip(pal, dp(22), density()));
+        ImageView ic = Views.icon(this, icon, compact ? 17 : 22, primary ? Color.WHITE : pal.text);
+        b.addView(ic, new LinearLayout.LayoutParams(dp(compact ? 17 : 22), dp(compact ? 17 : 22)));
+        TextView t = Views.text(this, label, compact ? 12 : 14, primary ? Color.WHITE : pal.text, true);
+        t.setSingleLine(true);
+        t.setGravity(Gravity.CENTER);
+        b.addView(t, topLp(-2, -2, dp(2)));
+        return b;
     }
 
     /** Tablet layout: a tile in the grid after the lights (icon, name and status, battery, two small buttons). */
@@ -1800,34 +1817,41 @@ public class MainActivity extends Activity {
         head.addView(bat);
         c.addView(head);
         MiotClient.Spec sp = vac.spec;
-        if ((sp == null || sp.usable()) && !RELOGIN.equals(vac.error)) {
-            LinearLayout row = new LinearLayout(this);
-            boolean busy = vac.busy;
-            TextView go = schoolChip("התחלה", true), home = schoolChip("עצירה וחזרה", false);
-            for (TextView t : new TextView[]{go, home}) {
-                t.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
-                t.setMinHeight(dp(34));
-                t.setPadding(dp(8), dp(4), dp(8), dp(4));
-                t.setSingleLine(true);
-                t.setAlpha(busy ? 0.5f : 1f);
-            }
-            home.setContentDescription("עצירה וחזרה לתחנה");
-            if (!busy && !editMode) {
-                go.setOnClickListener(v -> vac.start());
-                home.setOnClickListener(v -> vac.dock());
-            }
-            LinearLayout.LayoutParams gl = new LinearLayout.LayoutParams(0, -2, 1);
-            gl.setMarginEnd(dp(6));
-            row.addView(go, gl);
-            row.addView(home, new LinearLayout.LayoutParams(0, -2, 1.4f));
-            c.addView(row, topLp(-1, -2, dp(6)));
-        }
+        if ((sp == null || sp.usable()) && !RELOGIN.equals(vac.error)) c.addView(vacButtons(true), topLp(-1, -2, dp(6)));
         return c;
+    }
+
+    /** Settings > integrations: one row per service, each opening its own page. */
+    private void addIntegrationsPage(LinearLayout c) {
+        String tuya = client != null ? "מחובר" : "לא מוגדר";
+        String xiaomi = !vac.signedIn() ? "לא מחובר" : vac.shown() ? "מחובר · " + (vac.name.isEmpty() ? vac.model : vac.name) : "מחובר";
+        c.addView(integrationRow("חיבור ל-Tuya", "אורות, מתגים, מזגן וחיישנים · " + tuya, "tuya"), topLp(-1, -2, dp(12)));
+        c.addView(integrationRow("חיבור ל-Xiaomi Home", "שואב רובוט · " + xiaomi, "xiaomi"), topLp(-1, -2, dp(12)));
+    }
+
+    private View integrationRow(String title, String sub, String page) {
+        LinearLayout r = new LinearLayout(this);
+        r.setGravity(Gravity.CENTER_VERTICAL);
+        r.setBackground(Glass.card(pal, dp(22), density()));
+        r.setPadding(dp(16), dp(14), dp(16), dp(14));
+        r.addView(Views.icon(this, "plug", 28, pal.text), new LinearLayout.LayoutParams(dp(28), dp(28)));
+        LinearLayout col = column();
+        col.setPadding(dp(12), 0, dp(12), 0);
+        TextView t = Views.text(this, title, 17, pal.text, true);
+        col.addView(t);
+        TextView st = Views.text(this, sub, 13, pal.sub, false);
+        st.setPadding(0, dp(2), 0, 0);
+        col.addView(st);
+        r.addView(col, new LinearLayout.LayoutParams(0, -2, 1));
+        r.addView(Views.icon(this, "chev_l", 20, pal.sub), new LinearLayout.LayoutParams(dp(20), dp(20)));
+        r.setContentDescription(title);
+        r.setOnClickListener(v -> showSettingsPage(page, null));
+        return r;
     }
 
     /** Settings > Xiaomi vacuum: region, sign in (Xiaomi's own login page), the check button, sign out. */
     private void addXiaomiPage(LinearLayout c) {
-        LinearLayout box = section("שואב Xiaomi");
+        LinearLayout box = section("חיבור ל-Xiaomi Home");
         TextView help = Views.text(this, "ההתחברות נעשית בדף של Xiaomi עצמו, והאפליקציה לא רואה את הסיסמה (נשמר רק מפתח התחברות מוצפן). "
                 + "היא מזדהה מול Xiaomi כמו האינטגרציה של Home Assistant, ולכן Xiaomi עשויה לחסום אותה. לא אומת על הטאבלט: "
                 + "אחרי ההתחברות לחצו \"בדיקת שואב\" וכתבו לי מה מוצג.", 13, pal.sub, false);
@@ -3485,16 +3509,29 @@ public class MainActivity extends Activity {
 
     /** Settings menu: a grid of categories, each opening its own page. */
     private static final String[][] SETTINGS_MENU = {
-            {"look", "מראה", "moon"}, {"lock", "קוד מנהל ונעילה", "lock"}, {"tuya", "חיבור ל-Tuya Cloud", "plug"},
+            {"look", "מראה", "moon"}, {"lock", "קוד מנהל ונעילה", "lock"}, {"integrations", "אינטגרציות וחיבורים", "plug"},
             {"google", "חיבור ל-Google", "account"}, {"backup", "גיבויים", "backup"},
             {"weather", "מזג אוויר", "w_cloud"}, {"saver", "שומר מסך", "photo"}, {"quiet", "שעות כיבוי מסך", "clock"},
             {"shabbat", "שבת וחג", "sun"},
             {"custom", "אייקונים ושמות", "bulb"}, {"devices", "ניהול מכשירים", "home"}, {"update", "עדכון גרסה", "power"},
-            {"alerts", "צבע אדום", "alert"}, {"xiaomi", "שואב Xiaomi", "plug"}};
+            {"alerts", "צבע אדום", "alert"}};
 
     private String settingsPage;   // null: the menu
 
+    /** Pages under "אינטגרציות וחיבורים": they open from it and go back to it. */
+    private static String settingsParent(String key) {
+        return "tuya".equals(key) || "xiaomi".equals(key) ? "integrations" : null;
+    }
+
+    private void settingsBack() {
+        String parent = settingsParent(settingsPage);
+        if (parent != null) showSettingsPage(parent, null);
+        else showSettings(null);
+    }
+
     private static String settingsTitle(String key) {
+        if ("tuya".equals(key)) return "חיבור ל-Tuya";
+        if ("xiaomi".equals(key)) return "חיבור ל-Xiaomi Home";
         for (String[] m : SETTINGS_MENU) if (m[0].equals(key)) return m[1];
         return "הגדרות";
     }
@@ -3600,7 +3637,7 @@ public class MainActivity extends Activity {
         back.setPadding(dp(12), dp(12), dp(12), dp(12));
         back.setContentDescription("חזרה");
         back.setScaleX(-1f); // arrow points to the start side in RTL
-        back.setOnClickListener(v -> showSettings(null));
+        back.setOnClickListener(v -> settingsBack());
         top.addView(back, new LinearLayout.LayoutParams(dp(48), dp(48)));
         TextView title = Views.text(this, settingsTitle(key), 22, pal.text, true);
         title.setPadding(dp(8), 0, 0, 0);
@@ -3630,7 +3667,7 @@ public class MainActivity extends Activity {
         }
         if ("tuya".equals(key)) {
             // --- Tuya ---
-            LinearLayout tuya = section("חיבור ל-Tuya Cloud");
+            LinearLayout tuya = section("חיבור ל-Tuya");
             TextView help = Views.text(this, "את הפרטים לוקחים מהפרויקט ב-iot.tuya.com ← Cloud ← Overview "
                     + "(Authorization Key). ההוראות המלאות ב-README של התיקייה smart-home.", 13, pal.sub, false);
             help.setPadding(0, 0, 0, dp(10));
@@ -3717,6 +3754,7 @@ public class MainActivity extends Activity {
 
         }
         if ("xiaomi".equals(key)) addXiaomiPage(c);
+        if ("integrations".equals(key)) addIntegrationsPage(c);
         if ("weather".equals(key)) {
             // --- weather ---
             LinearLayout wx = section("מזג אוויר");

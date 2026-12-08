@@ -56,7 +56,11 @@ public class ShotTest {
     @Test public void vacuumSettingsPhone() throws Exception {
         MainActivity a = sample("iw-w392dp-h850dp-port-xxhdpi");
         java.lang.reflect.Method sp = MainActivity.class.getDeclaredMethod("showSettingsPage", String.class, Palette.class);
-        sp.setAccessible(true); sp.invoke(a, "xiaomi", null);
+        sp.setAccessible(true);
+        sp.invoke(a, "integrations", null);
+        settle(a, 1176, 2550);
+        snap((View) get(a, "root"), 1176, 2550, "integrations_phone");
+        sp.invoke(a, "xiaomi", null);
         settle(a, 1176, 2550);
         snap((View) get(a, "root"), 1176, 2550, "vacuum_settings_phone");
     }
@@ -510,7 +514,7 @@ public class ShotTest {
         sm.invoke(a, (Object) null);
         settle(a, w, h);
         snap((View) get(a, "root"), w, h, "settings_menu" + sfx);
-        for (String key : new String[]{"lock", "google", "backup", "saver", "quiet", "alerts", "shabbat"}) {
+        for (String key : new String[]{"integrations", "tuya", "xiaomi", "lock", "google", "backup", "saver", "quiet", "alerts", "shabbat"}) {
             pm.invoke(a, key, null);
             settle(a, w, h);
             snap((View) get(a, "root"), w, h, "settings_" + key + sfx);
