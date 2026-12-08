@@ -47,6 +47,35 @@ public class ShotTest {
     /** A taller tablet (1920x1200 px at 320 dpi = 960x600 dp, kiosk with no system bars): the side column has spare height. */
     @Test public void tabletTall() throws Exception { run("iw-w960dp-h600dp-land-xhdpi", 1920, 1200, "tablet_tall"); }
     /** A phone in portrait, to check that the narrow layout (shared code) still works. */
+    boolean wxHourly;
+    /** Weather card after a tap: the next 24 hours. */
+    @Test public void weatherHourlyTablet() throws Exception { wxHourly = true; run("iw-w960dp-h520dp-land-xhdpi", 1920, 1040, "weather_hourly_tablet8"); }
+    @Test public void weatherHourlyPhone() throws Exception { wxHourly = true; run("iw-w392dp-h850dp-port-xxhdpi", 1176, 2550, "weather_hourly_phone"); }
+    /** Mid-slide stills (the card is half way between the two views) and the end state after a tap, both directions. */
+    @Test public void weatherSlideTablet() throws Exception { slideShots("iw-w960dp-h520dp-land-xhdpi", 1920, 1040, "tablet8"); }
+    @Test public void weatherSlidePhone() throws Exception { slideShots("iw-w392dp-h850dp-port-xxhdpi", 1176, 2550, "phone"); }
+    void slideShots(String q, int w, int h, String sfx) throws Exception {
+        for (boolean start : new boolean[]{false, true}) {
+            wxHourly = start;
+            MainActivity a = sample(q);
+            java.lang.reflect.Method sm = MainActivity.class.getDeclaredMethod("showMain", boolean.class);
+            sm.setAccessible(true); sm.invoke(a, false);
+            View root = (View) get(a, "root");
+            settle(a, w, h);
+            android.widget.FrameLayout card = findWeatherCard(root);
+            card.performClick();
+            PageSlide s = (PageSlide) get(a, "wxSlide");
+            s.freeze(); s.setProgress(0.5f);
+            snap(root, w, h, "weather_slide_" + (start ? "back_" : "to_") + sfx);
+            s.finish();
+            snap(root, w, h, "weather_after_" + (start ? "back_" : "to_") + sfx);
+        }
+    }
+    static android.widget.FrameLayout findWeatherCard(View v) {
+        if (v instanceof android.widget.FrameLayout && v.hasOnClickListeners() && "widget".equals(((View) v.getParent()).getTag())) return (android.widget.FrameLayout) v;
+        if (v instanceof android.view.ViewGroup) { android.view.ViewGroup g = (android.view.ViewGroup) v; for (int i = 0; i < g.getChildCount(); i++) { android.widget.FrameLayout f = findWeatherCard(g.getChildAt(i)); if (f != null) return f; } }
+        return null;
+    }
     @Test public void phone() throws Exception { run("iw-w392dp-h850dp-port-xxhdpi", 1176, 2550, "phone"); }
     /** The whole phone dashboard on a very tall screen, to see the quick-actions pills at the bottom. */
     @Test public void phoneFull() throws Exception { run("iw-w392dp-h2000dp-port-xxhdpi", 1176, 6000, "phone_full"); }
@@ -561,7 +590,14 @@ public class ShotTest {
         int[] codes = {61,61,61,61,3}; double[] mx = {16,17,15,14,16}, mn = {12,12,10,10,11};
         r.days = new Weather.Day[5];
         for (int i = 0; i < 5; i++) { Weather.Day d = new Weather.Day(); d.date = "2026-12-0" + (6 + i); d.code = codes[i]; d.max = mx[i]; d.min = mn[i]; r.days[i] = d; }
-        set(a, "weather", r); set(a, "devices", ds);
+        r.hours = new Weather.Hour[24];
+        int[] hc = {61,61,63,61,3,3,2,1,0,0,1,2,3,3,61,80,95,61,3,2,1,0,0,1}; int[] hr = {70,80,90,60,20,10,10,0,0,0,5,10,20,30,60,70,80,70,30,10,0,0,0,5};
+        for (int i = 0; i < 24; i++) {
+            Weather.Hour h = new Weather.Hour(); int hh = (14 + i) % 24;
+            h.time = "2026-12-" + (hh < 14 ? "09" : "08") + String.format("T%02d:00", hh); h.code = hc[i]; h.temp = 15 - Math.abs(hh - 14) % 12 * 0.6; h.rain = hr[i]; h.day = hh >= 6 && hh < 17;
+            r.hours[i] = h;
+        }
+        set(a, "weather", r); set(a, "devices", ds); set(a, "weatherHourly", wxHourly);
         set(a, "acPower", true); set(a, "acMode", 1); set(a, "acTemp", 24); set(a, "acKnown", true); set(a, "acWind", 1);
         ((UiStore) store).acRemote = "ac1";
         return a;

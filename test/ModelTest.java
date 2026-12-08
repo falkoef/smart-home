@@ -9,6 +9,12 @@ import org.json.*;
 public class ModelTest {
     static int failed;
 
+    static Object fld(Object o, String name) throws Exception {
+        java.lang.reflect.Field f = o.getClass().getDeclaredField(name);
+        f.setAccessible(true);
+        return f.get(o);
+    }
+
     static void check(boolean ok, String what) {
         System.out.println((ok ? "ok   " : "FAIL ") + what);
         if (!ok) failed++;
@@ -172,11 +178,28 @@ public class ModelTest {
         String f = "{\"current\":{\"temperature_2m\":14.2,\"relative_humidity_2m\":63,\"weather_code\":3},"
                 + "\"daily\":{\"time\":[\"2026-12-05\",\"2026-12-06\",\"2026-12-07\",\"2026-12-08\",\"2026-12-09\",\"2026-12-10\"],"
                 + "\"weather_code\":[3,61,0,95,71,45],\"temperature_2m_max\":[18,17,19,16,12,13],\"temperature_2m_min\":[9,10,8,7,3,4]}}";
+        StringBuilder ht = new StringBuilder(), hcd = new StringBuilder(), htp = new StringBuilder();
+        for (int i = 0; i < 48; i++) {
+            String sep = i == 0 ? "" : ",";
+            ht.append(sep).append("\"2026-12-").append(i < 24 ? "08" : "09").append(String.format("T%02d:00", i % 24)).append("\"");
+            hcd.append(sep).append(i % 5); htp.append(sep).append(10 + i);
+        }
+        String fb = f.replace("\"current\":{", "\"current\":{\"time\":\"2026-12-08T14:15\",");
+        String fh = fb.substring(0, fb.length() - 1)
+                + ",\"hourly\":{\"time\":[" + ht + "],\"weather_code\":[" + hcd + "],\"temperature_2m\":[" + htp + "]}}";
+        Object hrep = call("Weather", "parseForecast", new Class[]{String.class}, fh);
+        Object[] hrs = (Object[]) fld(hrep, "hours");
+        check(hrs.length == 24 && "2026-12-08T14:00".equals(fld(hrs[0], "time")), "24 hours start at the current hour");
+        check(((Integer) fld(hrs[0], "rain")) == -1, "missing rain % -> -1");
+        Object hrt = call("Weather", "fromJson", new Class[]{String.class}, call("Weather", "toJson",
+                new Class[]{Class.forName("com.elchanan.smarthome.Weather$Report")}, hrep));
+        check(((Object[]) fld(hrt, "hours")).length == 24, "hours survive toJson/fromJson");
         Object rep = call("Weather", "parseForecast", new Class[]{String.class}, f);
         check(rep != null, "forecast parses");
         Object rt = call("Weather", "fromJson", new Class[]{String.class}, call("Weather", "toJson",
                 new Class[]{Class.forName("com.elchanan.smarthome.Weather$Report")}, rep));
         check(rt != null, "weather report survives toJson/fromJson");
+        check(((Object[]) fld(rt, "hours")).length == 0, "old cached weather (no hours) parses");
 
         check(((Integer) call("Weather", "parseAqi", new Class[]{String.class}, "{\"current\":{\"european_aqi\":42.4,\"pm2_5\":9}}")) == 42, "aqi parses");
         check(((Integer) call("Weather", "parseAqi", new Class[]{String.class}, "{\"current\":{\"european_aqi\":null}}")) == -1, "null aqi -> -1");

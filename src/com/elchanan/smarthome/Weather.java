@@ -19,6 +19,15 @@ final class Weather {
         double max, min;
     }
 
+    /** One hour of the 24-hour forecast. */
+    static final class Hour {
+        String time;           // local "yyyy-MM-ddTHH:00"
+        int code;
+        double temp;
+        int rain = -1;         // precipitation probability %, -1 = unknown
+        boolean day = true;
+    }
+
     static final class Place {
         String name;
         double lat, lon;
@@ -30,6 +39,7 @@ final class Weather {
         int code;
         int aqi = -1;          // European AQI, -1 = unknown
         Day[] days = new Day[0];
+        Hour[] hours = new Hour[0];   // the next 24 hours, starting with the current one
         long fetchedAt;
     }
 
@@ -52,7 +62,8 @@ final class Weather {
         String loc = String.format(Locale.ROOT, "latitude=%.4f&longitude=%.4f", lat, lon);
         Report r = parseForecast(get("https://api.open-meteo.com/v1/forecast?" + loc
                 + "&current=temperature_2m,relative_humidity_2m,weather_code"
-                + "&daily=weather_code,temperature_2m_max,temperature_2m_min&timezone=auto&forecast_days=5"));
+                + "&daily=weather_code,temperature_2m_max,temperature_2m_min"
+                + "&hourly=temperature_2m,weather_code,precipitation_probability,is_day&timezone=auto&forecast_days=5"));
         try {
             r.aqi = parseAqi(get("https://air-quality-api.open-meteo.com/v1/air-quality?" + loc
                     + "&current=european_aqi,pm2_5&timezone=auto"));
@@ -86,7 +97,35 @@ final class Weather {
                 r.days[i] = day;
             }
         }
+        r.hours = parseHours(o, cur.optString("time", ""));
         return r;
+    }
+
+    /** 24 hours from the current hour on (the API returns whole days, starting at midnight). Empty when absent. */
+    private static Hour[] parseHours(JSONObject o, String now) {
+        try {
+            JSONObject h = o.optJSONObject("hourly");
+            if (h == null) return new Hour[0];
+            JSONArray t = h.getJSONArray("time"), c = h.getJSONArray("weather_code"), tp = h.getJSONArray("temperature_2m");
+            JSONArray pr = h.optJSONArray("precipitation_probability"), dy = h.optJSONArray("is_day");
+            String from = now.length() >= 13 ? now.substring(0, 13) : "";
+            int start = 0;
+            while (start < t.length() && t.getString(start).substring(0, Math.min(13, t.getString(start).length())).compareTo(from) < 0) start++;
+            int n = Math.max(0, Math.min(24, t.length() - start));
+            Hour[] out = new Hour[n];
+            for (int i = 0; i < n; i++) {
+                Hour x = new Hour();
+                x.time = t.getString(start + i);
+                x.code = c.optInt(start + i, 0);
+                x.temp = tp.optDouble(start + i);
+                x.rain = pr == null || pr.isNull(start + i) ? -1 : pr.optInt(start + i, -1);
+                x.day = dy == null || dy.optInt(start + i, 1) != 0;
+                out[i] = x;
+            }
+            return out;
+        } catch (Exception e) {
+            return new Hour[0];
+        }
     }
 
     static String toJson(Report r) throws Exception {
@@ -94,8 +133,12 @@ final class Weather {
         for (Day d : r.days) {
             days.put(new JSONObject().put("date", d.date).put("code", d.code).put("max", d.max).put("min", d.min));
         }
+        JSONArray hours = new JSONArray();
+        for (Hour h : r.hours) {
+            hours.put(new JSONObject().put("t", h.time).put("c", h.code).put("v", h.temp).put("r", h.rain).put("d", h.day));
+        }
         return new JSONObject().put("temp", r.temp).put("humidity", r.humidity).put("code", r.code)
-                .put("aqi", r.aqi).put("at", r.fetchedAt).put("days", days).toString();
+                .put("aqi", r.aqi).put("at", r.fetchedAt).put("days", days).put("hours", hours).toString();
     }
 
     static Report fromJson(String json) {
@@ -118,6 +161,19 @@ final class Weather {
                 day.max = d.optDouble("max");
                 day.min = d.optDouble("min");
                 r.days[i] = day;
+            }
+            JSONArray ha = o.optJSONArray("hours");   // absent in what older versions cached
+            int hn = ha == null ? 0 : ha.length();
+            r.hours = new Hour[hn];
+            for (int i = 0; i < hn; i++) {
+                JSONObject j = ha.getJSONObject(i);
+                Hour h = new Hour();
+                h.time = j.getString("t");
+                h.code = j.optInt("c", 0);
+                h.temp = j.optDouble("v");
+                h.rain = j.optInt("r", -1);
+                h.day = j.optBoolean("d", true);
+                r.hours[i] = h;
             }
             return r;
         } catch (Exception e) {
@@ -150,6 +206,11 @@ final class Weather {
         if ((code >= 71 && code <= 77) || code == 85 || code == 86) return "ic3_w_snow";
         if (code >= 95) return "ic3_w_bolt";
         return "ic3_w_rain";
+    }
+
+    /** Full-colour drawable for an hour: a clear night shows the moon. */
+    static String icon3d(Hour h) {
+        return !h.day && h.code <= 1 ? "ic3_moon" : icon3d(h.code);
     }
 
     /** Drizzle, rain, freezing rain, showers and thunderstorms: the codes that get the rain animation. */
