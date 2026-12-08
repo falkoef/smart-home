@@ -5075,6 +5075,7 @@ public class MainActivity extends Activity {
             modeView = pen;
             mlp = new LinearLayout.LayoutParams(bh, bh);
         }
+        if (schoolEdit && !wide) mlp = new LinearLayout.LayoutParams(-2, bh);   // narrow edit mode: no extra margin, as before
         head.addView(modeView, mlp);
         content.addView(head, new LinearLayout.LayoutParams(-1, -2));
         if (actions != head) {
