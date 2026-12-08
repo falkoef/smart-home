@@ -334,6 +334,16 @@ ICONS["w_fog"] = [
     P(rrect(10, 41, 28, 3.5, 1.75), "#C3CCD8", .8),
 ]
 
+ICONS["vacuum"] = [
+    P(circle(24, 25, 20), rad(19, 17, 28, (0, "#FFFFFF"), (.6, "#E3E8EF"), (1, "#9AA3B0"))),
+    P(circle(24, 25, 15.5), rad(22, 21, 20, (0, "#4B515C"), (1, "#1E2128"))),
+    S("M10,17a17,17 0 0 1 14,-7", "#7CF0FF", 2.4, .9),
+    P(circle(24, 25, 6.5), rad(22, 23, 8, (0, "#8A92A0"), (1, "#2E333C"))),
+    P(circle(24, 25, 2.6), rad(23, 24, 3, (0, "#B8F3FF"), (1, "#2A78D6"))),
+    P(rrect(34, 33, 7, 3.2, 1.6), "#F2B63C"),
+    G(-30, 16, 14, P(ellipse(16, 14, 6, 2.2), HL, .4)),
+]
+
 PICKER = ["bulb", "ceiling", "lamp", "switch", "bed", "sofa", "kitchen", "dining", "bath", "plant", "plug",
           "clock", "heater", "ac", "fan", "curtain", "tv", "door", "lock", "camera", "sensor",
           "water", "power", "sun", "moon", "generic"]
@@ -424,7 +434,7 @@ def main():
     here = os.path.dirname(os.path.abspath(__file__))
     root = os.path.dirname(here)
     dr = os.path.join(root, "res", "drawable")
-    names = PICKER + ["w_partly", "w_cloud", "w_rain", "w_snow", "w_bolt", "w_fog"]
+    names = PICKER + ["vacuum", "w_partly", "w_cloud", "w_rain", "w_snow", "w_bolt", "w_fog"]
     for n in names:
         with open(os.path.join(dr, f"ic3_{n}.xml"), "w") as f:
             f.write(vector_xml(ICONS[n]))
