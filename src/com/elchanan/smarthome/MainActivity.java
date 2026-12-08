@@ -86,6 +86,7 @@ public class MainActivity extends Activity {
     private UiStore store;                 // user customisation: "smarthome_ui"
     private Palette pal;
     private TuyaClient client;
+    private Vacuum vac;   // Xiaomi robot vacuum: its own thread and credentials
     private List<Device> devices = new ArrayList<>();
     private final Map<String, int[]> sensorScales = new java.util.concurrent.ConcurrentHashMap<>();
     private TuyaClient.Rooms rooms = new TuyaClient.Rooms();
@@ -134,6 +135,9 @@ public class MainActivity extends Activity {
         handleWake(getIntent());
         prefs = getSharedPreferences("smarthome", MODE_PRIVATE);
         store = new UiStore(this);
+        vac = new Vacuum(prefs, ui, () -> {
+            if (onMain && !editMode) render();
+        });
         applyWakeFlags();
         pal = Palette.of(store.theme);
         weather = store.weatherJson.isEmpty() ? null : Weather.fromJson(store.weatherJson);
@@ -1168,13 +1172,15 @@ public class MainActivity extends Activity {
             TileGrid grid = new TileGrid(this);
             grid.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
             grid.availHeight = tilesAvailH;
-            int n = tiles.size(), cols = Math.min(grid.maxCols, Model.gridCols(n));
+            final boolean vacTile = vac.shown() && !store.hiddenWidgets.contains(UiStore.W_VACUUM);
+            int n = tiles.size() + (vacTile ? 1 : 0), cols = Math.min(grid.maxCols, Model.gridCols(n));
             int rows = n == 0 ? 0 : (n + cols - 1) / cols;
             tileW = (Math.round(getResources().getConfiguration().screenWidthDp * density())
                     - dp(28 + 340 + 14) - grid.gap * (cols - 1)) / Math.max(1, cols);
             if (tileW > 0 && tileW < dp(190) && !shortScreen()) grid.minRow = Math.max(grid.minRow, dp(146)); // stacked tiles need more height
             tilesBig = tilesAvailH > 0 && Model.rowHeight(tilesAvailH, rows, grid.gap, grid.minRow, grid.maxRow) >= dp(196);
             buildTiles(grid, tiles);
+            if (vacTile) grid.addView(vacuumTile());
             ts.addView(grid);
             // First render only: the height is known after layout, then render once more with it.
             ts.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
@@ -1696,6 +1702,190 @@ public class MainActivity extends Activity {
                 .show();
     }
 
+    // ---------------- robot vacuum (Xiaomi) ----------------
+
+    private static final String RELOGIN = "יש להתחבר מחדש";
+
+    /** Battery, status and two buttons: start, and stop and return to the dock. */
+    private View vacuumWidget() {
+        LinearLayout c = glassCard();
+        boolean tight = shortScreen();
+        LinearLayout head = new LinearLayout(this);
+        head.setGravity(Gravity.CENTER_VERTICAL);
+        head.addView(Views.icon3d(this, "vacuum", tight ? 40 : 48));
+        LinearLayout names = column();
+        names.setPadding(dp(10), 0, dp(10), 0);
+        TextView title = Views.text(this, "שואב", 16, pal.text, true);
+        shadow(title);
+        title.setSingleLine(true);
+        names.addView(title);
+        String sub = vac.name.isEmpty() ? vac.model : vac.name;
+        if (!sub.isEmpty()) {
+            TextView st = Views.text(this, sub, 12, pal.sub, false);
+            st.setSingleLine(true);
+            st.setEllipsize(android.text.TextUtils.TruncateAt.END);
+            names.addView(st);
+        }
+        head.addView(names, new LinearLayout.LayoutParams(0, -2, 1));
+        boolean low = vac.battery >= 0 && vac.battery <= 20;
+        TextView bat = Views.text(this, vac.battery >= 0 ? vac.battery + "%" : "—", tight ? 26 : 30, low ? 0xFFE5534B : pal.text, true);
+        bat.setTextDirection(View.TEXT_DIRECTION_LTR);
+        bat.setContentDescription("סוללה");
+        shadow(bat);
+        head.addView(bat);
+        c.addView(head);
+
+        String err = vac.error;
+        String line = err != null ? err : vac.status.isEmpty() ? "טוען…" : vac.status;
+        TextView stat = Views.text(this, line, 14, err != null ? pal.error : pal.text, err != null);
+        stat.setPadding(0, dp(tight ? 4 : 8), 0, dp(tight ? 4 : 8));
+        stat.setTextAlignment(View.TEXT_ALIGNMENT_VIEW_START);
+        c.addView(stat);
+
+        MiotClient.Spec sp = vac.spec;
+        boolean controls = (sp == null || sp.usable()) && !RELOGIN.equals(vac.error);
+        if (controls) {
+            LinearLayout row = new LinearLayout(this);
+            boolean busy = vac.busy;
+            TextView go = schoolChip("התחלה", true);
+            TextView home = schoolChip("עצירה וחזרה", false);
+            go.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
+            home.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
+            home.setContentDescription("עצירה וחזרה לתחנה");
+            go.setAlpha(busy ? 0.5f : 1f);
+            home.setAlpha(busy ? 0.5f : 1f);
+            if (!busy) {
+                go.setOnClickListener(v -> vac.start());
+                home.setOnClickListener(v -> vac.dock());
+            }
+            LinearLayout.LayoutParams l1 = new LinearLayout.LayoutParams(0, -2, 1);
+            l1.setMarginEnd(dp(8));
+            row.addView(go, l1);
+            row.addView(home, new LinearLayout.LayoutParams(0, -2, 1.3f));
+            c.addView(row);
+        }
+        return c;
+    }
+
+    /** Tablet layout: a tile in the grid after the lights (icon, name and status, battery, two small buttons). */
+    private View vacuumTile() {
+        LinearLayout c = glassCard();
+        c.setPadding(dp(12), dp(8), dp(12), dp(8));
+        c.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout head = new LinearLayout(this);
+        head.setGravity(Gravity.CENTER_VERTICAL);
+        head.addView(Views.icon3d(this, "vacuum", 36));
+        LinearLayout names = column();
+        names.setPadding(dp(8), 0, dp(8), 0);
+        TextView title = Views.text(this, "שואב", 15, pal.text, true);
+        shadow(title);
+        title.setSingleLine(true);
+        names.addView(title);
+        String err = vac.error;
+        String line = err != null ? err : vac.status.isEmpty() ? "טוען…" : vac.status;
+        TextView stat = Views.text(this, line, 12, err != null ? pal.error : pal.sub, err != null);
+        stat.setMaxLines(2);
+        stat.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        names.addView(stat);
+        head.addView(names, new LinearLayout.LayoutParams(0, -2, 1));
+        boolean low = vac.battery >= 0 && vac.battery <= 20;
+        TextView bat = Views.text(this, vac.battery >= 0 ? vac.battery + "%" : "—", 24, low ? 0xFFE5534B : pal.text, true);
+        bat.setTextDirection(View.TEXT_DIRECTION_LTR);
+        bat.setContentDescription("סוללה");
+        shadow(bat);
+        head.addView(bat);
+        c.addView(head);
+        MiotClient.Spec sp = vac.spec;
+        if ((sp == null || sp.usable()) && !RELOGIN.equals(vac.error)) {
+            LinearLayout row = new LinearLayout(this);
+            boolean busy = vac.busy;
+            TextView go = schoolChip("התחלה", true), home = schoolChip("עצירה וחזרה", false);
+            for (TextView t : new TextView[]{go, home}) {
+                t.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+                t.setMinHeight(dp(34));
+                t.setPadding(dp(8), dp(4), dp(8), dp(4));
+                t.setSingleLine(true);
+                t.setAlpha(busy ? 0.5f : 1f);
+            }
+            home.setContentDescription("עצירה וחזרה לתחנה");
+            if (!busy) {
+                go.setOnClickListener(v -> vac.start());
+                home.setOnClickListener(v -> vac.dock());
+            }
+            LinearLayout.LayoutParams gl = new LinearLayout.LayoutParams(0, -2, 1);
+            gl.setMarginEnd(dp(6));
+            row.addView(go, gl);
+            row.addView(home, new LinearLayout.LayoutParams(0, -2, 1.4f));
+            c.addView(row, topLp(-1, -2, dp(6)));
+        }
+        return c;
+    }
+
+    /** Settings > Xiaomi vacuum: region, sign in (Xiaomi's own login page), the check button, sign out. */
+    private void addXiaomiPage(LinearLayout c) {
+        LinearLayout box = section("שואב Xiaomi");
+        TextView help = Views.text(this, "ההתחברות נעשית בדף של Xiaomi עצמו, והאפליקציה לא רואה את הסיסמה (נשמר רק מפתח התחברות מוצפן). "
+                + "היא מזדהה מול Xiaomi כמו האינטגרציה של Home Assistant, ולכן Xiaomi עשויה לחסום אותה. לא אומת על הטאבלט: "
+                + "אחרי ההתחברות לחצו \"בדיקת שואב\" וכתבו לי מה מוצג.", 13, pal.sub, false);
+        help.setPadding(0, 0, 0, dp(10));
+        box.addView(help);
+        box.addView(Views.text(this, "אזור החשבון ב-Xiaomi Home", 13, pal.text, true));
+        Spinner region = new Spinner(this);
+        String[] labels = new String[MiotClient.REGIONS.length];
+        int sel = 0;
+        for (int i = 0; i < labels.length; i++) {
+            labels[i] = MiotClient.REGIONS[i][1];
+            if (MiotClient.REGIONS[i][0].equals(vac.region())) sel = i;
+        }
+        region.setAdapter(new ArrayAdapter<String>(this, android.R.layout.simple_spinner_dropdown_item, labels) {
+            @Override
+            public View getView(int position, View convert, ViewGroup parent) {
+                View v = super.getView(position, convert, parent);
+                if (v instanceof TextView) ((TextView) v).setTextColor(pal.text);
+                return v;
+            }
+        });
+        region.setSelection(sel);
+        box.addView(region, new LinearLayout.LayoutParams(-1, dp(52)));
+        final TextView result = Views.text(this, vac.signedIn()
+                ? "מחובר" + (vac.shown() ? ". שואב: " + (vac.name.isEmpty() ? vac.model : vac.name) : "") : "לא מחובר", 13, pal.sub, false);
+        result.setPadding(0, dp(10), 0, 0);
+        Button login = primary(vac.signedIn() ? "התחברות מחדש" : "התחברות לחשבון Xiaomi");
+        box.addView(login, topLp(-1, dp(50), dp(14)));
+        Button check = secondary("בדיקת שואב");
+        box.addView(check, topLp(-1, dp(46), dp(10)));
+        Button out = secondary("התנתקות");
+        box.addView(out, topLp(-1, dp(46), dp(10)));
+        box.addView(result);
+        c.addView(box, cardLp());
+        login.setOnClickListener(v -> {
+            String url = vac.beginLogin(MiotClient.REGIONS[region.getSelectedItemPosition()][0]);
+            MiotLogin.show(this, url, "ביטול", redirect -> {
+                result.setTextColor(pal.sub);
+                result.setText("מתחבר…");
+                vac.finishLogin(redirect, (msg, ok) -> {
+                    result.setTextColor(ok ? pal.sub : pal.error);
+                    result.setText(msg);
+                });
+            });
+        });
+        check.setOnClickListener(v -> {
+            check.setEnabled(false);
+            result.setTextColor(pal.sub);
+            result.setText("בודק…");
+            vac.diagnose(text -> {
+                check.setEnabled(true);
+                result.setTextColor(text.contains("שגיאה") ? pal.error : pal.sub);
+                result.setText(text);
+            });
+        });
+        out.setOnClickListener(v -> {
+            vac.logout();
+            result.setTextColor(pal.sub);
+            result.setText("לא מחובר");
+        });
+    }
+
     // ---------------- widgets ----------------
 
     /** Clock and weather in the user's order; on a tablet the "leaving home" card sits at the bottom. */
@@ -1708,6 +1898,10 @@ public class MainActivity extends Activity {
                 added = true;
             }
         }
+        if (vac.shown() && !store.widgetOrder.contains(UiStore.W_VACUUM)) {
+            store.widgetOrder.add(UiStore.W_VACUUM);
+            added = true;
+        }
         if (added) store.save();
         for (int i = 0; i < store.widgetOrder.size(); i++) {
             String id = store.widgetOrder.get(i);
@@ -1715,7 +1909,10 @@ public class MainActivity extends Activity {
             View card;
             if (UiStore.W_CLOCK.equals(id)) card = clockWidget();
             else if (UiStore.W_WEATHER.equals(id)) card = weatherWidget(wideColumn);
-            else if (id.startsWith(UiStore.SENSOR_PREFIX)) {
+            else if (UiStore.W_VACUUM.equals(id)) {
+                if (!vac.shown() || wideColumn) continue;   // the tablet shows it as a tile in the grid
+                card = vacuumWidget();
+            } else if (id.startsWith(UiStore.SENSOR_PREFIX)) {
                 Device sd = sensorDevice(id);
                 if (sd == null) continue;
                 card = sensorWidget(sd);
@@ -3138,6 +3335,7 @@ public class MainActivity extends Activity {
     private final Set<String> gangSynced = java.util.Collections.synchronizedSet(new HashSet<>());
 
     private void refresh() {
+        vac.poll();
         if (loading || client == null) return;
         loading = true;
         bg.execute(() -> {
@@ -3288,7 +3486,7 @@ public class MainActivity extends Activity {
             {"weather", "מזג אוויר", "w_cloud"}, {"saver", "שומר מסך", "photo"}, {"quiet", "שעות כיבוי מסך", "clock"},
             {"shabbat", "שבת וחג", "sun"},
             {"custom", "אייקונים ושמות", "bulb"}, {"devices", "ניהול מכשירים", "home"}, {"update", "עדכון גרסה", "power"},
-            {"alerts", "צבע אדום", "alert"}};
+            {"alerts", "צבע אדום", "alert"}, {"xiaomi", "שואב Xiaomi", "plug"}};
 
     private String settingsPage;   // null: the menu
 
@@ -3514,6 +3712,7 @@ public class MainActivity extends Activity {
             });
 
         }
+        if ("xiaomi".equals(key)) addXiaomiPage(c);
         if ("weather".equals(key)) {
             // --- weather ---
             LinearLayout wx = section("מזג אוויר");
@@ -4767,6 +4966,7 @@ public class MainActivity extends Activity {
         for (String id : store.widgetOrder) {
             Device sd = id.startsWith(UiStore.SENSOR_PREFIX) ? sensorDevice(id) : null;
             String label = UiStore.W_CLOCK.equals(id) ? "שעון" : UiStore.W_WEATHER.equals(id) ? "מזג אוויר"
+                    : UiStore.W_VACUUM.equals(id) ? (vac.shown() ? "שואב" : null)
                     : sd != null ? "חיישן · " + sd.name : null;
             if (label == null) continue;
             wsec.addView(manageRow(null, label, "", store.hiddenWidgets, id));

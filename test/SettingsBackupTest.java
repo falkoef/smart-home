@@ -80,6 +80,12 @@ public class SettingsBackupTest {
         check("MINE".equals(m.getString("weather")) && "MINE".equals(m.getString("holiday")) && "MINE".equals(m.getString("holidayCopies"))
                 && "MINE".equals(m.getString("acHub")) && m.has("gangNames"), "merge: excluded keys stay as on the device, a backup cannot overwrite them");
         check(!m.has("unknownKey"), "merge: unknown key ignored");
+
+        // the Xiaomi vacuum widget id travels in the widget lists; its credentials are not in the UI prefs at all
+        String ui2 = "{\"v\":1,\"widgetOrder\":[\"clock\",\"vacuum\"],\"hiddenWidgets\":[\"vacuum\"],\"miot_refresh\":\"SECRET\",\"miot_did\":\"D\"}";
+        JSONObject b2 = new JSONObject(SettingsBackup.build(ui2, 1, 1, "2026-12-08T10:00:00")).getJSONObject("ui");
+        check(b2.getJSONArray("widgetOrder").getString(1).equals("vacuum") && b2.getJSONArray("hiddenWidgets").getString(0).equals("vacuum"), "backup: vacuum widget id kept");
+        check(!b2.has("miot_refresh") && !b2.has("miot_did") && !b2.toString().contains("SECRET"), "backup: no Xiaomi credentials");
         check(m.getInt("v") == 1, "merge: current schema");
         check(new JSONObject(SettingsBackup.merge("{broken", SettingsBackup.validate(backup, 1), 1)).getString("theme").equals("dark"), "merge into damaged settings starts clean");
 

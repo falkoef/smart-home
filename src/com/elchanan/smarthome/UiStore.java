@@ -25,6 +25,8 @@ final class UiStore {
     static final String W_CLOCK = "clock", W_WEATHER = "weather";
     /** Widget id of the IR air conditioner: shown above the tiles, not in the side column. */
     static final String W_AC = "ac";
+    /** Widget id of the Xiaomi robot vacuum (a side-column card). The device id stays in the credentials prefs. */
+    static final String W_VACUUM = "vacuum";
     /** Widget id of a temperature sensor: "sensor:" + Tuya device id (kept only in the private prefs). */
     static final String SENSOR_PREFIX = "sensor:";
 

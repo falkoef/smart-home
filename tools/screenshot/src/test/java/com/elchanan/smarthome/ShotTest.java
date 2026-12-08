@@ -48,6 +48,18 @@ public class ShotTest {
     @Test public void tabletTall() throws Exception { run("iw-w960dp-h600dp-land-xhdpi", 1920, 1200, "tablet_tall"); }
     /** A phone in portrait, to check that the narrow layout (shared code) still works. */
     boolean wxHourly;
+    int vacBattery = 68;
+    String vacError;
+    /** The robot-vacuum card in its error states (sign in again; low battery) and its settings page. */
+    @Test public void vacuumErrorTablet() throws Exception { vacError = "יש להתחבר מחדש"; vacBattery = 15; run("iw-w960dp-h520dp-land-xhdpi", 1920, 1040, "vacuum_error_tablet8"); }
+    @Test public void vacuumErrorPhone() throws Exception { vacError = "יש להתחבר מחדש"; vacBattery = 15; run("iw-w392dp-h850dp-port-xxhdpi", 1176, 2550, "vacuum_error_phone"); }
+    @Test public void vacuumSettingsPhone() throws Exception {
+        MainActivity a = sample("iw-w392dp-h850dp-port-xxhdpi");
+        java.lang.reflect.Method sp = MainActivity.class.getDeclaredMethod("showSettingsPage", String.class, Palette.class);
+        sp.setAccessible(true); sp.invoke(a, "xiaomi", null);
+        settle(a, 1176, 2550);
+        snap((View) get(a, "root"), 1176, 2550, "vacuum_settings_phone");
+    }
     /** Weather card after a tap: the next 24 hours. */
     @Test public void weatherHourlyTablet() throws Exception { wxHourly = true; run("iw-w960dp-h520dp-land-xhdpi", 1920, 1040, "weather_hourly_tablet8"); }
     @Test public void weatherHourlyPhone() throws Exception { wxHourly = true; run("iw-w392dp-h850dp-port-xxhdpi", 1176, 2550, "weather_hourly_phone"); }
@@ -713,6 +725,8 @@ public class ShotTest {
         set(a, "weather", r); set(a, "devices", ds); set(a, "weatherHourly", wxHourly);
         set(a, "acPower", true); set(a, "acMode", 1); set(a, "acTemp", 24); set(a, "acKnown", true); set(a, "acWind", 1);
         ((UiStore) store).acRemote = "ac1";
+        Vacuum vc = (Vacuum) get(a, "vac");   // sample robot vacuum: no network, no account
+        vc.did = "demo"; vc.name = "Xiaomi Robot Vacuum X20+"; vc.battery = vacBattery; vc.status = "בטעינה"; vc.error = vacError;
         return a;
     }
 
