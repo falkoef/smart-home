@@ -1739,7 +1739,12 @@ public class MainActivity extends Activity {
         head.setGravity(Gravity.CENTER_VERTICAL);
         c.icon = Views.icon3d(this, "vacuum", 36);
         head.addView(c.icon);
+        c.head = head;
+        c.headGap = new View(this);
+        c.headGap.setVisibility(View.GONE);
+        head.addView(c.headGap, new LinearLayout.LayoutParams(0, 1, 1));
         LinearLayout names = column();
+        c.names = names;
         names.setPadding(dp(8), 0, dp(8), 0);
         c.name = Views.text(this, "שואב", 15, pal.text, true);
         shadow(c.name);
@@ -1750,7 +1755,8 @@ public class MainActivity extends Activity {
         String err = vac.error;
         String line = err != null ? err : vac.status.isEmpty() ? "טוען…" : vac.status;
         c.status = Views.text(this, line, 12, err != null ? pal.error : pal.sub, err != null);
-        c.status.setMaxLines(err != null ? 2 : 1);
+        c.hasError = err != null;
+        c.status.setMaxLines(err != null ? 3 : 1);
         c.status.setEllipsize(android.text.TextUtils.TruncateAt.END);
         c.status.setTextAlignment(View.TEXT_ALIGNMENT_VIEW_START);
         names.addView(c.status, new LinearLayout.LayoutParams(-1, -2));
@@ -1767,6 +1773,7 @@ public class MainActivity extends Activity {
                 render();
             });
             head.addView(hide);
+            c.side = hide;
         } else {
             boolean low = vac.battery >= 0 && vac.battery <= 20;
             c.battery = Views.text(this, vac.battery >= 0 ? vac.battery + "%" : "—", 22, low ? 0xFFE5534B : pal.text, true);
@@ -1774,6 +1781,7 @@ public class MainActivity extends Activity {
             c.battery.setContentDescription("סוללה");
             shadow(c.battery);
             head.addView(c.battery);
+            c.side = c.battery;
         }
         c.addView(head, new LinearLayout.LayoutParams(-1, -2));
         c.addView(new View(this), new LinearLayout.LayoutParams(1, 0, 1));
@@ -1830,6 +1838,10 @@ public class MainActivity extends Activity {
     private static final class VacuumCard extends LinearLayout {
         ImageView icon;
         TextView name, status, battery;
+        /** The top row, a gap that pushes the battery to the far side when the names leave it, the names column. */
+        LinearLayout head, names;
+        View headGap, side;
+        boolean hasError;
         LinearLayout go, home;
         private int lastW, lastH;
 
@@ -1856,6 +1868,34 @@ public class MainActivity extends Activity {
                 name.setTextSize(TypedValue.COMPLEX_UNIT_SP, nameSp);
                 status.setTextSize(TypedValue.COMPLEX_UNIT_SP, clamp(nameSp * 0.75f, 12, 16));
                 if (battery != null) battery.setTextSize(TypedValue.COMPLEX_UNIT_SP, clamp(Math.min(hd * 0.19f, wd * 0.13f), 20, 34));
+                // A narrow cell: the name and status get a row of their own under the icon (like a switch tile)
+                float sideDp = 0;
+                if (side != null) {
+                    side.measure(MeasureSpec.UNSPECIFIED, MeasureSpec.UNSPECIFIED);
+                    sideDp = side.getMeasuredWidth() / d;
+                }
+                // the names need the name's width and some of the status (a long status ellipsizes or wraps)
+                float needDp = Math.max(name.getPaint().measureText(name.getText().toString()),
+                        Math.min(status.getPaint().measureText(status.getText().toString()), 56 * d)) / d;
+                boolean stacked = wd - 2 * padDp - ic / d - sideDp - 16 < needDp;
+                if (stacked && names.getParent() == head) {
+                    head.removeView(names);
+                    LinearLayout.LayoutParams nl = new LinearLayout.LayoutParams(-1, -2);
+                    nl.topMargin = Math.round(4 * d);
+                    addView(names, 1, nl);
+                    names.setPadding(0, 0, 0, 0);
+                    headGap.setVisibility(VISIBLE);
+                } else if (!stacked && names.getParent() != head) {
+                    removeView(names);
+                    names.setPadding(Math.round(8 * d), 0, Math.round(8 * d), 0);
+                    head.addView(names, 2, new LinearLayout.LayoutParams(0, -2, 1));
+                    headGap.setVisibility(GONE);
+                }
+                // stacked over the buttons there is room for one line: the error if there is one, else the name
+                boolean oneLine = stacked && go != null;
+                name.setVisibility(oneLine && hasError ? GONE : VISIBLE);
+                status.setVisibility(oneLine && !hasError ? GONE : VISIBLE);
+                status.setMaxLines(oneLine ? 1 : hasError ? 3 : 1);
                 if (go != null) {
                     float btnDp = (wd - 2 * padDp - 6) / 2;
                     // the largest size (15sp down to 10sp) at which both labels fit their button; none: icons only
