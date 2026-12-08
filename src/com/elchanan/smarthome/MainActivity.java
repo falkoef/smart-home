@@ -1789,14 +1789,24 @@ public class MainActivity extends Activity {
         if ((sp == null || sp.usable()) && !RELOGIN.equals(vac.error)) {
             LinearLayout row = new LinearLayout(this);
             boolean live = !vac.busy && !editMode;
-            c.go = vacButton("play", "התחלה", true);
-            c.home = vacButton("home", "עצירה וחזרה", false);
-            c.go.setContentDescription("התחלת ניקוי");
-            c.home.setContentDescription("עצירה וחזרה לתחנה");
+            int phase = MiotClient.phase(vac.status);
+            boolean canHalt = sp == null || sp.canHalt();
+            if (phase == 1 && canHalt) {
+                c.go = vacButton("stop", "עצירה", 0xFFD93025);
+                c.go.setContentDescription("עצירת הניקוי");
+            } else if (phase == 2) {
+                c.go = vacButton("play", "המשך", 0xFFF28B00);
+                c.go.setContentDescription("המשך ניקוי");
+            } else {
+                c.go = vacButton("play", "התחלה", 0);
+                c.go.setContentDescription("התחלת ניקוי");
+            }
+            c.home = vacButton("home", "חזרה לבית", -1);
+            c.home.setContentDescription("חזרה לתחנה");
             c.go.setAlpha(vac.busy ? 0.5f : 1f);
             c.home.setAlpha(vac.busy ? 0.5f : 1f);
             if (live) {
-                c.go.setOnClickListener(v -> vac.start());
+                c.go.setOnClickListener(v -> { if (phase == 1 && canHalt) vac.halt(); else vac.start(); });
                 c.home.setOnClickListener(v -> vac.dock());
             }
             LinearLayout.LayoutParams l1 = new LinearLayout.LayoutParams(0, -2, 1);
@@ -1865,13 +1875,15 @@ public class MainActivity extends Activity {
                 .show();
     }
 
-    /** A pill button: icon over the label ("התחלה" in gold). VacuumCard hides the label when the cell is narrow. */
-    private LinearLayout vacButton(String icon, String label, boolean primary) {
+    /** A pill button: icon over the label. color 0 = gold (start), -1 = plain chip, else a solid colour (red stop, orange continue). VacuumCard hides the label when the cell is narrow. */
+    private LinearLayout vacButton(String icon, String label, int color) {
+        boolean primary = color != -1;
         LinearLayout b = new LinearLayout(this);
         b.setOrientation(LinearLayout.VERTICAL);
         b.setGravity(Gravity.CENTER);
         b.setPadding(dp(3), dp(5), dp(3), dp(5));
-        b.setBackground(primary ? Glass.accentPill(pal, dp(22), density()) : Glass.chip(pal, dp(22), density()));
+        b.setBackground(color == 0 ? Glass.accentPill(pal, dp(22), density())
+                : color == -1 ? Glass.chip(pal, dp(22), density()) : Glass.colorPill(color, dp(22), density()));
         ImageView ic = Views.icon(this, icon, 17, primary ? Color.WHITE : pal.text);
         b.addView(ic, new LinearLayout.LayoutParams(dp(17), dp(17)));
         TextView t = Views.text(this, label, 12, primary ? Color.WHITE : pal.text, true);

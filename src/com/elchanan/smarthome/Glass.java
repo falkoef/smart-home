@@ -50,6 +50,15 @@ final class Glass {
         return g;
     }
 
+    /** Solid pill in a given colour (the vacuum's red stop and orange continue), white text on it. */
+    static GradientDrawable colorPill(int color, float radiusPx, float density) {
+        GradientDrawable g = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
+                new int[]{color, (color & 0x00FFFFFF) | 0xDD000000});
+        g.setCornerRadius(radiusPx);
+        g.setStroke(Math.round(1.5f * density), 0x66FFFFFF);
+        return g;
+    }
+
     /** Red tinted pill for "turn everything off". */
     static GradientDrawable dangerPill(Palette p, float radiusPx, float density) {
         GradientDrawable g = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,

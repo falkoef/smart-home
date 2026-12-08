@@ -104,6 +104,15 @@ public class MiotTest {
         MiotClient.Spec back = MiotClient.Spec.fromJson(s.toJson());
         check(back.batteryS == 3 && back.dockA == 1 && back.startA == 1 && back.statusNames.size() == 7, "spec json round trip");
 
+        check(MiotClient.phase("מנקה") == 1 && MiotClient.phase("שוטף") == 1 && MiotClient.phase("מושהה") == 2
+                && MiotClient.phase("בטעינה") == 0 && MiotClient.phase("") == 0, "phase from status");
+        check("מושהה".equals(MiotClient.hebrewStatus("Cleaning Paused")), "paused wins over cleaning");
+        check(MiotClient.Spec.fromJson(new JSONObject("{\"sS\":2,\"sP\":1}")) == null, "old cache without pause keys is dropped");
+        String withPause = SPEC.replace("stop-sweeping", "pause-sweeping");
+        MiotClient.Spec wp = MiotClient.Spec.parse(new JSONObject(withPause));
+        check(wp.canPause() && wp.canHalt() && !wp.canStop(), "pause-sweeping found");
+        check(s.canHalt() && !s.canPause(), "stop-sweeping is the fallback for the red button");
+
         // vacuum filter
         MiotClient.Dev d = new MiotClient.Dev();
         d.specType = "urn:miot-spec-v2:device:vacuum:0000A006:xiaomi-x:1";

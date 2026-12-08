@@ -49,6 +49,7 @@ public class ShotTest {
     /** A phone in portrait, to check that the narrow layout (shared code) still works. */
     boolean wxHourly;
     int vacBattery = 68;
+    String vacStatus = "בטעינה";
     /** Extra switch tiles, to see the vacuum tile in a crowded grid (narrow cells, icon-only buttons). */
     int extraSwitches;
     @Test public void vacuumManyTablet() throws Exception { extraSwitches = 4; run("iw-w960dp-h520dp-land-xhdpi", 1920, 1040, "vacuum_many_tablet8"); }
@@ -70,6 +71,9 @@ public class ShotTest {
         dv.measure(View.MeasureSpec.makeMeasureSpec(1000, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(2000, View.MeasureSpec.AT_MOST));
         snap(dv, 1000, dv.getMeasuredHeight(), "vacuum_icon_picker");
     }
+    @Test public void vacuumCleaningTablet() throws Exception { vacStatus = "מנקה"; run("iw-w960dp-h520dp-land-xhdpi", 1920, 1040, "vacuum_cleaning_tablet8"); }
+    @Test public void vacuumPausedTablet() throws Exception { vacStatus = "מושהה"; run("iw-w960dp-h520dp-land-xhdpi", 1920, 1040, "vacuum_paused_tablet8"); }
+    @Test public void vacuumCleaningPhone() throws Exception { vacStatus = "מנקה"; run("iw-w392dp-h850dp-port-xxhdpi", 1176, 2550, "vacuum_cleaning_phone"); }
     @Test public void vacuumLightTablet() throws Exception { themeShot = "light"; run("iw-w960dp-h520dp-land-xhdpi", 1920, 1040, "vacuum_light_tablet8"); }
     @Test public void vacuumEditTablet() throws Exception { editShot = true; run("iw-w960dp-h520dp-land-xhdpi", 1920, 1040, "vacuum_edit_tablet8"); }
     @Test public void vacuumManyEditTablet() throws Exception { editShot = true; extraSwitches = 4; run("iw-w960dp-h520dp-land-xhdpi", 1920, 1040, "vacuum_many_edit_tablet8"); }
@@ -762,7 +766,7 @@ public class ShotTest {
         set(a, "acPower", true); set(a, "acMode", 1); set(a, "acTemp", 24); set(a, "acKnown", true); set(a, "acWind", 1);
         ((UiStore) store).acRemote = "ac1";
         Vacuum vc = (Vacuum) get(a, "vac");   // sample robot vacuum: no network, no account
-        vc.did = "demo"; vc.name = "Xiaomi Robot Vacuum X20+"; vc.battery = vacBattery; vc.status = "בטעינה"; vc.error = vacError;
+        vc.did = "demo"; vc.name = "Xiaomi Robot Vacuum X20+"; vc.battery = vacBattery; vc.status = vacStatus; vc.error = vacError;
         return a;
     }
 

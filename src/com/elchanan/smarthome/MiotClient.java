@@ -392,7 +392,7 @@ final class MiotClient {
      */
     static final class Spec {
         int statusS = -1, statusP = -1, batteryS = -1, batteryP = -1;
-        int startS = -1, startA = -1, stopS = -1, stopA = -1, dockS = -1, dockA = -1;
+        int startS = -1, startA = -1, stopS = -1, stopA = -1, dockS = -1, dockA = -1, pauseS = -1, pauseA = -1;
         /** Status value -> the description in the spec (English), for the status line. */
         final Map<Integer, String> statusNames = new LinkedHashMap<>();
         String name = "";
@@ -402,6 +402,9 @@ final class MiotClient {
         boolean canStart() { return startS >= 0 && startA >= 0; }
         boolean canStop() { return stopS >= 0 && stopA >= 0; }
         boolean canDock() { return dockS >= 0 && dockA >= 0; }
+        boolean canPause() { return pauseS >= 0 && pauseA >= 0; }
+        /** The red "stop" button: pause when the model has it, else stop-sweeping. */
+        boolean canHalt() { return canPause() || canStop(); }
 
         /** The two controls the widget has: start, and "stop and return to the dock" (start-charge, else stop-sweeping). */
         boolean usable() { return canStart() && (canDock() || canStop()); }
@@ -459,6 +462,7 @@ final class MiotClient {
                         boolean pref = pass == 1 || "robot-cleaner".equals(sn) || "battery".equals(sn);
                         if ("start-sweep".equals(an) && s.startS < 0 && pref) { s.startS = siid; s.startA = aiid; }
                         if ("stop-sweeping".equals(an) && s.stopS < 0 && pref) { s.stopS = siid; s.stopA = aiid; }
+                        if ("pause-sweeping".equals(an) && s.pauseS < 0 && pref) { s.pauseS = siid; s.pauseA = aiid; }
                         if ("start-charge".equals(an) && s.dockS < 0 && pref) { s.dockS = siid; s.dockA = aiid; }
                     }
                 }
@@ -469,20 +473,23 @@ final class MiotClient {
         JSONObject toJson() throws Exception {
             JSONObject o = new JSONObject();
             o.put("sS", statusS).put("sP", statusP).put("bS", batteryS).put("bP", batteryP)
-                    .put("aS", startS).put("aA", startA).put("tS", stopS).put("tA", stopA).put("dS", dockS).put("dA", dockA);
+                    .put("aS", startS).put("aA", startA).put("tS", stopS).put("tA", stopA).put("dS", dockS).put("dA", dockA).put("pS", pauseS).put("pA", pauseA);
             JSONObject n = new JSONObject();
             for (Map.Entry<Integer, String> e : statusNames.entrySet()) n.put(String.valueOf(e.getKey()), e.getValue());
             o.put("names", n).put("name", name);
             return o;
         }
 
+        /** Null for a spec cached before the pause action existed: the caller fetches it again. */
         static Spec fromJson(JSONObject o) {
+            if (!o.has("pS")) return null;
             Spec s = new Spec();
             s.statusS = o.optInt("sS", -1); s.statusP = o.optInt("sP", -1);
             s.batteryS = o.optInt("bS", -1); s.batteryP = o.optInt("bP", -1);
             s.startS = o.optInt("aS", -1); s.startA = o.optInt("aA", -1);
             s.stopS = o.optInt("tS", -1); s.stopA = o.optInt("tA", -1);
             s.dockS = o.optInt("dS", -1); s.dockA = o.optInt("dA", -1);
+            s.pauseS = o.optInt("pS", -1); s.pauseA = o.optInt("pA", -1);
             s.name = o.optString("name");
             JSONObject n = o.optJSONObject("names");
             if (n != null) for (java.util.Iterator<String> it = n.keys(); it.hasNext(); ) {
@@ -507,13 +514,20 @@ final class MiotClient {
         if (s.contains("complete") || s.contains("full")) return "טעון";
         if (s.contains("charg")) return "בטעינה";
         if (s.contains("mop")) return "שוטף";
-        if (s.contains("sweep") || s.contains("clean") || s.contains("vacuum")) return "מנקה";
         if (s.contains("pause")) return "מושהה";
+        if (s.contains("sweep") || s.contains("clean") || s.contains("vacuum")) return "מנקה";
         if (s.contains("idle") || s.contains("stand")) return "ממתין";
         if (s.contains("dock")) return "בתחנה";
         if (s.contains("error") || s.contains("fault")) return "תקלה";
         if (s.contains("sleep")) return "במצב שינה";
         return d;
+    }
+
+    /** What the main button does: 0 = start, 1 = cleaning (stop), 2 = paused (continue). From the Hebrew status line. */
+    static int phase(String status) {
+        if ("מנקה".equals(status) || "שוטף".equals(status)) return 1;
+        if ("מושהה".equals(status)) return 2;
+        return 0;
     }
 
     // ---- HTTP ----

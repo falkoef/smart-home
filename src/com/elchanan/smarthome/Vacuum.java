@@ -161,23 +161,33 @@ final class Vacuum {
         });
     }
 
-    /** Start cleaning. */
+    /** Start cleaning, or continue after a pause (start-sweep does both). */
     void start() {
-        command(true);
+        command(0);
     }
 
-    /** Stop and go back to the dock (start-charge, else stop-sweeping). */
+    /** Stop the cleaning where it is (pause-sweeping, else stop-sweeping). */
+    void halt() {
+        command(2);
+    }
+
+    /** Go back to the dock (start-charge, else stop-sweeping). */
     void dock() {
-        command(false);
+        command(1);
     }
 
-    private void command(boolean start) {
+    /** 0 = start / continue, 1 = back to the dock, 2 = stop in place. */
+    private void command(int kind) {
         if (client == null || busy) return;
         run(true, () -> {
             ensureDevice();
             ensureSpec(false);
             MiotClient.Spec s = spec;
-            if (start) {
+            if (kind == 2) {
+                if (s.canPause()) client.action(did, s.pauseS, s.pauseA);
+                else if (s.canStop()) client.action(did, s.stopS, s.stopA);
+                else throw new MiotClient.ApiException("spec", "המודל לא מדווח על פעולת עצירה", false);
+            } else if (kind == 0) {
                 if (!s.canStart()) throw new MiotClient.ApiException("spec", "המודל לא מדווח על פעולת התחלה", false);
                 client.action(did, s.startS, s.startA);
             } else if (s.canDock()) client.action(did, s.dockS, s.dockA);
@@ -290,6 +300,7 @@ final class Vacuum {
                 l.add("התחלה: " + ids(s.startS, s.startA));
                 l.add("חזרה לתחנה: " + ids(s.dockS, s.dockA));
                 l.add("עצירה: " + ids(s.stopS, s.stopA));
+                l.add("השהיה: " + ids(s.pauseS, s.pauseA));
                 if (!s.statusNames.isEmpty()) l.add("מצבים: " + s.statusNames.values());
                 if (s.hasBattery()) {
                     Object b = client.prop(did, s.batteryS, s.batteryP);
