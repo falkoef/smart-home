@@ -1042,6 +1042,7 @@ public class ShotTest {
     @Test public void calendarEventsWeekTablet8() throws Exception { calendarData("iw-w960dp-h520dp-land-xhdpi", 1920, 1040, "calendar_events_week_tablet8", 1, 0, null); }
     @Test public void calendarEventsMonthTablet8() throws Exception { calendarData("iw-w960dp-h520dp-land-xhdpi", 1920, 1040, "calendar_events_month_tablet8", 2, 0, null); }
     @Test public void calendarEventsDayTablet8() throws Exception { calendarData("iw-w960dp-h520dp-land-xhdpi", 1920, 1040, "calendar_events_day_tablet8", 0, 0, null); }
+    @Test public void calendarEventsDayPhone() throws Exception { calendarData("iw-w392dp-h850dp-port-xxhdpi", 1176, 2550, "calendar_events_day_phone", 0, 0, null); }
     @Test public void calendarEventsWeekPhone() throws Exception { calendarData("iw-w392dp-h850dp-port-xxhdpi", 1176, 2550, "calendar_events_week_phone", 1, 0, null); }
     @Test public void calendarEventDialogTablet8() throws Exception { calendarData("iw-w960dp-h520dp-land-xhdpi", 1920, 1040, "calendar_event_dialog_tablet8", 0, 0, "event"); }
     @Test public void calendarEventDialogPhone() throws Exception { calendarData("iw-w392dp-h850dp-port-xxhdpi", 1176, 2550, "calendar_event_dialog_phone", 0, 0, "event"); }
