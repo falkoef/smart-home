@@ -121,6 +121,8 @@ public class MiotTest {
         java.util.List<String> ids = MiotClient.homeDids(homes);
         check(ids.equals(java.util.Arrays.asList("a", "vac", "b", "s")), "home and room dids, shared homes, no repeats: " + ids);
         check(MiotClient.homeDids(new JSONObject("{\"homelist\":[{\"id\":\"1\"}]}")).isEmpty(), "a home without devices");
+        String sum = MiotClient.homeSummary(homes);
+        check(sum.equals("2 בתים, 4 חדרים, 4 מזהי מכשירים"), "home summary counts only: " + sum);
 
         if (failed > 0) {
             System.out.println(failed + " failed");

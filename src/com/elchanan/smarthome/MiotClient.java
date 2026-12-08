@@ -231,21 +231,51 @@ final class MiotClient {
         return h;
     }
 
-    /** The vacuums in every home of the account (own and shared). */
-    List<Dev> vacuums() throws Exception {
-        JSONObject homes = call("/app/v2/homeroom/gethome", new JSONObject().put("limit", 150).put("fetch_share", true)
-                .put("fetch_share_dev", true).put("plat_form", 0).put("app_ver", 9));
-        List<String> dids = homeDids(homes);
-        int homeCount = 0, roomCount = 0, seen = 0;
+    private static final JSONObject GETHOME = new JSONObject();
+    static {
+        try {
+            GETHOME.put("limit", 150).put("fetch_share", true).put("fetch_share_dev", true).put("plat_form", 0).put("app_ver", 9);
+        } catch (Exception ignored) {
+        }
+    }
+
+    /**
+     * For the check report only: the homes of the account on another region's server, with the current token. No
+     * refresh against that server, and a refusal comes back as text (never a login error that stops the polling).
+     */
+    synchronized String probeRegion(String other) {
+        try {
+            if (accessToken.isEmpty() || System.currentTimeMillis() >= expiresAt) refresh();   // on the chosen region
+            return homeSummary(result(http("POST", "https://" + host(other) + "/app/v2/homeroom/gethome", apiHeaders(), GETHOME.toString())));
+        } catch (HttpStatus e) {
+            return "נדחה (" + e.status + ")";
+        } catch (ApiException e) {
+            return "נדחה (" + e.code + ")";
+        } catch (Exception e) {
+            return "אין חיבור";
+        }
+    }
+
+    /** Homes, rooms and device ids of a gethome answer, as one line (counts only: no ids). */
+    static String homeSummary(JSONObject homes) {
+        int h = 0, r = 0;
         for (String key : new String[]{"homelist", "share_home_list"}) {
             JSONArray hl = homes.optJSONArray(key);
             if (hl != null) for (int i = 0; i < hl.length(); i++) {
-                homeCount++;
-                JSONObject h = hl.optJSONObject(i);
-                JSONArray rl = h == null ? null : h.optJSONArray("roomlist");
-                if (rl != null) roomCount += rl.length();
+                h++;
+                JSONObject o = hl.optJSONObject(i);
+                JSONArray rl = o == null ? null : o.optJSONArray("roomlist");
+                if (rl != null) r += rl.length();
             }
         }
+        return h + " בתים, " + r + " חדרים, " + homeDids(homes).size() + " מזהי מכשירים";
+    }
+
+    /** The vacuums in every home of the account (own and shared). */
+    List<Dev> vacuums() throws Exception {
+        JSONObject homes = call("/app/v2/homeroom/gethome", new JSONObject(GETHOME.toString()));
+        List<String> dids = homeDids(homes);
+        int seen = 0;
         StringBuilder models = new StringBuilder();
         List<Dev> out = new ArrayList<>();
         for (int from = 0; from < Math.max(1, dids.size()); from += 150) {
@@ -268,7 +298,7 @@ final class MiotClient {
                 if (isVacuum(d)) out.add(d);
             }
         }
-        lastScan = homeCount + " בתים, " + roomCount + " חדרים, " + dids.size() + " מזהי מכשירים, " + seen + " מכשירים בתשובה ["
+        lastScan = homeSummary(homes) + ", " + seen + " מכשירים בתשובה ["
                 + models + "], " + out.size() + " שואבים";
         return out;
     }

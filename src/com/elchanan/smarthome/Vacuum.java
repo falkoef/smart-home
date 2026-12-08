@@ -278,6 +278,8 @@ final class Vacuum {
                 if (client == null) throw new MiotClient.ApiException("auth", "יש להתחבר", true);
                 client.vacuums();   // a fresh scan, to report its stages
                 l.add("סריקה: " + client.lastScan);
+                for (String[] r : MiotClient.REGIONS)   // the same account on the other servers: counts only
+                    if (!r[0].equals(region())) l.add("אזור " + r[0] + ": " + client.probeRegion(r[0]));
                 ensureDevice();
                 l.add("דגם: " + (model.isEmpty() ? "?" : model));
                 l.add("סוג: " + specType);
