@@ -326,6 +326,8 @@ public class ShotTest {
             org.junit.Assert.assertEquals(1, schoolSwipe(a, 2, -200 * d, 10 * d));
             org.junit.Assert.assertEquals(2, schoolSwipe(a, 2, 40 * d, 0));
             org.junit.Assert.assertEquals(0, schoolSwipe(a, 0, -200 * d, 0));
+            int last = SchoolMenu.DAYS.length - 1;
+            org.junit.Assert.assertEquals(last, schoolSwipe(a, last, 200 * d, 0));
         }
     }
 
