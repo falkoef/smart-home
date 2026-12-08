@@ -49,6 +49,10 @@ public class ShotTest {
     /** A phone in portrait, to check that the narrow layout (shared code) still works. */
     boolean wxHourly;
     int vacBattery = 68;
+    /** Extra switch tiles, to see the vacuum tile in a crowded grid (narrow cells, icon-only buttons). */
+    int extraSwitches;
+    @Test public void vacuumManyTablet() throws Exception { extraSwitches = 4; run("iw-w960dp-h520dp-land-xhdpi", 1920, 1040, "vacuum_many_tablet8"); }
+    @Test public void vacuumManyPhone() throws Exception { extraSwitches = 4; run("iw-w392dp-h850dp-port-xxhdpi", 1176, 2550, "vacuum_many_phone"); }
     String vacError;
     /** The robot-vacuum card in its error states (sign in again; low battery) and its settings page. */
     @Test public void vacuumErrorTablet() throws Exception { vacError = "יש להתחבר מחדש"; vacBattery = 15; run("iw-w960dp-h520dp-land-xhdpi", 1920, 1040, "vacuum_error_tablet8"); }
@@ -714,6 +718,13 @@ public class ShotTest {
             ((UiStore) store).overrides.put(d.id + "/switch_1", ov);
             ((UiStore) store).tileOrder.add(d.id + "/switch_1");
         }
+        String[] more = {"חדר שינה","מסדרון","מקלחת","חדר ילדים","מרפסת שירות"};
+        for (int i = 0; i < extraSwitches; i++) {
+            Device d = dev("m" + i, more[i], "dj", i % 2 == 0);
+            ds.add(d);
+            ((UiStore) store).tileOrder.add(d.id + "/switch_1");
+        }
+        if (extraSwitches > 0) ((UiStore) store).tileOrder.add(2, Model.VACUUM_TILE);   // moved among the lights
         ((UiStore) store).city = "פתח תקווה"; ((UiStore) store).lat = 32; ((UiStore) store).lon = 34; ((UiStore) store).place = "פתח תקווה";
         Weather.Report r = new Weather.Report(); r.temp = 15; r.humidity = 88; r.code = 61; r.aqi = 20; r.fetchedAt = System.currentTimeMillis();
         int[] codes = {61,61,61,61,3}; double[] mx = {16,17,15,14,16}, mn = {12,12,10,10,11};

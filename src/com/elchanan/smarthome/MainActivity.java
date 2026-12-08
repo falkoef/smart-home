@@ -1138,6 +1138,10 @@ public class MainActivity extends Activity {
 
         List<Model.Tile> tiles = visibleTiles(false, true);   // hidden tiles are restored from settings > device management
         shownTiles = tiles;
+        if (vac.shown() && !store.tileOrder.contains(Model.VACUUM_TILE)) {   // a new vacuum goes after the lights
+            store.tileOrder.add(Model.VACUUM_TILE);
+            store.save();
+        }
 
         if (wide()) {
             LinearLayout row = new LinearLayout(this);
@@ -1172,15 +1176,13 @@ public class MainActivity extends Activity {
             TileGrid grid = new TileGrid(this);
             grid.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
             grid.availHeight = tilesAvailH;
-            final boolean vacTile = vac.shown() && !store.hiddenWidgets.contains(UiStore.W_VACUUM);
-            int n = tiles.size() + (vacTile ? 1 : 0), cols = Math.min(grid.maxCols, Model.gridCols(n));
+            int n = tiles.size() + (vacTileShown() ? 1 : 0), cols = Math.min(grid.maxCols, Model.gridCols(n));
             int rows = n == 0 ? 0 : (n + cols - 1) / cols;
             tileW = (Math.round(getResources().getConfiguration().screenWidthDp * density())
                     - dp(28 + 340 + 14) - grid.gap * (cols - 1)) / Math.max(1, cols);
             if (tileW > 0 && tileW < dp(190) && !shortScreen()) grid.minRow = Math.max(grid.minRow, dp(146)); // stacked tiles need more height
             tilesBig = tilesAvailH > 0 && Model.rowHeight(tilesAvailH, rows, grid.gap, grid.minRow, grid.maxRow) >= dp(196);
             buildTiles(grid, tiles);
-            if (vacTile) grid.addView(vacuumTile());
             ts.addView(grid);
             // First render only: the height is known after layout, then render once more with it.
             ts.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
@@ -1273,7 +1275,26 @@ public class MainActivity extends Activity {
         return Model.defaultIcon(t.device.category, t.device.name);
     }
 
+    private boolean vacTileShown() {
+        return vac.shown() && !store.hiddenTiles.contains(Model.VACUUM_TILE);
+    }
+
+    /** Ids of the tiles on screen, in screen order, with the vacuum tile in its place. */
+    private List<String> shownIds(List<Model.Tile> tiles) {
+        List<String> ids = new ArrayList<>();
+        for (Model.Tile t : tiles) ids.add(t.id());
+        if (vacTileShown()) {
+            int at = Model.vacuumSlot(store.tileOrder, ids);
+            ids.add(at < 0 ? ids.size() : at, Model.VACUUM_TILE);
+        }
+        return ids;
+    }
+
     private void buildTiles(TileGrid grid, List<Model.Tile> tiles) {
+        if (tiles.isEmpty() && vacTileShown()) {
+            grid.addView(vacuumTile());
+            return;
+        }
         if (tiles.isEmpty()) {
             boolean anyHidden = false;
             for (Model.Tile x : allTiles()) if (store.hiddenTiles.contains(x.id())) anyHidden = true;
@@ -1284,7 +1305,9 @@ public class MainActivity extends Activity {
             grid.addView(empty);
             return;
         }
-        for (Model.Tile t : tiles) grid.addView(tileView(t));
+        java.util.Map<String, Model.Tile> byId = new java.util.HashMap<>();
+        for (Model.Tile t : tiles) byId.put(t.id(), t);
+        for (String id : shownIds(tiles)) grid.addView(Model.VACUUM_TILE.equals(id) ? vacuumTile() : tileView(byId.get(id)));
     }
 
     private static final class TileView {
@@ -1424,8 +1447,7 @@ public class MainActivity extends Activity {
     /** A tile or widget was dropped on another one of the same kind. */
     private void onDrop(String dragged, String target) {
         if (dragged.startsWith("t:") && target.startsWith("t:")) {
-            List<String> ids = new ArrayList<>();
-            for (Model.Tile v : shownTiles) ids.add(v.id());
+            List<String> ids = shownIds(shownTiles);
             List<String> order = new ArrayList<>(Model.mergeOrder(store.tileOrder, Model.knownIds(devices, store.tileOrder)));
             if (Model.moveTo(order, ids, dragged.substring(2), target.substring(2))) {
                 store.tileOrder.clear();
@@ -1706,135 +1728,182 @@ public class MainActivity extends Activity {
 
     private static final String RELOGIN = "יש להתחבר מחדש";
 
-    /** Battery, status and two buttons: start, and stop and return to the dock. */
-    private View vacuumWidget() {
-        LinearLayout c = glassCard();
-        boolean tight = shortScreen();
+    /**
+     * The robot vacuum as a tile of the grid: the same box as a switch tile (padding and corners follow the cell),
+     * draggable among the switches, hidden like them. Inside: icon, name and state, battery, and two equal buttons.
+     */
+    private View vacuumTile() {
+        VacuumCard c = new VacuumCard(this);
+        c.setBackground(Glass.card(pal, dp(tilesBig ? 22 : 16), density()));
         LinearLayout head = new LinearLayout(this);
         head.setGravity(Gravity.CENTER_VERTICAL);
-        head.addView(Views.icon3d(this, "vacuum", tight ? 40 : 48));
+        c.icon = Views.icon3d(this, "vacuum", 36);
+        head.addView(c.icon);
         LinearLayout names = column();
-        names.setPadding(dp(10), 0, dp(10), 0);
-        TextView title = Views.text(this, "שואב", 16, pal.text, true);
-        shadow(title);
-        title.setSingleLine(true);
-        names.addView(title);
-        String sub = vac.name.isEmpty() ? vac.model : vac.name;
-        if (!sub.isEmpty()) {
-            TextView st = Views.text(this, sub, 12, pal.sub, false);
-            st.setSingleLine(true);
-            st.setEllipsize(android.text.TextUtils.TruncateAt.END);
-            names.addView(st);
-        }
-        head.addView(names, new LinearLayout.LayoutParams(0, -2, 1));
-        boolean low = vac.battery >= 0 && vac.battery <= 20;
-        TextView bat = Views.text(this, vac.battery >= 0 ? vac.battery + "%" : "—", tight ? 26 : 30, low ? 0xFFE5534B : pal.text, true);
-        bat.setTextDirection(View.TEXT_DIRECTION_LTR);
-        bat.setContentDescription("סוללה");
-        shadow(bat);
-        head.addView(bat);
-        c.addView(head);
-
+        names.setPadding(dp(8), 0, dp(8), 0);
+        c.name = Views.text(this, "שואב", 15, pal.text, true);
+        shadow(c.name);
+        c.name.setSingleLine(true);
+        c.name.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        c.name.setTextAlignment(View.TEXT_ALIGNMENT_VIEW_START);
+        names.addView(c.name, new LinearLayout.LayoutParams(-1, -2));
         String err = vac.error;
         String line = err != null ? err : vac.status.isEmpty() ? "טוען…" : vac.status;
-        TextView stat = Views.text(this, line, 14, err != null ? pal.error : pal.text, err != null);
-        stat.setPadding(0, dp(tight ? 4 : 8), 0, dp(tight ? 4 : 8));
-        stat.setTextAlignment(View.TEXT_ALIGNMENT_VIEW_START);
-        c.addView(stat);
-
-        MiotClient.Spec sp = vac.spec;
-        boolean controls = (sp == null || sp.usable()) && !RELOGIN.equals(vac.error);
-        if (controls) c.addView(vacButtons(false), topLp(-1, -2, dp(4)));
-        return c;
-    }
-
-    /** Two pill buttons like the Smart Life panel: icon over the label, "התחלה" in gold. Inert while a command runs or in edit mode. */
-    private View vacButtons(boolean compact) {
-        LinearLayout row = new LinearLayout(this);
-        boolean live = !vac.busy && !editMode;
-        View go = vacButton("play", "התחלה", true, compact);
-        View home = vacButton("home", "עצירה וחזרה", false, compact);
-        go.setContentDescription("התחלת ניקוי");
-        home.setContentDescription("עצירה וחזרה לתחנה");
-        go.setAlpha(vac.busy ? 0.5f : 1f);
-        home.setAlpha(vac.busy ? 0.5f : 1f);
-        if (live) {
-            go.setOnClickListener(v -> vac.start());
-            home.setOnClickListener(v -> vac.dock());
+        c.status = Views.text(this, line, 12, err != null ? pal.error : pal.sub, err != null);
+        c.status.setMaxLines(err != null ? 2 : 1);
+        c.status.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        c.status.setTextAlignment(View.TEXT_ALIGNMENT_VIEW_START);
+        names.addView(c.status, new LinearLayout.LayoutParams(-1, -2));
+        head.addView(names, new LinearLayout.LayoutParams(0, -2, 1));
+        if (editMode) {
+            TextView hide = Views.text(this, "הסתר", 13, 0xFFFFFFFF, true);
+            hide.setGravity(Gravity.CENTER);
+            hide.setPadding(dp(10), dp(5), dp(10), dp(5));
+            hide.setBackground(Views.shape(0xCC000000, 0, 0, dp(14)));
+            hide.setOnClickListener(v -> {
+                store.hiddenTiles.add(Model.VACUUM_TILE);
+                store.save();
+                editResize = true;
+                render();
+            });
+            head.addView(hide);
+        } else {
+            boolean low = vac.battery >= 0 && vac.battery <= 20;
+            c.battery = Views.text(this, vac.battery >= 0 ? vac.battery + "%" : "—", 22, low ? 0xFFE5534B : pal.text, true);
+            c.battery.setTextDirection(View.TEXT_DIRECTION_LTR);
+            c.battery.setContentDescription("סוללה");
+            shadow(c.battery);
+            head.addView(c.battery);
         }
-        LinearLayout.LayoutParams l1 = new LinearLayout.LayoutParams(0, -2, 1);
-        l1.setMarginEnd(dp(compact ? 6 : 10));
-        row.addView(go, l1);
-        row.addView(home, new LinearLayout.LayoutParams(0, -2, compact ? 1.45f : 1));
-        return row;
-    }
-
-    private View vacButton(String icon, String label, boolean primary, boolean compact) {
-        LinearLayout b = new LinearLayout(this);
-        b.setOrientation(LinearLayout.VERTICAL);
-        b.setGravity(Gravity.CENTER);
-        b.setPadding(dp(compact ? 3 : 6), dp(compact ? 5 : 8), dp(compact ? 3 : 6), dp(compact ? 5 : 8));
-        b.setBackground(primary ? Glass.accentPill(pal, dp(22), density()) : Glass.chip(pal, dp(22), density()));
-        ImageView ic = Views.icon(this, icon, compact ? 17 : 22, primary ? Color.WHITE : pal.text);
-        b.addView(ic, new LinearLayout.LayoutParams(dp(compact ? 17 : 22), dp(compact ? 17 : 22)));
-        TextView t = Views.text(this, label, compact ? 12 : 14, primary ? Color.WHITE : pal.text, true);
-        t.setSingleLine(true);
-        t.setGravity(Gravity.CENTER);
-        b.addView(t, topLp(-2, -2, dp(2)));
-        return b;
-    }
-
-    /** Tablet layout: a tile in the grid after the lights (icon, name and status, battery, two small buttons). */
-    private View vacuumTile() {
-        LinearLayout c = glassCard();
+        c.addView(head, new LinearLayout.LayoutParams(-1, -2));
+        c.addView(new View(this), new LinearLayout.LayoutParams(1, 0, 1));
+        MiotClient.Spec sp = vac.spec;
+        if ((sp == null || sp.usable()) && !RELOGIN.equals(vac.error)) {
+            LinearLayout row = new LinearLayout(this);
+            boolean live = !vac.busy && !editMode;
+            c.go = vacButton("play", "התחלה", true);
+            c.home = vacButton("home", "עצירה וחזרה", false);
+            c.go.setContentDescription("התחלת ניקוי");
+            c.home.setContentDescription("עצירה וחזרה לתחנה");
+            c.go.setAlpha(vac.busy ? 0.5f : 1f);
+            c.home.setAlpha(vac.busy ? 0.5f : 1f);
+            if (live) {
+                c.go.setOnClickListener(v -> vac.start());
+                c.home.setOnClickListener(v -> vac.dock());
+            }
+            LinearLayout.LayoutParams l1 = new LinearLayout.LayoutParams(0, -2, 1);
+            l1.setMarginEnd(dp(6));
+            row.addView(c.go, l1);
+            row.addView(c.home, new LinearLayout.LayoutParams(0, -2, 1));   // equal widths
+            c.addView(row, new LinearLayout.LayoutParams(-1, -2));
+        }
+        c.setContentDescription("שואב" + (vac.battery >= 0 ? ", סוללה " + vac.battery + "%" : "") + ", " + line
+                + (editMode ? ". גררו לשינוי מיקום" : ""));
         c.setOnLongClickListener(v -> {
             if (!editMode) enterEdit();
             return true;
         });
-        c.setPadding(dp(12), dp(8), dp(12), dp(8));
-        c.setGravity(Gravity.CENTER_VERTICAL);
-        LinearLayout head = new LinearLayout(this);
-        head.setGravity(Gravity.CENTER_VERTICAL);
-        head.addView(Views.icon3d(this, "vacuum", 36));
-        LinearLayout names = column();
-        names.setPadding(dp(8), 0, dp(8), 0);
-        TextView title = Views.text(this, "שואב", 15, pal.text, true);
-        shadow(title);
-        title.setSingleLine(true);
-        names.addView(title);
-        String err = vac.error;
-        String line = err != null ? err : vac.status.isEmpty() ? "טוען…" : vac.status;
-        TextView stat = Views.text(this, line, 12, err != null ? pal.error : pal.sub, err != null);
-        stat.setMaxLines(2);
-        stat.setEllipsize(android.text.TextUtils.TruncateAt.END);
-        names.addView(stat);
-        head.addView(names, new LinearLayout.LayoutParams(0, -2, 1));
-        boolean low = vac.battery >= 0 && vac.battery <= 20;
-        TextView bat = Views.text(this, vac.battery >= 0 ? vac.battery + "%" : "—", 24, low ? 0xFFE5534B : pal.text, true);
-        bat.setTextDirection(View.TEXT_DIRECTION_LTR);
-        bat.setContentDescription("סוללה");
-        shadow(bat);
-        head.addView(bat);
-        c.addView(head);
-        MiotClient.Spec sp = vac.spec;
-        if ((sp == null || sp.usable()) && !RELOGIN.equals(vac.error)) c.addView(vacButtons(true), topLp(-1, -2, dp(6)));
+        Dragger.attach(c, "t:" + Model.VACUUM_TILE, () -> editMode, this::onDrop);
         return c;
+    }
+
+    /** A pill button: icon over the label ("התחלה" in gold). VacuumCard hides the label when the cell is narrow. */
+    private LinearLayout vacButton(String icon, String label, boolean primary) {
+        LinearLayout b = new LinearLayout(this);
+        b.setOrientation(LinearLayout.VERTICAL);
+        b.setGravity(Gravity.CENTER);
+        b.setPadding(dp(3), dp(5), dp(3), dp(5));
+        b.setBackground(primary ? Glass.accentPill(pal, dp(22), density()) : Glass.chip(pal, dp(22), density()));
+        ImageView ic = Views.icon(this, icon, 17, primary ? Color.WHITE : pal.text);
+        b.addView(ic, new LinearLayout.LayoutParams(dp(17), dp(17)));
+        TextView t = Views.text(this, label, 12, primary ? Color.WHITE : pal.text, true);
+        t.setSingleLine(true);
+        t.setGravity(Gravity.CENTER);
+        b.addView(t, topLp(-2, -2, dp(1)));
+        return b;
+    }
+
+    /**
+     * Sizes the vacuum tile's content from its cell, like TileCard: padding, icon and text grow with the tile;
+     * buttons too narrow for their labels show the icon only (the description still names them).
+     */
+    private static final class VacuumCard extends LinearLayout {
+        ImageView icon;
+        TextView name, status, battery;
+        LinearLayout go, home;
+        private int lastW, lastH;
+
+        VacuumCard(android.content.Context c) {
+            super(c);
+            setOrientation(VERTICAL);
+        }
+
+        @Override
+        protected void onMeasure(int wSpec, int hSpec) {
+            int w = MeasureSpec.getSize(wSpec), h = MeasureSpec.getSize(hSpec);
+            if (MeasureSpec.getMode(hSpec) == MeasureSpec.EXACTLY && w > 0 && h > 0 && (w != lastW || h != lastH)) {
+                lastW = w;
+                lastH = h;
+                float d = getResources().getDisplayMetrics().density;
+                float hd = h / d, wd = w / d;
+                float padDp = clamp(hd * 0.10f, 12, 22);
+                int pad = Math.round(padDp * d);
+                setPadding(pad, pad, pad, pad);
+                int ic = Math.round(clamp(Math.min(hd * 0.32f, wd * 0.22f), 30, 80) * d);
+                icon.getLayoutParams().width = ic;
+                icon.getLayoutParams().height = ic;
+                float nameSp = clamp(Math.min(hd * 0.13f, wd * 0.10f), 14, 22);
+                name.setTextSize(TypedValue.COMPLEX_UNIT_SP, nameSp);
+                status.setTextSize(TypedValue.COMPLEX_UNIT_SP, clamp(nameSp * 0.75f, 12, 16));
+                if (battery != null) battery.setTextSize(TypedValue.COMPLEX_UNIT_SP, clamp(Math.min(hd * 0.19f, wd * 0.13f), 20, 34));
+                if (go != null) {
+                    float btnDp = (wd - 2 * padDp - 6) / 2;
+                    // the largest size (15sp down to 10sp) at which both labels fit their button; none: icons only
+                    float btnSp = clamp(hd * 0.10f, 12, 15), room = (btnDp - 16) * d;
+                    android.graphics.Paint pt = new android.graphics.Paint(((TextView) home.getChildAt(1)).getPaint());
+                    boolean labels = false;
+                    for (; btnSp >= 10; btnSp -= 0.5f) {
+                        pt.setTextSize(btnSp * getResources().getDisplayMetrics().scaledDensity);
+                        float need = 0;
+                        for (LinearLayout b : new LinearLayout[]{go, home}) need = Math.max(need, pt.measureText(((TextView) b.getChildAt(1)).getText().toString()));
+                        if (need <= room) { labels = true; break; }
+                    }
+                    int gi = Math.round(clamp(hd * 0.14f, 17, 26) * d);
+                    for (LinearLayout b : new LinearLayout[]{go, home}) {
+                        b.getChildAt(0).getLayoutParams().width = gi;
+                        b.getChildAt(0).getLayoutParams().height = gi;
+                        TextView t = (TextView) b.getChildAt(1);
+                        t.setVisibility(labels ? VISIBLE : GONE);
+                        t.setTextSize(TypedValue.COMPLEX_UNIT_SP, btnSp);
+                        int vp = Math.round((labels ? 5 : 9) * d);
+                        b.setPadding(b.getPaddingLeft(), vp, b.getPaddingRight(), vp);
+                    }
+                }
+            }
+            super.onMeasure(wSpec, hSpec);
+        }
+
+        private static float clamp(float v, float lo, float hi) {
+            return Math.max(lo, Math.min(hi, v));
+        }
     }
 
     /** Settings > integrations: one row per service, each opening its own page. */
     private void addIntegrationsPage(LinearLayout c) {
         String tuya = client != null ? "מחובר" : "לא מוגדר";
         String xiaomi = !vac.signedIn() ? "לא מחובר" : vac.shown() ? "מחובר · " + (vac.name.isEmpty() ? vac.model : vac.name) : "מחובר";
-        c.addView(integrationRow("חיבור ל-Tuya", "אורות, מתגים, מזגן וחיישנים · " + tuya, "tuya"), topLp(-1, -2, dp(12)));
-        c.addView(integrationRow("חיבור ל-Xiaomi Home", "שואב רובוט · " + xiaomi, "xiaomi"), topLp(-1, -2, dp(12)));
+        String google = PhotoFrame.signedIn(prefs) ? "מחובר" : "לא מחובר";
+        c.addView(integrationRow("plug", "חיבור ל-Tuya", "אורות, מתגים, מזגן וחיישנים · " + tuya, "tuya"), topLp(-1, -2, dp(12)));
+        c.addView(integrationRow("plug", "חיבור ל-Xiaomi Home", "שואב רובוט · " + xiaomi, "xiaomi"), topLp(-1, -2, dp(12)));
+        c.addView(integrationRow("account", "חיבור ל-Google", "תמונות לשומר המסך וגיבוי ל-Drive · " + google, "google"), topLp(-1, -2, dp(12)));
     }
 
-    private View integrationRow(String title, String sub, String page) {
+    private View integrationRow(String icon, String title, String sub, String page) {
         LinearLayout r = new LinearLayout(this);
         r.setGravity(Gravity.CENTER_VERTICAL);
         r.setBackground(Glass.card(pal, dp(22), density()));
         r.setPadding(dp(16), dp(14), dp(16), dp(14));
-        r.addView(Views.icon(this, "plug", 28, pal.text), new LinearLayout.LayoutParams(dp(28), dp(28)));
+        r.addView(Views.icon(this, icon, 28, pal.text), new LinearLayout.LayoutParams(dp(28), dp(28)));
         LinearLayout col = column();
         col.setPadding(dp(12), 0, dp(12), 0);
         TextView t = Views.text(this, title, 17, pal.text, true);
@@ -1926,10 +1995,6 @@ public class MainActivity extends Activity {
                 added = true;
             }
         }
-        if (vac.shown() && !store.widgetOrder.contains(UiStore.W_VACUUM)) {
-            store.widgetOrder.add(UiStore.W_VACUUM);
-            added = true;
-        }
         if (added) store.save();
         for (int i = 0; i < store.widgetOrder.size(); i++) {
             String id = store.widgetOrder.get(i);
@@ -1937,10 +2002,7 @@ public class MainActivity extends Activity {
             View card;
             if (UiStore.W_CLOCK.equals(id)) card = clockWidget();
             else if (UiStore.W_WEATHER.equals(id)) card = weatherWidget(wideColumn);
-            else if (UiStore.W_VACUUM.equals(id)) {
-                if (!vac.shown() || wideColumn) continue;   // the tablet shows it as a tile in the grid
-                card = vacuumWidget();
-            } else if (id.startsWith(UiStore.SENSOR_PREFIX)) {
+            else if (id.startsWith(UiStore.SENSOR_PREFIX)) {
                 Device sd = sensorDevice(id);
                 if (sd == null) continue;
                 card = sensorWidget(sd);
@@ -3510,7 +3572,7 @@ public class MainActivity extends Activity {
     /** Settings menu: a grid of categories, each opening its own page. */
     private static final String[][] SETTINGS_MENU = {
             {"look", "מראה", "moon"}, {"lock", "קוד מנהל ונעילה", "lock"}, {"integrations", "אינטגרציות וחיבורים", "plug"},
-            {"google", "חיבור ל-Google", "account"}, {"backup", "גיבויים", "backup"},
+            {"backup", "גיבויים", "backup"},
             {"weather", "מזג אוויר", "w_cloud"}, {"saver", "שומר מסך", "photo"}, {"quiet", "שעות כיבוי מסך", "clock"},
             {"shabbat", "שבת וחג", "sun"},
             {"custom", "אייקונים ושמות", "bulb"}, {"devices", "ניהול מכשירים", "home"}, {"update", "עדכון גרסה", "power"},
@@ -3520,7 +3582,7 @@ public class MainActivity extends Activity {
 
     /** Pages under "אינטגרציות וחיבורים": they open from it and go back to it. */
     private static String settingsParent(String key) {
-        return "tuya".equals(key) || "xiaomi".equals(key) ? "integrations" : null;
+        return "tuya".equals(key) || "xiaomi".equals(key) || "google".equals(key) ? "integrations" : null;
     }
 
     private void settingsBack() {
@@ -3532,6 +3594,7 @@ public class MainActivity extends Activity {
     private static String settingsTitle(String key) {
         if ("tuya".equals(key)) return "חיבור ל-Tuya";
         if ("xiaomi".equals(key)) return "חיבור ל-Xiaomi Home";
+        if ("google".equals(key)) return "חיבור ל-Google";
         for (String[] m : SETTINGS_MENU) if (m[0].equals(key)) return m[1];
         return "הגדרות";
     }
@@ -3574,7 +3637,7 @@ public class MainActivity extends Activity {
         top.addView(title);
         c.addView(top);
 
-        final int cols = 3;   // 13 categories: the menu scrolls
+        final int cols = 3;   // 12 categories
         LinearLayout row = null;
         for (int i = 0; i < SETTINGS_MENU.length; i++) {
             if (i % cols == 0) {
@@ -4520,7 +4583,7 @@ public class MainActivity extends Activity {
         }
         box.addView(Views.text(this, PhotoFrame.signedIn(prefs)
                 ? "החיבור ל-Google לא כולל גישה ל-Photos. מתחברים מחדש בהגדרות Google ומאשרים גם את Photos."
-                : "בחירה ידנית דורשת חיבור לחשבון Google. החיבור נעשה בהגדרות ← חיבור ל-Google.", 13, pal.sub, false));
+                : "בחירה ידנית דורשת חיבור לחשבון Google. החיבור נעשה בהגדרות ← אינטגרציות וחיבורים ← חיבור ל-Google.", 13, pal.sub, false));
         Button toGoogle = secondary("פתיחת חיבור ל-Google");
         toGoogle.setOnClickListener(v -> showSettingsPage("google", null));
         box.addView(toGoogle, topLp(-1, dp(48), dp(10)));
@@ -5008,7 +5071,6 @@ public class MainActivity extends Activity {
         for (String id : store.widgetOrder) {
             Device sd = id.startsWith(UiStore.SENSOR_PREFIX) ? sensorDevice(id) : null;
             String label = UiStore.W_CLOCK.equals(id) ? "שעון" : UiStore.W_WEATHER.equals(id) ? "מזג אוויר"
-                    : UiStore.W_VACUUM.equals(id) ? (vac.shown() ? "שואב" : null)
                     : sd != null ? "חיישן · " + sd.name : null;
             if (label == null) continue;
             wsec.addView(manageRow(null, label, "", store.hiddenWidgets, id));
@@ -5017,6 +5079,7 @@ public class MainActivity extends Activity {
         c.addView(wsec, cardLp());
 
         LinearLayout dsec = section("מכשירים");
+        if (vac.shown()) dsec.addView(manageRow("vacuum", "שואב", vac.name.isEmpty() ? vac.model : vac.name, store.hiddenTiles, Model.VACUUM_TILE));
         List<Model.Tile> all = allTiles();
         if (all.isEmpty()) {
             dsec.addView(Views.text(this, client == null ? "אין חיבור ל-Tuya Cloud." : (loading ? "טוען…"
