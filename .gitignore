@@ -8,3 +8,4 @@ dist/
 tools/screenshot/target/
 tools/screenshot/src/test/resources/
 out_media/
+__pycache__/
