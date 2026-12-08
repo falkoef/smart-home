@@ -1066,7 +1066,7 @@ public class MainActivity extends Activity {
         FrameLayout.LayoutParams slp = new FrameLayout.LayoutParams(-2, dp(30), Gravity.TOP | Gravity.RIGHT);
         slp.topMargin = dp(8);
         slp.rightMargin = dp(12 + 86 + 8);
-        slp.leftMargin = dp(52);   // clear of the settings gear in the corner
+        slp.leftMargin = dp(110);   // clear of the settings gear and the version in the corner
         root.addView(status, slp);
         if (resumed) battery.start();
 
@@ -1082,6 +1082,16 @@ public class MainActivity extends Activity {
         vlp.topMargin = dp(2);
         vlp.leftMargin = dp(4);
         root.addView(cornerGear, vlp);
+
+        // Installed version, next to the gear (not on the screensaver).
+        TextView ver = Views.text(this, shortVersion(), 11, pal.sub, false);
+        ver.setGravity(Gravity.CENTER_VERTICAL);
+        ver.setAlpha(0.8f);
+        FrameLayout.LayoutParams verLp = new FrameLayout.LayoutParams(-2, dp(30), Gravity.TOP | Gravity.LEFT);
+        verLp.topMargin = dp(8);
+        verLp.leftMargin = dp(46);
+        root.addView(ver, verLp);
+        cornerVer = ver;
 
         setPage(fromDepth);
         applyImmersive();
@@ -1112,6 +1122,7 @@ public class MainActivity extends Activity {
         content.removeAllViews();
         onChip = null;
         if (cornerGear != null) cornerGear.setVisibility(editMode || schoolOpen || calendarOpen ? View.GONE : View.VISIBLE);
+        if (cornerVer != null) cornerVer.setVisibility(editMode ? View.GONE : View.VISIBLE);
         if (schoolOpen) {
             buildSchool();
             return;
@@ -1561,6 +1572,7 @@ public class MainActivity extends Activity {
     // ---------------- edit mode ----------------
 
     private FrameLayout cornerGear;
+    private TextView cornerVer;
 
     private void enterEdit() {
         if (schoolOpen || calendarOpen) return;   // the school menu has its own edit mode
@@ -6021,6 +6033,15 @@ public class MainActivity extends Activity {
     /** Android lets the app reopen itself after an update only with "display over other apps". */
     private boolean canRelaunch() {
         return Build.VERSION.SDK_INT < 29 || Settings.canDrawOverlays(this);
+    }
+
+    private String shortVersion() {
+        try {
+            String n = getPackageManager().getPackageInfo(getPackageName(), 0).versionName;
+            return n == null ? "" : "v" + n;
+        } catch (Exception e) {
+            return "";
+        }
     }
 
     /** "0.1.8 (בנייה 8)": the build number is CI's run number, as in the release title. */
