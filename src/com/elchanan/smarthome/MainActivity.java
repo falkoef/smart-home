@@ -1066,7 +1066,7 @@ public class MainActivity extends Activity {
         FrameLayout.LayoutParams slp = new FrameLayout.LayoutParams(-2, dp(30), Gravity.TOP | Gravity.RIGHT);
         slp.topMargin = dp(8);
         slp.rightMargin = dp(12 + 86 + 8);
-        slp.leftMargin = dp(14);
+        slp.leftMargin = dp(52);   // clear of the settings gear in the corner
         root.addView(status, slp);
         if (resumed) battery.start();
 
@@ -1111,6 +1111,7 @@ public class MainActivity extends Activity {
         stopWiggle();
         content.removeAllViews();
         onChip = null;
+        if (cornerGear != null) cornerGear.setVisibility(editMode || schoolOpen || calendarOpen ? View.GONE : View.VISIBLE);
         if (schoolOpen) {
             buildSchool();
             return;
@@ -1499,8 +1500,16 @@ public class MainActivity extends Activity {
     private void nightMode() {
         List<String> names = new ArrayList<>(), ids = new ArrayList<>();
         for (Model.Tile t : visibleTiles()) { names.add(nameOf(t)); ids.add(t.id()); }
+        if (!store.nightTile.isEmpty() && !ids.contains(store.nightTile)) {
+            for (Model.Tile t : allTiles()) {
+                if (t.id().equals(store.nightTile)) {
+                    showToast("\"" + nameOf(t) + "\" לא מחובר כרגע, מצב לילה לא הופעל");
+                    return;
+                }
+            }
+        }
         if (Model.nightKeeper(names, ids, store.nightTile) < 0) {
-            showToast("לא נמצא אור שנשאר דלוק במצב לילה. בוחרים אותו בהגדרות ← מצב לילה");
+            showToast("לא נמצא אור שנשאר דלוק במצב לילה. בוחרים אותו בהגדרות ← ניהול מכשירים");
             return;
         }
         afterGoodnight = this::applyNight;
@@ -2780,7 +2789,7 @@ public class MainActivity extends Activity {
         frame.setBackground(Glass.card(pal, dp(20), density()));
         frame.setClipToOutline(true);
         c.setBackground(null);
-        if (Weather.isRain(w.code)) frame.addView(new RainView(this), new FrameLayout.LayoutParams(-1, -1));
+        if (Weather.isRain(w.code)) frame.addView(new RainView(this, 11, 1f), new FrameLayout.LayoutParams(-1, -1));
         // Matches the frame's height: in the wide column the card takes the space left above "quick actions"
         // and the spacers below share it out, so the forecast chips keep their own (equal) height.
         frame.addView(c, new FrameLayout.LayoutParams(-1, -1));

@@ -704,6 +704,7 @@ public class ShotTest {
         List<Device> ds = (List<Device>) get(a, "devices");
         for (Device d : ds) if ("3".equals(d.id)) d.online = false;
         ((UiStore) get(a, "store")).nightTile = "5/switch_1";
+        set(a, "acCmdAt", 1767261120000L);   // a command sent earlier: "נשלח HH:mm" under the temperature
         java.lang.reflect.Method sm = MainActivity.class.getDeclaredMethod("showMain", boolean.class);
         sm.setAccessible(true); sm.invoke(a, false);
         settle(a, w, h);
