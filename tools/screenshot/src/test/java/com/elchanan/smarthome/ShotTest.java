@@ -423,7 +423,7 @@ public class ShotTest {
         sm.invoke(a, (Object) null);
         settle(a, w, h);
         snap((View) get(a, "root"), w, h, "settings_menu" + sfx);
-        for (String key : new String[]{"lock", "saver", "quiet", "alerts", "shabbat"}) {
+        for (String key : new String[]{"lock", "google", "backup", "saver", "quiet", "alerts", "shabbat"}) {
             pm.invoke(a, key, null);
             settle(a, w, h);
             snap((View) get(a, "root"), w, h, "settings_" + key + sfx);
@@ -432,6 +432,43 @@ public class ShotTest {
         dm.setAccessible(true); dm.invoke(a);
         settle(a, w, h);
         snap((View) get(a, "root"), w, h, "settings_devices" + sfx);
+    }
+
+
+    /** The Google connection and backup pages in each state: connected, no Drive permission, expired, waiting for the first-run choice. */
+    @Test public void backupStates() throws Exception { backupStates("iw-w960dp-h520dp-land-xhdpi", 1920, 1040, ""); }
+    @Test public void backupStatesPhone() throws Exception { backupStates("iw-w392dp-h850dp-port-xxhdpi", 1176, 2550, "_phone"); }
+    void backupStates(String q, int w, int h, String sfx) throws Exception {
+        java.util.Locale.setDefault(new java.util.Locale("he","IL"));
+        RuntimeEnvironment.setQualifiers(q);
+        RuntimeEnvironment.setFontScale(1f);
+        MainActivity a = Robolectric.buildActivity(MainActivity.class).create().get();
+        android.content.SharedPreferences prefs = (android.content.SharedPreferences) get(a, "prefs");
+        java.lang.reflect.Method pm = MainActivity.class.getDeclaredMethod("showSettingsPage", String.class, Palette.class);
+        pm.setAccessible(true);
+        String both = "https://www.googleapis.com/auth/photospicker.mediaitems.readonly " + SettingsBackup.DRIVE_SCOPE;
+        SecretStore.testKey = new javax.crypto.spec.SecretKeySpec(new byte[32], "AES");   // no Android Keystore under Robolectric
+        SecretStore.saveValue(prefs, PhotoFrame.PREF_SECRET, "demo-secret");
+        SecretStore.saveValue(prefs, PhotoFrame.PREF_REFRESH, "demo-refresh");
+        long now = System.currentTimeMillis();
+        prefs.edit().putString(PhotoFrame.PREF_CLIENT_ID, "demo.apps.example").putLong(PhotoFrame.PREF_ACCOUNT_AT, now)
+                .putString(PhotoFrame.PREF_SCOPES, both).putLong(DriveBackup.PREF_OK_AT, now - 3 * 3600_000L).commit();
+        ((android.content.Context) a).getSharedPreferences("smarthome_ui", android.content.Context.MODE_PRIVATE).edit().putString("ui_before_restore", "{}").commit();
+        for (String key : new String[]{"google", "backup"}) { pm.invoke(a, key, null); settle(a, w, h); snap((View) get(a, "root"), w, h, "settings_" + key + "_ready" + sfx); }
+        // a failed last try
+        prefs.edit().putString(DriveBackup.PREF_ERROR, "Google Drive לא זמין כרגע. ננסה שוב בהמשך.").commit();
+        pm.invoke(a, "backup", null); settle(a, w, h); snap((View) get(a, "root"), w, h, "settings_backup_error" + sfx);
+        prefs.edit().remove(DriveBackup.PREF_ERROR).commit();
+        // waiting for the first-run choice
+        prefs.edit().remove(DriveBackup.PREF_OK_AT).putInt(DriveBackup.PREF_CLOUD_N, 5).commit();
+        pm.invoke(a, "backup", null); settle(a, w, h); snap((View) get(a, "root"), w, h, "settings_backup_choice" + sfx);
+        prefs.edit().remove(DriveBackup.PREF_CLOUD_N).commit();
+        // an old token: Photos only
+        prefs.edit().putString(PhotoFrame.PREF_SCOPES, "https://www.googleapis.com/auth/photospicker.mediaitems.readonly").commit();
+        for (String key : new String[]{"google", "backup"}) { pm.invoke(a, key, null); settle(a, w, h); snap((View) get(a, "root"), w, h, "settings_" + key + "_nodrive" + sfx); }
+        // the token was dropped by Google: connect again
+        SecretStore.saveValue(prefs, PhotoFrame.PREF_REFRESH, "");
+        for (String key : new String[]{"google", "backup"}) { pm.invoke(a, key, null); settle(a, w, h); snap((View) get(a, "root"), w, h, "settings_" + key + "_expired" + sfx); }
     }
 
     static void settle(MainActivity a, int w, int h) throws Exception {

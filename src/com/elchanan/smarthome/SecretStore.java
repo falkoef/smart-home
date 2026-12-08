@@ -81,7 +81,11 @@ final class SecretStore {
         return prefs.contains(PREF_ENC) || prefs.contains(PREF_PLAIN);
     }
 
+    /** Set only by the screenshot tests, where the Android Keystore does not exist. Production code never sets it. */
+    static SecretKey testKey;
+
     private static SecretKey key() throws Exception {
+        if (testKey != null) return testKey;
         KeyStore ks = KeyStore.getInstance(PROVIDER);
         ks.load(null);
         if (ks.containsAlias(ALIAS)) {

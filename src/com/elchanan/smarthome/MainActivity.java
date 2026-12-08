@@ -3220,7 +3220,7 @@ public class MainActivity extends Activity {
     /** Settings menu: a grid of categories, each opening its own page. */
     private static final String[][] SETTINGS_MENU = {
             {"look", "מראה", "moon"}, {"lock", "קוד מנהל ונעילה", "lock"}, {"tuya", "חיבור ל-Tuya Cloud", "plug"},
-            {"google", "חיבור ל-Google", "cloud"}, {"backup", "גיבויים", "backup"},
+            {"google", "חיבור ל-Google", "account"}, {"backup", "גיבויים", "backup"},
             {"weather", "מזג אוויר", "w_cloud"}, {"saver", "שומר מסך", "photo"}, {"quiet", "שעות כיבוי מסך", "clock"},
             {"shabbat", "שבת וחג", "sun"},
             {"custom", "אייקונים ושמות", "bulb"}, {"devices", "ניהול מכשירים", "home"}, {"update", "עדכון גרסה", "power"},
@@ -3271,7 +3271,7 @@ public class MainActivity extends Activity {
         top.addView(title);
         c.addView(top);
 
-        final int cols = 3;
+        final int cols = getResources().getConfiguration().screenWidthDp >= 700 ? 4 : 3;   // 13 categories: four rows on a tablet, no scrolling
         LinearLayout row = null;
         for (int i = 0; i < SETTINGS_MENU.length; i++) {
             if (i % cols == 0) {
