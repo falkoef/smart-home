@@ -3111,6 +3111,16 @@ public class MainActivity extends Activity {
                     String room = rooms.byDevice.get(d.id);
                     d.room = room == null ? NO_ROOM : room;
                 }
+                // Incremental loading: on a cold start (nothing shown yet) put the tiles on screen now, and let
+                // the slower per-device lookups below (switch names, sensor scales, AC) fill in afterwards.
+                if (!fresh.isEmpty()) {
+                    ui.post(() -> {
+                        if (!devices.isEmpty() || editMode || !onMain) return;
+                        devices = fresh;
+                        setStatus("טוען פרטים...", false);
+                        render();
+                    });
+                }
                 // Per-gang names the user gave in Smart Life; best effort, only for multi-gang devices.
                 // Fetched once per app launch (so renames in Smart Life arrive on the next open); a name
                 // typed in the app (override) still wins in nameOf(). Collected locally and applied on
