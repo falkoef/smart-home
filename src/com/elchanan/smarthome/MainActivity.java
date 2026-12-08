@@ -4712,7 +4712,8 @@ public class MainActivity extends Activity {
             final double lat = store.lat, lon = store.lon;
             bg.execute(() -> {
                 try {
-                    GoogleWeather.fetch(lat, lon, k);   // throws with Google's own message when it is not usable
+                    Weather.Report probe = GoogleWeather.fetch(lat, lon, k);   // throws with Google's own message when it is not usable
+                    if (probe.hours.length == 0 || probe.days.length == 0) throw new Exception("התשובה לא כללה תחזית שעתית או יומית");
                     try {
                         SecretStore.saveValue(prefs, PREF_GOOGLE_WX, k);
                     } catch (Exception e) {

@@ -72,6 +72,11 @@ final class Weather {
         if (googleKey != null && !googleKey.isEmpty()) {
             try {
                 r = GoogleWeather.fetch(lat, lon, googleKey);
+                // A 200 answer in a shape we could not read: treat as a failure, or every refresh would call Google again.
+                if (r.hours.length == 0 || r.days.length == 0) {
+                    r = null;
+                    note = "Google החזיר תשובה בלי תחזית שעתית או יומית";
+                }
             } catch (Exception e) {
                 note = String.valueOf(e.getMessage());
             }
