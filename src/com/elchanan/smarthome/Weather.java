@@ -10,7 +10,10 @@ import java.util.Locale;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
-/** Open-Meteo (no API key): geocoding, forecast and air quality. Blocking: call off the main thread. */
+/**
+ * Open-Meteo (no API key): geocoding, forecast and air quality. Optionally the forecast comes from the Google Weather API
+ * ({@link GoogleWeather}, needs the user's own key), with Open-Meteo as the fallback. Blocking: call off the main thread.
+ */
 final class Weather {
 
     static final class Day {
@@ -41,7 +44,11 @@ final class Weather {
         Day[] days = new Day[0];
         Hour[] hours = new Hour[0];   // the next 24 hours, starting with the current one
         long fetchedAt;
+        String source = SRC_OPEN_METEO;   // which provider served the forecast
+        String note = "";                 // why Google was not used when a key is set (empty = nothing to report)
     }
+
+    static final String SRC_OPEN_METEO = "open-meteo", SRC_GOOGLE = "google";
 
     private Weather() {}
 
@@ -58,20 +65,42 @@ final class Weather {
         return p;
     }
 
-    static Report fetch(double lat, double lon) throws Exception {
-        String loc = String.format(Locale.ROOT, "latitude=%.4f&longitude=%.4f", lat, lon);
-        Report r = parseForecast(get("https://api.open-meteo.com/v1/forecast?" + loc
-                + "&current=temperature_2m,relative_humidity_2m,weather_code"
-                + "&daily=weather_code,temperature_2m_max,temperature_2m_min"
-                + "&hourly=temperature_2m,weather_code,precipitation_probability,is_day&timezone=auto&forecast_days=5"));
-        try {
-            r.aqi = parseAqi(get("https://air-quality-api.open-meteo.com/v1/air-quality?" + loc
-                    + "&current=european_aqi,pm2_5&timezone=auto"));
-        } catch (Exception ignored) {
-            // Air quality is optional.
+    /** The forecast from Google when {@code googleKey} is set (falls back to Open-Meteo and says why in {@code note}), else Open-Meteo. */
+    static Report fetch(double lat, double lon, String googleKey) throws Exception {
+        Report r = null;
+        String note = "";
+        if (googleKey != null && !googleKey.isEmpty()) {
+            try {
+                r = GoogleWeather.fetch(lat, lon, googleKey);
+            } catch (Exception e) {
+                note = String.valueOf(e.getMessage());
+            }
         }
+        if (r == null) {
+            String loc = location(lat, lon);
+            r = parseForecast(get("https://api.open-meteo.com/v1/forecast?" + loc
+                    + "&current=temperature_2m,relative_humidity_2m,weather_code"
+                    + "&daily=weather_code,temperature_2m_max,temperature_2m_min"
+                    + "&hourly=temperature_2m,weather_code,precipitation_probability,is_day&timezone=auto&forecast_days=5"));
+            r.note = note;
+        }
+        r.aqi = aqi(lat, lon);   // Open-Meteo for both providers: keyless
         r.fetchedAt = System.currentTimeMillis();
         return r;
+    }
+
+    static String location(double lat, double lon) {
+        return String.format(Locale.ROOT, "latitude=%.4f&longitude=%.4f", lat, lon);
+    }
+
+    /** European AQI, or -1 when unavailable (air quality is optional). */
+    private static int aqi(double lat, double lon) {
+        try {
+            return parseAqi(get("https://air-quality-api.open-meteo.com/v1/air-quality?" + location(lat, lon)
+                    + "&current=european_aqi,pm2_5&timezone=auto"));
+        } catch (Exception ignored) {
+            return -1;
+        }
     }
 
     static Report parseForecast(String json) throws Exception {
@@ -138,7 +167,7 @@ final class Weather {
             hours.put(new JSONObject().put("t", h.time).put("c", h.code).put("v", h.temp).put("r", h.rain).put("d", h.day));
         }
         return new JSONObject().put("temp", r.temp).put("humidity", r.humidity).put("code", r.code)
-                .put("aqi", r.aqi).put("at", r.fetchedAt).put("days", days).put("hours", hours).toString();
+                .put("aqi", r.aqi).put("at", r.fetchedAt).put("src", r.source).put("note", r.note).put("days", days).put("hours", hours).toString();
     }
 
     static Report fromJson(String json) {
@@ -150,6 +179,8 @@ final class Weather {
             r.code = o.optInt("code", 0);
             r.aqi = o.optInt("aqi", -1);
             r.fetchedAt = o.optLong("at", 0);
+            r.source = o.optString("src", SRC_OPEN_METEO);
+            r.note = o.optString("note", "");
             JSONArray a = o.optJSONArray("days");
             int n = a == null ? 0 : a.length();
             r.days = new Day[n];
@@ -251,7 +282,7 @@ final class Weather {
         return 0xFFFF5D5D;
     }
 
-    private static String get(String url) throws Exception {
+    static String get(String url) throws Exception {
         HttpURLConnection c = (HttpURLConnection) new URL(url).openConnection();
         try {
             c.setConnectTimeout(12000);
@@ -265,7 +296,11 @@ final class Weather {
             String text = bos.toString("UTF-8");
             if (status >= 400) {
                 String reason = text;
-                try { reason = new JSONObject(text).optString("reason", text); } catch (Exception ignored) { }
+                try {
+                    JSONObject eo = new JSONObject(text);
+                    JSONObject g = eo.optJSONObject("error");   // Google: {"error":{"code":403,"message":"...","status":"..."}}
+                    reason = g != null ? g.optString("message", text) : eo.optString("reason", text);
+                } catch (Exception ignored) { }
                 throw new Exception(reason);
             }
             return text;

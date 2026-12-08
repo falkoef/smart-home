@@ -463,6 +463,26 @@ public class ShotTest {
         ScreenSaver.fixedNow = c.getTimeInMillis();
         java.util.TimeZone.setDefault(java.util.TimeZone.getTimeZone("Asia/Jerusalem")); // the clock shows device time
     }
+    /** Settings > weather: forecast source (Open-Meteo, Google with the key box, Google that fell back with the reason). */
+    @Test public void settingsWeather() throws Exception { settingsWeather("iw-w960dp-h520dp-land-xhdpi", 1920, 1040, ""); }
+    @Test public void settingsWeatherPhone() throws Exception { settingsWeather("iw-w392dp-h850dp-port-xxhdpi", 1176, 2550, "_phone"); }
+    void settingsWeather(String q, int w, int h, String sfx) throws Exception {
+        java.util.Locale.setDefault(new java.util.Locale("he","IL"));
+        RuntimeEnvironment.setQualifiers(q);
+        RuntimeEnvironment.setFontScale(1f);
+        MainActivity a = Robolectric.buildActivity(MainActivity.class).create().get();
+        UiStore st = (UiStore) get(a, "store"); st.city = "תל אביב"; st.place = "תל אביב-יפו"; st.lat = 32.08; st.lon = 34.78; st.save();
+        java.lang.reflect.Method pm = MainActivity.class.getDeclaredMethod("showSettingsPage", String.class, Palette.class);
+        pm.setAccessible(true);
+        pm.invoke(a, "weather", null); settle(a, w, h);
+        snap((View) get(a, "root"), w, h, "settings_weather" + sfx);
+        st.weatherProvider = Weather.SRC_GOOGLE;
+        Weather.Report r = new Weather.Report(); r.temp = 20; r.note = "API key not valid. Please pass a valid API key.";
+        set(a, "weather", r);
+        pm.invoke(a, "weather", null); settle(a, w, h);
+        snap((View) get(a, "root"), w, h, "settings_weather_google" + sfx);
+    }
+
     /** The settings menu and some of its pages. */
     @Test public void settings() throws Exception { settings("iw-w960dp-h520dp-land-xhdpi", 1920, 1040, ""); }
     @Test public void settingsPhone() throws Exception { settings("iw-w392dp-h850dp-port-xxhdpi", 1176, 2550, "_phone"); }

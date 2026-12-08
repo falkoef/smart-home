@@ -40,7 +40,7 @@ final class SettingsBackup {
 
     /** What is backed up and restored: user data that cannot be recreated. */
     static final Set<String> INCLUDED = new HashSet<>(Arrays.asList(
-            "theme", "city", "lat", "lon", "place",
+            "theme", "city", "lat", "lon", "place", "weatherProvider",
             "tileOrder", "widgetOrder", "hiddenTiles", "hiddenWidgets", "tiles",
             "saverOn", "chargeOnly", "quietOn", "quietFrom", "quietTo",
             "schoolMenu", "calendarView", "calendarEvents", "familyEvents",
