@@ -1754,7 +1754,7 @@ public class MainActivity extends Activity {
             home.setContentDescription("עצירה וחזרה לתחנה");
             go.setAlpha(busy ? 0.5f : 1f);
             home.setAlpha(busy ? 0.5f : 1f);
-            if (!busy) {
+            if (!busy && !editMode) {
                 go.setOnClickListener(v -> vac.start());
                 home.setOnClickListener(v -> vac.dock());
             }
@@ -1770,6 +1770,10 @@ public class MainActivity extends Activity {
     /** Tablet layout: a tile in the grid after the lights (icon, name and status, battery, two small buttons). */
     private View vacuumTile() {
         LinearLayout c = glassCard();
+        c.setOnLongClickListener(v -> {
+            if (!editMode) enterEdit();
+            return true;
+        });
         c.setPadding(dp(12), dp(8), dp(12), dp(8));
         c.setGravity(Gravity.CENTER_VERTICAL);
         LinearLayout head = new LinearLayout(this);
@@ -1808,7 +1812,7 @@ public class MainActivity extends Activity {
                 t.setAlpha(busy ? 0.5f : 1f);
             }
             home.setContentDescription("עצירה וחזרה לתחנה");
-            if (!busy) {
+            if (!busy && !editMode) {
                 go.setOnClickListener(v -> vac.start());
                 home.setOnClickListener(v -> vac.dock());
             }

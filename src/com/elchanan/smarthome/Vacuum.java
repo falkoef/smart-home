@@ -35,7 +35,9 @@ final class Vacuum {
     volatile String status = "";
     /** Why the last call failed, or null. "יש להתחבר מחדש" stops further tries until the user signs in again. */
     volatile String error;
+    /** A command (start / dock) is in flight: the buttons dim. A background poll never sets this. */
     volatile boolean busy;
+    private volatile boolean polling;
     private volatile boolean authFailed;
 
     Vacuum(SharedPreferences prefs, Handler ui, Runnable changed) {
@@ -151,7 +153,7 @@ final class Vacuum {
 
     /** Reads battery and status. Quiet when not signed in, busy, or after a login failure. */
     void poll() {
-        if (client == null || busy || authFailed) return;
+        if (client == null || polling || busy || authFailed) return;
         run(false, () -> {
             ensureDevice();
             ensureSpec(false);
@@ -196,7 +198,8 @@ final class Vacuum {
 
     /** {@code visible}: a command, so the card shows the busy state at once; a poll redraws only if something changed. */
     private void run(boolean visible, Job job) {
-        busy = true;
+        if (visible) busy = true;
+        else polling = true;
         final String before = sig();
         if (visible) ui.post(changed);
         io.execute(() -> {
@@ -210,7 +213,8 @@ final class Vacuum {
             }
             final String fe = err;
             ui.post(() -> {
-                busy = false;
+                if (visible) busy = false;
+                else polling = false;
                 error = fe;
                 if (visible || !before.equals(sig())) changed.run();
             });
@@ -272,6 +276,8 @@ final class Vacuum {
             l.add("אזור: " + region() + ", מחובר: " + (signedIn() ? "כן" : "לא"));
             try {
                 if (client == null) throw new MiotClient.ApiException("auth", "יש להתחבר", true);
+                client.vacuums();   // a fresh scan, to report its stages
+                l.add("סריקה: " + client.lastScan);
                 ensureDevice();
                 l.add("דגם: " + (model.isEmpty() ? "?" : model));
                 l.add("סוג: " + specType);

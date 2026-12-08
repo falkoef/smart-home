@@ -60,6 +60,9 @@ final class MiotClient {
         boolean online;
     }
 
+    /** What the last {@link #vacuums()} scan saw: homes, ids, devices and their models. For the check button. */
+    volatile String lastScan = "";
+
     private final String region;
     private final String deviceId;
     private final TokenSink sink;
@@ -241,6 +244,12 @@ final class MiotClient {
                 if (d != null) for (int j = 0; j < d.length(); j++) if (!dids.contains(d.optString(j))) dids.add(d.optString(j));
             }
         }
+        int homeCount = 0, seen = 0;
+        for (String key : new String[]{"homelist", "share_home_list"}) {
+            JSONArray hl = homes.optJSONArray(key);
+            if (hl != null) homeCount += hl.length();
+        }
+        StringBuilder models = new StringBuilder();
         List<Dev> out = new ArrayList<>();
         for (int from = 0; from < Math.max(1, dids.size()); from += 150) {
             JSONObject body = new JSONObject().put("limit", 200).put("get_split_device", true).put("get_third_device", true);
@@ -257,9 +266,13 @@ final class MiotClient {
                 d.model = o.optString("model");
                 d.specType = o.optString("spec_type");
                 d.online = o.optBoolean("isOnline", true);
+                seen++;
+                if (models.length() < 400) models.append(models.length() == 0 ? "" : "; ").append(d.model.isEmpty() ? "?" : d.model);
                 if (isVacuum(d)) out.add(d);
             }
         }
+        lastScan = homeCount + " בתים, " + dids.size() + " מזהי מכשירים, " + seen + " מכשירים בתשובה ["
+                + models + "], " + out.size() + " שואבים";
         return out;
     }
 

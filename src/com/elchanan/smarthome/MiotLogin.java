@@ -23,6 +23,15 @@ final class MiotLogin {
 
     private MiotLogin() {}
 
+    /** Destroys the WebView after the current callback has returned: never inside its own navigation callback. */
+    private static void release(WebView w) {
+        w.post(() -> {
+            w.stopLoading();
+            if (w.getParent() instanceof ViewGroup) ((ViewGroup) w.getParent()).removeView(w);
+            w.destroy();
+        });
+    }
+
     static void show(Activity a, String url, String closeLabel, Consumer<String> onRedirect) {
         final Dialog d = new Dialog(a, android.R.style.Theme_DeviceDefault_NoActionBar);
         FrameLayout box = new FrameLayout(a);
@@ -35,8 +44,7 @@ final class MiotLogin {
             if (done[0]) return;
             done[0] = true;
             d.dismiss();
-            w.stopLoading();
-            w.destroy();
+            release(w);
             onRedirect.accept(u);
         };
         w.setWebViewClient(new WebViewClient() {
@@ -69,7 +77,7 @@ final class MiotLogin {
         close.setOnClickListener(v -> {
             done[0] = true;
             d.dismiss();
-            w.destroy();
+            release(w);
         });
         FrameLayout.LayoutParams cl = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
                 android.view.Gravity.BOTTOM | android.view.Gravity.CENTER_HORIZONTAL);
@@ -79,7 +87,7 @@ final class MiotLogin {
         d.setCancelable(true);
         d.setOnCancelListener(x -> {
             done[0] = true;
-            w.destroy();
+            release(w);
         });
         d.show();
         w.loadUrl(url);
