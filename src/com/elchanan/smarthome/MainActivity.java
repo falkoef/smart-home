@@ -2779,6 +2779,8 @@ public class MainActivity extends Activity {
         if (!label.isEmpty()) {
             // MET Norway's licence (CC BY 4.0) asks for credit next to the data
             TextView cond = Views.text(this, Weather.SRC_METNO.equals(w.source) ? label + " · MET Norway" : label, lerp(sh ? 13 : 14, 16, g), pal.sub, false);
+            cond.setSingleLine(true);
+            cond.setEllipsize(android.text.TextUtils.TruncateAt.END);
             cond.setTextAlignment(View.TEXT_ALIGNMENT_VIEW_START);
             shadow(cond);
             tcol.addView(cond, new LinearLayout.LayoutParams(-1, -2));

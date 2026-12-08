@@ -309,11 +309,8 @@ final class Weather {
             while (in != null && (n = in.read(buf)) > 0) bos.write(buf, 0, n);
             String text = bos.toString("UTF-8");
             if (status >= 400) {
-                String reason = text;
-                try {
-                    JSONObject eo = new JSONObject(text);
-                    reason = eo.optString("reason", text);
-                } catch (Exception ignored) { }
+                String reason = "HTTP " + status;   // MET Norway answers 403/429 with HTML or plain text: not worth showing
+                try { reason = new JSONObject(text).optString("reason", reason); } catch (Exception ignored) { }
                 throw new Exception(reason);
             }
             return text;
