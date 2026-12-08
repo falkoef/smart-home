@@ -696,6 +696,24 @@ public class ShotTest {
         return a;
     }
 
+    /** One light offline ("לא מחובר" tile, greyed) and the night-mode light picked in the device page. */
+    @Test public void offlineTablet() throws Exception { offline("iw-w960dp-h520dp-land-xhdpi", 1920, 1040, "offline_tablet8"); }
+    @Test public void offlinePhone() throws Exception { offline("iw-w392dp-h850dp-port-xxhdpi", 1176, 2550, "offline_phone"); }
+    void offline(String q, int w, int h, String name) throws Exception {
+        MainActivity a = sample(q);
+        List<Device> ds = (List<Device>) get(a, "devices");
+        for (Device d : ds) if ("3".equals(d.id)) d.online = false;
+        ((UiStore) get(a, "store")).nightTile = "5/switch_1";
+        java.lang.reflect.Method sm = MainActivity.class.getDeclaredMethod("showMain", boolean.class);
+        sm.setAccessible(true); sm.invoke(a, false);
+        settle(a, w, h);
+        snap((View) get(a, "root"), w, h, name);
+        java.lang.reflect.Method dm = MainActivity.class.getDeclaredMethod("showDevices");
+        dm.setAccessible(true); dm.invoke(a);
+        settle(a, w, h * 2);   // the page scrolls: render it twice as tall to see the night-mode picker below the devices
+        snap((View) get(a, "root"), w, h * 2, name.replace("offline", "night_picker"));
+    }
+
     void run(String q, int w, int h, String name) throws Exception {
         MainActivity a = sample(q);
         java.lang.reflect.Method sm = MainActivity.class.getDeclaredMethod("showMain", boolean.class);

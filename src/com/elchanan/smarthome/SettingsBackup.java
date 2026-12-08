@@ -42,7 +42,7 @@ final class SettingsBackup {
     static final Set<String> INCLUDED = new HashSet<>(Arrays.asList(
             "theme", "city", "lat", "lon", "place",
             "tileOrder", "widgetOrder", "hiddenTiles", "hiddenWidgets", "tiles",
-            "saverOn", "chargeOnly", "quietOn", "quietFrom", "quietTo",
+            "saverOn", "nightTile", "chargeOnly", "quietOn", "quietFrom", "quietTo",
             "schoolMenu", "calendarView", "calendarEvents", "familyEvents",
             "alertOn", "alertPre", "alertTop",
             "newsOn", "newsSource", "newsUrl", "newsPollMin", "newsRotateSec", "newsMaxAgeMin",

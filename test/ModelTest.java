@@ -245,6 +245,12 @@ public class ModelTest {
         check((Integer) call("Model", "nightKeeper", nk, Arrays.asList("סלון", "שולחן אוכל")) == 1, "nightKeeper single table");
         check((Integer) call("Model", "nightKeeper", nk, Arrays.asList("שולחן א", "שולחן ב")) == -1, "nightKeeper ambiguous -> none");
         check((Integer) call("Model", "nightKeeper", nk, Arrays.asList("סלון", "מטבח")) == -1, "nightKeeper no table -> none");
+        Class<?>[] nk3 = {List.class, List.class, String.class};
+        List<String> nn = Arrays.asList("סלון", "מטבח", "שולחן מטבח"), ni = Arrays.asList("a", "b", "c");
+        check((Integer) call("Model", "nightKeeper", nk3, nn, ni, "a") == 0, "nightKeeper chosen id wins over name guess");
+        check((Integer) call("Model", "nightKeeper", nk3, nn, ni, "") == 2, "nightKeeper empty choice -> name guess");
+        check((Integer) call("Model", "nightKeeper", nk3, nn, ni, "gone") == 2, "nightKeeper missing id -> name guess");
+        check((Integer) call("Model", "nightKeeper", nk3, Arrays.asList("סלון", "מטבח"), Arrays.asList("a", "b"), "gone") == -1, "nightKeeper missing id and no name -> none");
 
         check((Boolean) call("Model", "nightSwitchable", new Class[]{String.class}, "bulb")
                 && !(Boolean) call("Model", "nightSwitchable", new Class[]{String.class}, "heater")

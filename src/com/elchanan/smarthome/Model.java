@@ -120,6 +120,15 @@ final class Model {
         return tables == 1 ? onlyTable : -1;
     }
 
+    /** The tile the user picked for night mode when it is still there, else the name guess (-1: none). */
+    static int nightKeeper(List<String> names, List<String> ids, String chosenId) {
+        if (chosenId != null && !chosenId.isEmpty()) {
+            int i = ids.indexOf(chosenId);
+            if (i >= 0) return i;
+        }
+        return nightKeeper(names);
+    }
+
     /** Night mode switches off lights and plain switches, but never heaters, AC, fans, curtains, locks, cameras, sensors or water. */
     static boolean nightSwitchable(String icon) {
         return !Arrays.asList("heater", "ac", "fan", "curtain", "tv", "lock", "camera", "sensor", "water").contains(icon);

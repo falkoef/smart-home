@@ -1070,14 +1070,18 @@ public class MainActivity extends Activity {
         root.addView(status, slp);
         if (resumed) battery.start();
 
-        // Installed version, top-left corner of the dashboard (not on the screensaver).
-        TextView ver = Views.text(this, shortVersion(), 11, pal.sub, false);
-        ver.setGravity(Gravity.CENTER_VERTICAL);
-        ver.setAlpha(0.8f);
-        FrameLayout.LayoutParams vlp = new FrameLayout.LayoutParams(-2, dp(30), Gravity.TOP | Gravity.LEFT);
-        vlp.topMargin = dp(8);
-        vlp.leftMargin = dp(12);
-        root.addView(ver, vlp);
+        // Small settings gear, top-left corner (hidden in edit mode, where the header has its own). Same PIN gate.
+        cornerGear = new FrameLayout(this);
+        ImageView cg = Views.icon(this, "gear", 20, pal.sub);
+        cornerGear.addView(cg, new FrameLayout.LayoutParams(dp(20), dp(20), Gravity.CENTER));
+        cornerGear.setAlpha(0.7f);
+        cornerGear.setContentDescription("הגדרות");
+        cornerGear.setOnClickListener(v -> { if (!editMode) openSettings(); });
+        cornerGear.setVisibility(editMode ? View.GONE : View.VISIBLE);
+        FrameLayout.LayoutParams vlp = new FrameLayout.LayoutParams(dp(44), dp(44), Gravity.TOP | Gravity.LEFT);
+        vlp.topMargin = dp(2);
+        vlp.leftMargin = dp(4);
+        root.addView(cornerGear, vlp);
 
         setPage(fromDepth);
         applyImmersive();
@@ -1116,7 +1120,7 @@ public class MainActivity extends Activity {
             return;
         }
 
-        List<Model.Tile> tiles = visibleTiles(false);   // hidden tiles are restored from settings > device management
+        List<Model.Tile> tiles = visibleTiles(false, true);   // hidden tiles are restored from settings > device management
         shownTiles = tiles;
 
         if (wide()) {
@@ -1219,15 +1223,23 @@ public class MainActivity extends Activity {
     }
 
     private List<Model.Tile> visibleTiles(boolean withHidden) {
+        return visibleTiles(withHidden, false);
+    }
+
+    /**
+     * @param withOffline the dashboard shows offline devices as greyed tiles ("לא מחובר"); everything that acts on
+     *                    devices (night mode, the "on" count) keeps using the online-only list.
+     */
+    private List<Model.Tile> visibleTiles(boolean withHidden, boolean withOffline) {
         List<Model.Tile> all = allTiles();
         java.util.Map<String, Model.Tile> byId = new java.util.HashMap<>();
         for (Model.Tile t : all) byId.put(t.id(), t);
         List<Model.Tile> out = new ArrayList<>();
         for (String id : store.tileOrder) {
             Model.Tile t = byId.remove(id);
-            if (t != null && t.device.online && (withHidden || !store.hiddenTiles.contains(id))) out.add(t);
+            if (t != null && (withOffline || t.device.online) && (withHidden || !store.hiddenTiles.contains(id))) out.add(t);
         }
-        for (Model.Tile t : all) if (byId.containsKey(t.id()) && t.device.online && (withHidden || !store.hiddenTiles.contains(t.id()))) out.add(t);
+        for (Model.Tile t : all) if (byId.containsKey(t.id()) && (withOffline || t.device.online) && (withHidden || !store.hiddenTiles.contains(t.id()))) out.add(t);
         return out;
     }
 
@@ -1246,7 +1258,7 @@ public class MainActivity extends Activity {
     private void buildTiles(TileGrid grid, List<Model.Tile> tiles) {
         if (tiles.isEmpty()) {
             boolean anyHidden = false;
-            for (Model.Tile x : allTiles()) if (x.device.online && store.hiddenTiles.contains(x.id())) anyHidden = true;
+            for (Model.Tile x : allTiles()) if (store.hiddenTiles.contains(x.id())) anyHidden = true;
             TextView empty = Views.text(this, client == null ? "" : (loading ? "טוען…"
                     : anyHidden ? "כל המכשירים מוסתרים. אפשר להחזיר אותם בהגדרות ← ניהול מכשירים."
                     : "אין מכשירים מחוברים להצגה."), 15, pal.sub, false);
@@ -1369,17 +1381,20 @@ public class MainActivity extends Activity {
 
     /** Paints a tile for its current on/off/pending state. */
     private void bindState(TileView h, boolean animate) {
-        boolean on = h.tile.sw.on;
+        boolean offline = !h.tile.device.online;
+        boolean on = h.tile.sw.on && !offline;
         float r = dp(h.big ? 22 : 16);
         h.card.setBackground(on ? Glass.onCard(pal, r, density()) : Glass.card(pal, r, density()));
         h.icon.setColorFilter(on ? null : Glass.offFilter(pal.dark));
         if (h.status != null) {
-            h.status.setText(on ? "דלוק" : "כבוי");
+            h.status.setText(offline ? "לא מחובר" : on ? "דלוק" : "כבוי");
             h.status.setTextColor(on ? pal.text : pal.sub);
         }
-        h.card.setAlpha(h.tile.sw.pending ? 0.65f : 1f);
+        h.card.setAlpha(offline ? 0.55f : h.tile.sw.pending ? 0.65f : 1f);
         updateOnChip();
-        h.card.setContentDescription(nameOf(h.tile) + ": " + (on ? "דלוק" : "כבוי")
+        String room = h.tile.device.room == null ? "" : h.tile.device.room.trim();
+        h.card.setContentDescription(nameOf(h.tile) + (room.isEmpty() ? "" : ", " + room) + ": "
+                + (offline ? "לא מחובר" : on ? "דלוק" : "כבוי")
                 + (editMode ? ". גררו לשינוי מיקום, הקישו לבחירת אייקון ושם" : ""));
         if (animate) {
             h.icon.setScaleX(0.85f);
@@ -1427,6 +1442,10 @@ public class MainActivity extends Activity {
     private void toggle(TileView h) {
         Model.Tile t = h.tile;
         if (t.sw.pending) return;
+        if (!t.device.online) {
+            showToast("\"" + nameOf(t) + "\" לא מחובר כרגע");
+            return;
+        }
         setSwitch(t, !t.sw.on, h);
     }
 
@@ -1478,10 +1497,10 @@ public class MainActivity extends Activity {
      * then the tablet goes off like at the start of the quiet hours.
      */
     private void nightMode() {
-        List<String> names = new ArrayList<>();
-        for (Model.Tile t : visibleTiles()) names.add(nameOf(t));
-        if (Model.nightKeeper(names) < 0) {
-            showToast("לא נמצא אור \"שולחן מטבח\". בדקו את שם האריח");
+        List<String> names = new ArrayList<>(), ids = new ArrayList<>();
+        for (Model.Tile t : visibleTiles()) { names.add(nameOf(t)); ids.add(t.id()); }
+        if (Model.nightKeeper(names, ids, store.nightTile) < 0) {
+            showToast("לא נמצא אור שנשאר דלוק במצב לילה. בוחרים אותו בהגדרות ← מצב לילה");
             return;
         }
         afterGoodnight = this::applyNight;
@@ -1492,9 +1511,9 @@ public class MainActivity extends Activity {
     /** The switching itself, from the tiles as they are now (they may have changed during the scene). */
     private void applyNight() {
         List<Model.Tile> tiles = visibleTiles();
-        List<String> names = new ArrayList<>();
-        for (Model.Tile t : tiles) names.add(nameOf(t));
-        int keep = Model.nightKeeper(names);
+        List<String> names = new ArrayList<>(), ids = new ArrayList<>();
+        for (Model.Tile t : tiles) { names.add(nameOf(t)); ids.add(t.id()); }
+        int keep = Model.nightKeeper(names, ids, store.nightTile);
         if (keep < 0) return;
         for (int i = 0; i < tiles.size(); i++) {
             Model.Tile t = tiles.get(i);
@@ -1532,12 +1551,15 @@ public class MainActivity extends Activity {
 
     // ---------------- edit mode ----------------
 
+    private FrameLayout cornerGear;
+
     private void enterEdit() {
         if (schoolOpen || calendarOpen) return;   // the school menu has its own edit mode
         editMode = true;
         editResize = true;   // the header takes height from the tiles; no drag can be running yet
         if (headerBar != null) headerBar.setVisibility(View.VISIBLE);
         if (status != null) status.setVisibility(View.GONE);
+        if (cornerGear != null) cornerGear.setVisibility(View.GONE);
         if (battery != null) battery.setVisibility(View.GONE);   // the header's "done" button takes that corner
         render();
     }
@@ -1548,6 +1570,7 @@ public class MainActivity extends Activity {
         if (headerBar != null) headerBar.setVisibility(View.GONE);
         if (status != null) status.setVisibility(View.VISIBLE);
         if (battery != null) battery.setVisibility(View.VISIBLE);
+        if (cornerGear != null) cornerGear.setVisibility(View.VISIBLE);
         render();
         refresh();
     }
@@ -2567,9 +2590,13 @@ public class MainActivity extends Activity {
         LinearLayout.LayoutParams tmlp = new LinearLayout.LayoutParams(-2, -2);
         tmlp.topMargin = dp(tight ? 2 : 6);
         left.addView(temps, tmlp);
-        TextView cap = Views.text(this, "טמפרטורה מוגדרת", 12, pal.sub, false);
+        // The AC never reports back: say when the last command went out (nothing until one was sent since launch).
+        String sentAt = acCmdAt > 0 && acError == null
+                ? " · נשלח " + new java.text.SimpleDateFormat("HH:mm", java.util.Locale.US).format(new java.util.Date(acCmdAt)) : "";
+        TextView cap = Views.text(this, "טמפרטורה מוגדרת" + sentAt, 12, pal.sub, false);
         cap.setTextAlignment(View.TEXT_ALIGNMENT_VIEW_START);
         cap.setSingleLine(true);
+        cap.setEllipsize(android.text.TextUtils.TruncateAt.END);
         left.addView(cap, new LinearLayout.LayoutParams(-2, -2));
 
         // The indoor unit, big, with vapour coming out of it: colour = kind of air, amount = fan speed.
@@ -4656,6 +4683,38 @@ public class MainActivity extends Activity {
             dsec.addView(manageRow(iconOf(t), nameOf(t), t.device.online ? "" : "לא מחובר", store.hiddenTiles, t.id()));
         }
         c.addView(dsec, cardLp());
+
+        // Night mode: which light stays on. Stored by tile id, so renaming a tile does not break it.
+        LinearLayout nsec = section("מצב לילה: האור שנשאר דלוק");
+        final List<TextView> marks = new ArrayList<>();
+        final List<String> markIds = new ArrayList<>();
+        final Runnable paintMarks = () -> {
+            for (int i = 0; i < marks.size(); i++) marks.get(i).setText(markIds.get(i).equals(store.nightTile) ? "✓" : "");
+        };
+        List<Model.Tile> choices = new ArrayList<>();
+        for (Model.Tile t : ordered) if (Model.nightSwitchable(iconOf(t))) choices.add(t);
+        List<String[]> rows = new ArrayList<>();   // {id, label}
+        rows.add(new String[]{"", "אוטומטי (אור \"שולחן מטבח\" לפי השם)"});
+        for (Model.Tile t : choices) rows.add(new String[]{t.id(), nameOf(t)});
+        for (String[] r : rows) {
+            LinearLayout row = new LinearLayout(this);
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            row.setMinimumHeight(dp(44));
+            row.addView(Views.text(this, r[1], 15, pal.text, false), new LinearLayout.LayoutParams(0, -2, 1));
+            TextView mark = Views.text(this, "", 18, pal.text, true);
+            marks.add(mark);
+            markIds.add(r[0]);
+            row.addView(mark);
+            row.setContentDescription(r[1]);
+            row.setOnClickListener(v -> {
+                store.nightTile = r[0];
+                store.save();
+                paintMarks.run();
+            });
+            nsec.addView(row);
+        }
+        paintMarks.run();
+        c.addView(nsec, cardLp());
         setPage(fromDepth);
         applyImmersive();
     }
@@ -5953,15 +6012,6 @@ public class MainActivity extends Activity {
     /** Android lets the app reopen itself after an update only with "display over other apps". */
     private boolean canRelaunch() {
         return Build.VERSION.SDK_INT < 29 || Settings.canDrawOverlays(this);
-    }
-
-    private String shortVersion() {
-        try {
-            String n = getPackageManager().getPackageInfo(getPackageName(), 0).versionName;
-            return n == null ? "" : "v" + n;
-        } catch (Exception e) {
-            return "";
-        }
     }
 
     /** "0.1.8 (בנייה 8)": the build number is CI's run number, as in the release title. */
