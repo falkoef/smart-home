@@ -2777,8 +2777,7 @@ public class MainActivity extends Activity {
         tcol.addView(title, new LinearLayout.LayoutParams(-1, -2));
         String label = Weather.label(w.code);
         if (!label.isEmpty()) {
-            // MET Norway's licence (CC BY 4.0) asks for credit next to the data
-            TextView cond = Views.text(this, Weather.SRC_METNO.equals(w.source) ? label + " · MET Norway" : label, lerp(sh ? 13 : 14, 16, g), pal.sub, false);
+            TextView cond = Views.text(this, label, lerp(sh ? 13 : 14, 16, g), pal.sub, false);
             cond.setSingleLine(true);
             cond.setEllipsize(android.text.TextUtils.TruncateAt.END);
             cond.setTextAlignment(View.TEXT_ALIGNMENT_VIEW_START);
@@ -4631,9 +4630,45 @@ public class MainActivity extends Activity {
         TextView info = Views.text(this, "שני הספקים חינמיים ובלי מפתח. אם הספק שנבחר לא עונה, האפליקציה עוברת לשני ומציגה כאן את הסיבה. איכות האוויר תמיד מ-Open-Meteo. נתוני MET Norway ברישיון CC BY 4.0.", 12, pal.sub, false);
         info.setPadding(0, dp(12), 0, 0);
         wx.addView(info);
+        Button probe = secondary("בדיקת הספק שנבחר");
+        wx.addView(probe, topLp(-1, dp(46), dp(12)));
         final TextView status = Views.text(this, weatherSourceText(), 13, pal.sub, false);
         status.setPadding(0, dp(10), 0, 0);
         wx.addView(status);
+        probe.setOnClickListener(v -> {
+            if (store.lat == 0 && store.lon == 0) {
+                status.setTextColor(pal.error);
+                status.setText("קודם שמרו עיר (למעלה), כדי שאוכל לבדוק מול מיקום אמיתי.");
+                return;
+            }
+            final String provider = store.weatherProvider;
+            final String name = Weather.SRC_METNO.equals(provider) ? "MET Norway" : "Open-Meteo";
+            final double lat = store.lat, lon = store.lon;
+            probe.setEnabled(false);
+            status.setTextColor(pal.sub);
+            status.setText("בודק את " + name + "…");
+            bg.execute(() -> {
+                try {
+                    Weather.Report t = Weather.fetchOne(lat, lon, provider);   // only this provider: no fallback
+                    String first = t.hours[0].time.substring(11, 16);
+                    String msg = name + " עובד. עכשיו " + Math.round(t.temp) + "°, לחות " + (t.humidity >= 0 ? t.humidity + "%" : "—")
+                            + ", " + Weather.label(t.code) + ". " + t.hours.length + " שעות (מ-" + first + ") ו-" + t.days.length
+                            + " ימים. היום: " + Math.round(t.days[0].max) + "° / " + Math.round(t.days[0].min) + "°.";
+                    ui.post(() -> {
+                        probe.setEnabled(true);
+                        status.setTextColor(pal.sub);
+                        status.setText(msg);
+                    });
+                } catch (Exception e) {
+                    ui.post(() -> {
+                        probe.setEnabled(true);
+                        status.setTextColor(pal.error);
+                        String m = String.valueOf(e.getMessage());
+                        status.setText(name + " לא עובד: " + (m.length() > 200 ? m.substring(0, 200) + "…" : m));
+                    });
+                }
+            });
+        });
         View.OnClickListener pick = v -> {
             boolean toMetno = v == mn;
             if (toMetno == metno[0]) return;

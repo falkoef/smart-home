@@ -77,9 +77,7 @@ final class Weather {
         for (int i = 0; i < 2 && r == null; i++) {
             boolean metno = (i == 0) == metnoFirst;
             try {
-                Report x = metno ? MetNo.fetch(lat, lon) : openMeteo(lat, lon);
-                if (x.hours.length == 0 || x.days.length == 0) throw new Exception("תשובה בלי תחזית שעתית או יומית");
-                r = x;
+                r = fetchOne(lat, lon, metno ? SRC_METNO : SRC_OPEN_METEO);
             } catch (Exception e) {
                 String n = (metno ? "MET Norway: " : "Open-Meteo: ") + e.getMessage();
                 note = note.isEmpty() ? n : note + " | " + n;
@@ -90,6 +88,13 @@ final class Weather {
         r.aqi = aqi(lat, lon);   // Open-Meteo for both providers: keyless
         r.fetchedAt = System.currentTimeMillis();
         return r;
+    }
+
+    /** One provider only, no fallback: a reply without hours or days is an error (it would make every refresh fetch again). Also used by the settings test. */
+    static Report fetchOne(double lat, double lon, String provider) throws Exception {
+        Report x = SRC_METNO.equals(provider) ? MetNo.fetch(lat, lon) : openMeteo(lat, lon);
+        if (x.hours.length == 0 || x.days.length == 0) throw new Exception("תשובה בלי תחזית שעתית או יומית");
+        return x;
     }
 
     private static Report openMeteo(double lat, double lon) throws Exception {
