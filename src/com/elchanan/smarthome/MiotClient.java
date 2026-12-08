@@ -231,24 +231,51 @@ final class MiotClient {
         return h;
     }
 
-    /** The vacuums in every home of the account (own and shared). */
-    List<Dev> vacuums() throws Exception {
-        List<String> dids = new ArrayList<>();
-        JSONObject homes = call("/app/v2/homeroom/gethome", new JSONObject().put("limit", 150).put("fetch_share", true)
-                .put("fetch_share_dev", true).put("plat_form", 0).put("app_ver", 9));
+    private static final JSONObject GETHOME = new JSONObject();
+    static {
+        try {
+            GETHOME.put("limit", 150).put("fetch_share", true).put("fetch_share_dev", true).put("plat_form", 0).put("app_ver", 9);
+        } catch (Exception ignored) {
+        }
+    }
+
+    /**
+     * For the check report only: the homes of the account on another region's server, with the current token. No
+     * refresh against that server, and a refusal comes back as text (never a login error that stops the polling).
+     */
+    synchronized String probeRegion(String other) {
+        try {
+            if (accessToken.isEmpty() || System.currentTimeMillis() >= expiresAt) refresh();   // on the chosen region
+            return homeSummary(result(http("POST", "https://" + host(other) + "/app/v2/homeroom/gethome", apiHeaders(), GETHOME.toString())));
+        } catch (HttpStatus e) {
+            return "נדחה (" + e.status + ")";
+        } catch (ApiException e) {
+            return "נדחה (" + e.code + ")";
+        } catch (Exception e) {
+            return "אין חיבור";
+        }
+    }
+
+    /** Homes, rooms and device ids of a gethome answer, as one line (counts only: no ids). */
+    static String homeSummary(JSONObject homes) {
+        int h = 0, r = 0;
         for (String key : new String[]{"homelist", "share_home_list"}) {
             JSONArray hl = homes.optJSONArray(key);
-            if (hl == null) continue;
-            for (int i = 0; i < hl.length(); i++) {
-                JSONArray d = hl.optJSONObject(i) == null ? null : hl.optJSONObject(i).optJSONArray("dids");
-                if (d != null) for (int j = 0; j < d.length(); j++) if (!dids.contains(d.optString(j))) dids.add(d.optString(j));
+            if (hl != null) for (int i = 0; i < hl.length(); i++) {
+                h++;
+                JSONObject o = hl.optJSONObject(i);
+                JSONArray rl = o == null ? null : o.optJSONArray("roomlist");
+                if (rl != null) r += rl.length();
             }
         }
-        int homeCount = 0, seen = 0;
-        for (String key : new String[]{"homelist", "share_home_list"}) {
-            JSONArray hl = homes.optJSONArray(key);
-            if (hl != null) homeCount += hl.length();
-        }
+        return h + " בתים, " + r + " חדרים, " + homeDids(homes).size() + " מזהי מכשירים";
+    }
+
+    /** The vacuums in every home of the account (own and shared). */
+    List<Dev> vacuums() throws Exception {
+        JSONObject homes = call("/app/v2/homeroom/gethome", new JSONObject(GETHOME.toString()));
+        List<String> dids = homeDids(homes);
+        int seen = 0;
         StringBuilder models = new StringBuilder();
         List<Dev> out = new ArrayList<>();
         for (int from = 0; from < Math.max(1, dids.size()); from += 150) {
@@ -271,9 +298,40 @@ final class MiotClient {
                 if (isVacuum(d)) out.add(d);
             }
         }
-        lastScan = homeCount + " בתים, " + dids.size() + " מזהי מכשירים, " + seen + " מכשירים בתשובה ["
+        lastScan = homeSummary(homes) + ", " + seen + " מכשירים בתשובה ["
                 + models + "], " + out.size() + " שואבים";
         return out;
+    }
+
+    /**
+     * The device ids of a gethome answer: each home's own list and the list of each of its rooms (a device that
+     * sits in a room is listed only there), for the account's homes and the homes shared with it, without repeats.
+     */
+    static List<String> homeDids(JSONObject homes) {
+        List<String> dids = new ArrayList<>();
+        for (String key : new String[]{"homelist", "share_home_list"}) {
+            JSONArray hl = homes.optJSONArray(key);
+            if (hl == null) continue;
+            for (int i = 0; i < hl.length(); i++) {
+                JSONObject h = hl.optJSONObject(i);
+                if (h == null) continue;
+                addAll(dids, h.optJSONArray("dids"));
+                JSONArray rl = h.optJSONArray("roomlist");
+                if (rl != null) for (int r = 0; r < rl.length(); r++) {
+                    JSONObject room = rl.optJSONObject(r);
+                    if (room != null) addAll(dids, room.optJSONArray("dids"));
+                }
+            }
+        }
+        return dids;
+    }
+
+    private static void addAll(List<String> out, JSONArray a) {
+        if (a == null) return;
+        for (int j = 0; j < a.length(); j++) {
+            String d = a.optString(j);
+            if (!d.isEmpty() && !out.contains(d)) out.add(d);
+        }
     }
 
     static boolean isVacuum(Dev d) {

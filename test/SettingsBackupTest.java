@@ -85,6 +85,10 @@ public class SettingsBackupTest {
         String ui2 = "{\"v\":1,\"tileOrder\":[\"a/switch_1\",\"vacuum\"],\"hiddenTiles\":[\"vacuum\"],\"miot_refresh\":\"SECRET\",\"miot_did\":\"D\"}";
         JSONObject b2 = new JSONObject(SettingsBackup.build(ui2, 1, 1, "2026-12-08T10:00:00")).getJSONObject("ui");
         check(b2.getJSONArray("tileOrder").getString(1).equals("vacuum") && b2.getJSONArray("hiddenTiles").getString(0).equals("vacuum"), "backup: vacuum tile id kept");
+
+        String ui3 = "{\"v\":1,\"tiles\":{\"vacuum\":{\"icon\":\"vacuum_black\"}}}";
+        JSONObject b3 = new JSONObject(SettingsBackup.build(ui3, 1, 1, "2026-12-08T10:00:00")).getJSONObject("ui");
+        check("vacuum_black".equals(b3.getJSONObject("tiles").getJSONObject("vacuum").optString("icon")), "backup: black vacuum icon kept");
         check(!b2.has("miot_refresh") && !b2.has("miot_did") && !b2.toString().contains("SECRET"), "backup: no Xiaomi credentials");
         check(m.getInt("v") == 1, "merge: current schema");
         check(new JSONObject(SettingsBackup.merge("{broken", SettingsBackup.validate(backup, 1), 1)).getString("theme").equals("dark"), "merge into damaged settings starts clean");
