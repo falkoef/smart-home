@@ -334,21 +334,36 @@ ICONS["w_fog"] = [
     P(rrect(10, 41, 28, 3.5, 1.75), "#C3CCD8", .8),
 ]
 
-ICONS["vacuum"] = [
-    P(ellipse(24, 38.5, 19, 4), "#000000", .28),
-    P("M5,26v8a19,10 0 0 0 38,0v-8z", lin(5, 24, 43, 24, (0, "#2A2F37"), (.5, "#4A515C"), (1, "#1B1F25"))),
-    S("M5.4,34a19,10 0 0 0 37.2,0", "#AEB6C3", 1.6, .95),
-    P(ellipse(24, 26, 19, 10), rad(20, 22, 24, (0, "#5A616D"), (.6, "#272B33"), (1, "#14171C"))),
-    S("M5.2,26a19,10 0 0 1 37.6,0", "#D5DBE4", 1.3, .75),
-    P(ellipse(24, 26, 14.5, 7.2), rad(21, 23, 18, (0, "#3C424C"), (1, "#16191E")), .9),
-    S("M9.5,30a15,8 0 0 0 29,0", "#FFFFFF", 1, .3),
-    P("M17.4,17.5v4a6.6,3.4 0 0 0 13.2,0v-4z", lin(17, 0, 31, 0, (0, "#20242B"), (.5, "#4B525E"), (1, "#181B21"))),
-    P(ellipse(24, 17.5, 6.6, 3.4), rad(22, 16, 8, (0, "#555C68"), (1, "#1D2026"))),
-    S("M17.4,17.5a6.6,3.4 0 0 1 13.2,0", "#C7CED8", 1.1, .8),
-    P(ellipse(24, 17.2, 2.3, 1.15), rad(23, 16.8, 3, (0, "#D8FBFF"), (1, "#39A8E8"))),
-    P(rrect(19.5, 31.6, 9, 1.8, .9), "#7CF0FF", .85),
-    P(circle(37.5, 25.5, 1), "#7CF0FF", .8),
-]
+def _vacuum(cx=24, cy=24, rx=20, ry=8.5, h=9, tx=4.5):
+    """The white robot vacuum (X20+) in 3/4 view, facing left: the dark front bumper on the left, the lidar
+    turret toward the back on the right."""
+    x0 = cx - rx
+    def arc(t0, t1, dy, n=14):
+        return [(cx + rx * math.cos(math.radians(t0 + (t1 - t0) * i / n)),
+                 cy + dy + ry * math.sin(math.radians(t0 + (t1 - t0) * i / n))) for i in range(n + 1)]
+    poly = lambda pts: "M" + "L".join(f"{x:.2f},{y:.2f}" for x, y in pts)
+    top, bot = arc(180, 128, 1.8), arc(128, 180, h - 2)
+    (ex1, ey1), (ex2, ey2) = top[-1], bot[0]
+    bumper = poly(top) + f"A1.6,{(ey2 - ey1) / 2:.2f} 0 0 1 {ex2:.2f},{ey2:.2f}" + "L" + poly(bot)[1:] + "z"
+    tc = cx + tx
+    return [
+        P(ellipse(cx, cy + h + 4.5, rx, 3.4), "#000000", .32),
+        P(f"M{x0},{cy}v{h}a{rx},{ry} 0 0 0 {2*rx},0v{-h}z",
+          lin(x0, 0, x0 + 2*rx, 0, (0, "#C9CED6"), (.3, "#F4F6F9"), (.65, "#D3D8DF"), (1, "#8E96A2"))),
+        P(bumper, lin(x0, 0, cx - 6, 0, (0, "#3A404A"), (.5, "#20242A"), (1, "#2C3138"))),
+        S(poly(arc(176, 134, 2.8, 10)), "#9FB4C8", .7, .6),
+        S(f"M{x0+.6},{cy+h-.4}a{rx-.6},{ry-.3} 0 0 0 {2*rx-1.2},0", "#7C8591", 1.1, .9),
+        P(ellipse(cx, cy, rx, ry), rad(cx - 8, cy - 4, 26, (0, "#FFFFFF"), (.6, "#E6E9EE"), (1, "#BCC3CD"))),
+        S(f"M{x0+.3},{cy}a{rx-.3},{ry} 0 0 1 {2*rx-.6},0a{rx-.3},{ry} 0 0 1 {-(2*rx-.6)},0", "#FFFFFF", .9, .55),
+        P(ellipse(cx - 8, cy - 2.6, 7, 2), HL, .25),
+        P(f"M{tc-7},{cy-5}v4.2a7,2.9 0 0 0 14,0v-4.2z",
+          lin(tc - 7, 0, tc + 7, 0, (0, "#2B3038"), (.4, "#555C67"), (1, "#22262C"))),
+        P(ellipse(tc, cy - 5, 7, 2.9), rad(tc - 3, cy - 6, 8, (0, "#FFFFFF"), (1, "#C7CDD6"))),
+        S(f"M{tc-6.8},{cy-5}a6.8,2.8 0 0 1 13.6,0a6.8,2.8 0 0 1 -13.6,0", "#FFFFFF", .8, .5),
+    ]
+
+ICONS["vacuum"] = _vacuum()
+
 
 PICKER = ["bulb", "ceiling", "lamp", "switch", "bed", "sofa", "kitchen", "dining", "bath", "plant", "plug",
           "clock", "heater", "ac", "fan", "curtain", "tv", "door", "lock", "camera", "sensor",
