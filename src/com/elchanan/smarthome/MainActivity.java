@@ -242,7 +242,7 @@ public class MainActivity extends Activity {
             cancel.setAction(android.view.MotionEvent.ACTION_CANCEL);
             super.dispatchTouchEvent(cancel);
             cancel.recycle();
-            calMove(swipe);
+            if (schoolOpen) schoolMove(swipe); else calMove(swipe);
             return true;
         }
         return super.dispatchTouchEvent(e);
@@ -4929,14 +4929,23 @@ public class MainActivity extends Activity {
         slideWithin(Integer.compare(step, 0), this::render);
     }
 
+    /** A swipe on the school menu (view or edit mode) moves a day: right is the later day, as in the tab row. The ends do not wrap. */
+    private void schoolMove(int step) {
+        int was = Math.max(0, Math.min(SchoolMenu.DAYS.length - 1, schoolDay));
+        int to = was + step;
+        if (to < 0 || to >= SchoolMenu.DAYS.length) return;
+        schoolDay = to;
+        slideWithin(step, this::render);
+    }
+
     private float swipeX, swipeY;
     private boolean swipeTrack;
 
-    /** A horizontal swipe on the calendar pages it: a swipe to the right is the next day / week / month, to the left the previous. */
+    /** A horizontal swipe on the calendar (and the school menu) pages it: a swipe to the right is the next day / week / month, to the left the previous. */
     private int calSwipe(android.view.MotionEvent e) {
         int a = e.getActionMasked();
         if (a == android.view.MotionEvent.ACTION_DOWN) {
-            swipeTrack = calendarOpen && !calListOpen && saver == null && (schoolSheet == null || !schoolSheet.isShowing());
+            swipeTrack = (calendarOpen && !calListOpen || schoolOpen) && saver == null && (schoolSheet == null || !schoolSheet.isShowing());
             swipeX = e.getRawX();
             swipeY = e.getRawY();
         } else if (a == android.view.MotionEvent.ACTION_CANCEL || e.getPointerCount() > 1) {
@@ -4944,7 +4953,7 @@ public class MainActivity extends Activity {
         } else if (a == android.view.MotionEvent.ACTION_UP && swipeTrack) {
             swipeTrack = false;
             float dx = e.getRawX() - swipeX, dy = e.getRawY() - swipeY;
-            if (Math.abs(dx) > dp(90) && Math.abs(dx) > 2 * Math.abs(dy) && calendarOpen && !calListOpen) return dx > 0 ? 1 : -1;
+            if (Math.abs(dx) > dp(90) && Math.abs(dx) > 2 * Math.abs(dy) && (calendarOpen && !calListOpen || schoolOpen)) return dx > 0 ? 1 : -1;
         }
         return 0;
     }

@@ -270,6 +270,15 @@ public class ShotTest {
             {"בית ספר: חמישי ← שני", -1, (Runnable) () -> { try { set(a, "schoolDay", 1); rd.invoke(a); } catch (Exception e) { throw new RuntimeException(e); } }},
         };
         for (Object[] step : school) play(a, stage, sl, step, w, h, ow, oh, out, n);
+        // real swipes on the school menu, in view mode and then in edit mode
+        set(a, "schoolDay", 2);
+        rd.invoke(a);
+        playSwipe(a, stage, 250, w, h, ow, oh, out, n, "בית ספר: החלקה ימינה (יום הבא)");
+        playSwipe(a, stage, -250, w, h, ow, oh, out, n, "בית ספר: החלקה שמאלה (יום קודם)");
+        set(a, "schoolEdit", true);
+        rd.invoke(a);
+        playSwipe(a, stage, 250, w, h, ow, oh, out, n, "מצב עריכה: החלקה ימינה (יום הבא)");
+        playSwipe(a, stage, -250, w, h, ow, oh, out, n, "מצב עריכה: החלקה שמאלה (יום קודם)");
         ScreenSaver.fixedNow = -1;
         java.util.TimeZone.setDefault(DEFAULT_TZ);
     }
@@ -285,6 +294,52 @@ public class ShotTest {
         ps.finish();
         settle(a, w, h);
         hold(stage, w, h, ow, oh, out, n, "", 4);
+    }
+
+    static void playSwipe(MainActivity a, View stage, float dx, int w, int h, int ow, int oh, java.io.File out, int[] n, String label) throws Exception {
+        settle(a, w, h);
+        hold(stage, w, h, ow, oh, out, n, "", 8);
+        long t = 1000;
+        a.dispatchTouchEvent(android.view.MotionEvent.obtain(t, t, android.view.MotionEvent.ACTION_DOWN, 600, 500, 0));
+        a.dispatchTouchEvent(android.view.MotionEvent.obtain(t, t + 50, android.view.MotionEvent.ACTION_MOVE, 600 + dx / 2, 500, 0));
+        a.dispatchTouchEvent(android.view.MotionEvent.obtain(t, t + 100, android.view.MotionEvent.ACTION_UP, 600 + dx, 500, 0));
+        PageSlide ps = (PageSlide) get(a, "pageSlide");
+        org.junit.Assert.assertNotNull("no slide for " + label, ps);
+        ps.freeze();
+        for (int k = 0; k <= 14; k++) { ps.setProgress(k / 14f); frame(stage, w, h, ow, oh, out, n, label); }
+        ps.finish();
+        settle(a, w, h);
+        hold(stage, w, h, ow, oh, out, n, "", 4);
+    }
+
+    /** A swipe on the school menu moves a day, in view and in edit mode; the ends do not wrap. */
+    @Test public void schoolSwipe() throws Exception {
+        MainActivity a = sample("iw-w960dp-h520dp-land-xhdpi");
+        java.lang.reflect.Method sm = MainActivity.class.getDeclaredMethod("showMain", boolean.class);
+        java.lang.reflect.Method os = MainActivity.class.getDeclaredMethod("openSchool");
+        sm.setAccessible(true); os.setAccessible(true);
+        sm.invoke(a, false); os.invoke(a);
+        float d = a.getResources().getDisplayMetrics().density;
+        for (boolean edit : new boolean[]{false, true}) {
+            set(a, "schoolEdit", edit);
+            org.junit.Assert.assertEquals(3, schoolSwipe(a, 2, 200 * d, 0));
+            org.junit.Assert.assertEquals(1, schoolSwipe(a, 2, -200 * d, 10 * d));
+            org.junit.Assert.assertEquals(2, schoolSwipe(a, 2, 40 * d, 0));
+            org.junit.Assert.assertEquals(0, schoolSwipe(a, 0, -200 * d, 0));
+            int last = SchoolMenu.DAYS.length - 1;
+            org.junit.Assert.assertEquals(last, schoolSwipe(a, last, 200 * d, 0));
+        }
+    }
+
+    int schoolSwipe(MainActivity a, int from, float dx, float dy) throws Exception {
+        set(a, "schoolDay", from);
+        long t = 1000;
+        a.dispatchTouchEvent(android.view.MotionEvent.obtain(t, t, android.view.MotionEvent.ACTION_DOWN, 600, 500, 0));
+        a.dispatchTouchEvent(android.view.MotionEvent.obtain(t, t + 50, android.view.MotionEvent.ACTION_MOVE, 600 + dx / 2, 500 + dy / 2, 0));
+        a.dispatchTouchEvent(android.view.MotionEvent.obtain(t, t + 100, android.view.MotionEvent.ACTION_UP, 600 + dx, 500 + dy, 0));
+        PageSlide ps = (PageSlide) get(a, "pageSlide");
+        if (ps != null) ps.finish();
+        return (Integer) get(a, "schoolDay");
     }
 
     /** A horizontal swipe on the calendar pages it (right = next); a short or vertical one does not. */
