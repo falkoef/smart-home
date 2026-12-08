@@ -47,6 +47,25 @@ final class Model {
      * Saved order merged with what exists now: ids that are gone from the account are dropped,
      * new ones are appended. Offline tiles stay in `known` so their place survives an outage.
      */
+    /** Tile id of the Xiaomi robot vacuum in the tile order (a switch tile id is "deviceId/code"). */
+    static final String VACUUM_TILE = "vacuum";
+    /** The black vacuum icon, a choice stored as the vacuum tile's icon override (white is the default). */
+    static final String VACUUM_BLACK = "vacuum_black";
+
+    /**
+     * Where the vacuum tile goes among the shown switch tiles: before the first tile that comes after it in the
+     * saved order. Tiles not in the order count as after it. -1 if the vacuum has no place in the order.
+     */
+    static int vacuumSlot(List<String> order, List<String> shownIds) {
+        int v = order.indexOf(VACUUM_TILE);
+        if (v < 0) return -1;
+        for (int i = 0; i < shownIds.size(); i++) {
+            int k = order.indexOf(shownIds.get(i));
+            if (k < 0 || k > v) return i;
+        }
+        return shownIds.size();
+    }
+
     static List<String> mergeOrder(List<String> saved, List<String> known) {
         Set<String> knownSet = new LinkedHashSet<>(known);
         List<String> out = new ArrayList<>();
@@ -67,6 +86,11 @@ final class Model {
             for (Device.Switch s : d.switches) out.add(d.id + "/" + s.code);
         }
         for (String id : saved) {
+            // The Xiaomi vacuum tile is not a Tuya device: its place is kept even while signed out.
+            if (VACUUM_TILE.equals(id) && !out.contains(id)) {
+                out.add(id);
+                continue;
+            }
             int slash = id.indexOf('/');
             if (slash > 0 && deviceIds.contains(id.substring(0, slash)) && !out.contains(id)) out.add(id);
         }

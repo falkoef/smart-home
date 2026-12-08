@@ -12,7 +12,7 @@ if [ ! -f "$JSON" ]; then
   [ -f "$JSON" ] || { echo "could not download org.json" >&2; exit 1; }
 fi
 OUT="$(mktemp -d)"
-javac -d "$OUT" -cp "$JSON" src/com/elchanan/smarthome/{Device,Model,Weather,MetNo,SharedAlbum,Shabbat,NewsFeed,AdminPin,QuietHours,HolidayMode,YomTov,HolidayGreeting,HolidayCopies,TuyaClient,SchoolMenu,RedAlert,HebrewDate,CalendarHolidays,CalendarTimes,CalendarEvents,FamilyEvents,CalendarAgenda,SettingsBackup}.java test/ModelTest.java test/SchoolMenuTest.java test/RedAlertTest.java test/NewsTest.java test/CalendarTest.java test/FamilyEventsTest.java test/SettingsBackupTest.java
+javac -d "$OUT" -cp "$JSON" src/com/elchanan/smarthome/{Device,Model,Weather,MetNo,SharedAlbum,Shabbat,NewsFeed,AdminPin,QuietHours,HolidayMode,YomTov,HolidayGreeting,HolidayCopies,TuyaClient,SchoolMenu,RedAlert,HebrewDate,CalendarHolidays,CalendarTimes,CalendarEvents,FamilyEvents,CalendarAgenda,SettingsBackup,MiotClient}.java test/ModelTest.java test/SchoolMenuTest.java test/RedAlertTest.java test/NewsTest.java test/CalendarTest.java test/FamilyEventsTest.java test/SettingsBackupTest.java test/MiotTest.java
 java -cp "$OUT:$JSON" ModelTest
 java -cp "$OUT:$JSON" com.elchanan.smarthome.SchoolMenuTest
 java -cp "$OUT:$JSON" com.elchanan.smarthome.RedAlertTest
@@ -20,3 +20,4 @@ java -cp "$OUT:$JSON" com.elchanan.smarthome.NewsTest
 java -cp "$OUT:$JSON" com.elchanan.smarthome.CalendarTest
 java -cp "$OUT:$JSON" com.elchanan.smarthome.FamilyEventsTest
 java -cp "$OUT:$JSON" com.elchanan.smarthome.SettingsBackupTest
+java -cp "$OUT:$JSON" com.elchanan.smarthome.MiotTest

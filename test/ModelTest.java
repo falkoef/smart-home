@@ -842,6 +842,22 @@ public class ModelTest {
             check(tevet3, "greeting: in a year with a short Kislev day 8 falls on 3 Tevet");
         }
 
+        // the Xiaomi vacuum tile: kept in the order, placed among the switches, swappable with them
+        {
+            List<String> savedV = new ArrayList<>(Arrays.asList("x/switch_1", "vacuum", "y/switch_1"));
+            List<String> knV = (List<String>) call("Model", "knownIds", new Class[]{List.class, List.class}, new ArrayList<Device>(), savedV);
+            check(knV.contains("vacuum"), "knownIds keeps the vacuum tile with no devices: " + knV);
+            List<String> mergedV = (List<String>) call("Model", "mergeOrder", new Class[]{List.class, List.class}, savedV, knV);
+            check(mergedV.contains("vacuum"), "mergeOrder keeps the vacuum tile: " + mergedV);
+            int slot = (Integer) call("Model", "vacuumSlot", new Class[]{List.class, List.class}, savedV, Arrays.asList("x/switch_1", "y/switch_1"));
+            check(slot == 1, "vacuum slot between the switches: " + slot);
+            check((Integer) call("Model", "vacuumSlot", new Class[]{List.class, List.class}, Arrays.asList("a"), Arrays.asList("a")) == -1, "no slot when not in the order");
+            check((Integer) call("Model", "vacuumSlot", new Class[]{List.class, List.class}, Arrays.asList("a", "vacuum"), Arrays.asList("a", "new")) == 1, "new switch tiles count as after the vacuum");
+            List<String> ord = new ArrayList<>(Arrays.asList("a", "b", "vacuum"));
+            boolean mv = (Boolean) call("Model", "moveTo", new Class[]{List.class, List.class, String.class, String.class}, ord, Arrays.asList("a", "b", "vacuum"), "vacuum", "a");
+            check(mv && ord.equals(Arrays.asList("vacuum", "a", "b")), "the vacuum tile moves before a switch: " + ord);
+        }
+
         System.out.println(failed == 0 ? "ALL PASSED" : failed + " FAILED");
         System.exit(failed == 0 ? 0 : 1);
     }
