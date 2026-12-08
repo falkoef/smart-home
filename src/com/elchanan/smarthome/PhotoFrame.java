@@ -53,6 +53,8 @@ final class PhotoFrame {
     static final String PREF_SECRET = "g_client_secret_enc";
     static final String PREF_REFRESH = "g_refresh_enc";
     static final String PREF_ACCOUNT_AT = "g_signed_in_at";
+    /** Scopes Google granted with the token (the user may uncheck one), as returned at sign-in and at every refresh. */
+    static final String PREF_SCOPES = "g_scopes";
     /** Shared album link (a capability URL: anyone with it sees the album), kept encrypted. */
     static final String PREF_ALBUM = "g_album_enc";
     static final String PREF_ALBUM_TITLE = "g_album_title";
@@ -140,6 +142,21 @@ final class PhotoFrame {
         return !SecretStore.loadValue(prefs, PREF_REFRESH).isEmpty();
     }
 
+    /** Granted scopes as stored; "" for a token from before they were recorded (it holds the Photos scope only). */
+    static String scopes(SharedPreferences prefs) {
+        return prefs.getString(PREF_SCOPES, "");
+    }
+
+    /** Photos access: a token without a recorded scope list is an old one, which was granted for Photos only. */
+    static boolean photosGranted(SharedPreferences prefs) {
+        String sc = scopes(prefs);
+        return sc.isEmpty() || SettingsBackup.hasScope(sc, SCOPE);
+    }
+
+    static boolean driveGranted(SharedPreferences prefs) {
+        return SettingsBackup.hasScope(scopes(prefs), SettingsBackup.DRIVE_SCOPE);
+    }
+
     static boolean hasClient(SharedPreferences prefs) {
         return !prefs.getString(PREF_CLIENT_ID, "").isEmpty() && !SecretStore.loadValue(prefs, PREF_SECRET).isEmpty();
     }
@@ -151,7 +168,7 @@ final class PhotoFrame {
             SecretStore.saveValue(prefs, PREF_REFRESH, "");
         } catch (Exception ignored) {
         }
-        prefs.edit().remove(PREF_ACCOUNT_AT).apply();
+        prefs.edit().remove(PREF_ACCOUNT_AT).remove(PREF_SCOPES).apply();
         if (rt.isEmpty()) return;
         try {
             post("https://oauth2.googleapis.com/revoke", "token=" + enc(rt));
@@ -183,7 +200,7 @@ final class PhotoFrame {
                     server.setSoTimeout(10 * 60_000);
                     String redirect = "http://127.0.0.1:" + server.getLocalPort();
                     String url = AUTH_URL + "?client_id=" + enc(id) + "&redirect_uri=" + enc(redirect)
-                            + "&response_type=code&scope=" + enc(SCOPE) + "&access_type=offline"
+                            + "&response_type=code&scope=" + enc(SCOPE + " " + SettingsBackup.DRIVE_SCOPE) + "&include_granted_scopes=true&access_type=offline"
                             + "&prompt=" + enc("consent select_account") + "&state=" + enc(state)
                             + "&code_challenge=" + enc(challenge) + "&code_challenge_method=S256";
                     report("נפתח דפדפן. בוחרים חשבון Google ומאשרים גישה…", false, false);
@@ -195,10 +212,11 @@ final class PhotoFrame {
                     String rt = tok.optString("refresh_token", "");
                     if (rt.isEmpty()) throw new Msg("Google לא החזיר refresh token. נסו שוב.");
                     SecretStore.saveValue(prefs, PREF_REFRESH, rt);
-                    prefs.edit().putLong(PREF_ACCOUNT_AT, System.currentTimeMillis()).apply();
+                    prefs.edit().putLong(PREF_ACCOUNT_AT, System.currentTimeMillis())
+                            .putString(PREF_SCOPES, tok.optString("scope", "")).apply();
                 }
                 bringToFront.run();
-                report("מחובר ל-Google. עכשיו בוחרים תמונות.", false, true);
+                report("מחובר ל-Google.", false, true);
             } catch (Exception e) {
                 bringToFront.run();
                 report(describe(e), true, true);
@@ -717,6 +735,7 @@ final class PhotoFrame {
             String session = null;
             String token = null;
             try {
+                if (!photosGranted(prefs)) throw new Msg("לא אושרה גישה ל-Google Photos. התחברו מחדש בהגדרות Google ואשרו גם את Photos.");
                 token = accessToken(prefs);
                 JSONObject s = new JSONObject(api("POST", "/sessions", token, "{}"));
                 session = s.getString("id");
@@ -808,18 +827,20 @@ final class PhotoFrame {
         }
     }
 
-    private static String accessToken(SharedPreferences prefs) throws Exception {
+    static String accessToken(SharedPreferences prefs) throws Exception {
         String id = prefs.getString(PREF_CLIENT_ID, ""), secret = SecretStore.loadValue(prefs, PREF_SECRET);
         String rt = SecretStore.loadValue(prefs, PREF_REFRESH);
         if (rt.isEmpty()) throw new Msg("צריך קודם להתחבר לחשבון Google.");
         try {
             JSONObject t = new JSONObject(post(TOKEN_URL, "client_id=" + enc(id) + "&client_secret=" + enc(secret)
                     + "&refresh_token=" + enc(rt) + "&grant_type=refresh_token"));
+            String granted = t.optString("scope", "");
+            if (!granted.isEmpty() && !granted.equals(scopes(prefs))) prefs.edit().putString(PREF_SCOPES, granted).apply();
             return t.getString("access_token");
         } catch (Http e) {
             if (e.body.contains("invalid_grant")) {
                 SecretStore.saveValue(prefs, PREF_REFRESH, "");
-                throw new Msg("החיבור ל-Google פג (באפליקציה במצב Testing זה קורה אחרי 7 ימים). צריך להתחבר שוב.");
+                throw new Msg("החיבור ל-Google פג (באפליקציה במצב Testing זה קורה אחרי 7 ימים). צריך להתחבר שוב בהגדרות Google.");
             }
             throw e;
         }

@@ -3220,6 +3220,7 @@ public class MainActivity extends Activity {
     /** Settings menu: a grid of categories, each opening its own page. */
     private static final String[][] SETTINGS_MENU = {
             {"look", "מראה", "moon"}, {"lock", "קוד מנהל ונעילה", "lock"}, {"tuya", "חיבור ל-Tuya Cloud", "plug"},
+            {"google", "חיבור ל-Google", "cloud"}, {"backup", "גיבויים", "backup"},
             {"weather", "מזג אוויר", "w_cloud"}, {"saver", "שומר מסך", "photo"}, {"quiet", "שעות כיבוי מסך", "clock"},
             {"shabbat", "שבת וחג", "sun"},
             {"custom", "אייקונים ושמות", "bulb"}, {"devices", "ניהול מכשירים", "home"}, {"update", "עדכון גרסה", "power"},
@@ -3509,6 +3510,25 @@ public class MainActivity extends Activity {
             });
 
         }
+        if ("google".equals(key)) {
+            LinearLayout g = section("חיבור ל-Google");
+            LinearLayout gBody = column();
+            g.addView(gBody);
+            fillGoogleSection(gBody);
+            c.addView(g, cardLp());
+
+        }
+        if ("backup".equals(key)) {
+            LinearLayout bk = section("גיבוי יומי ל-Google Drive");
+            bkCloudBox = column();
+            bk.addView(bkCloudBox);
+            c.addView(bk, cardLp());
+            LinearLayout bf = section("גיבוי לקובץ");
+            bkFileBox = column();
+            bf.addView(bkFileBox);
+            c.addView(bf, cardLp());
+            fillBackupPage();
+        }
         if ("saver".equals(key)) {
             // --- screen saver ---
             LinearLayout ss = section("שומר מסך (Google Photos)");
@@ -3746,6 +3766,7 @@ public class MainActivity extends Activity {
     /** While the dashboard is open: the next batch of album photos once the current one has all been shown. */
     private void maybeSyncAlbum() {
         if (onMain && PhotoFrame.albumSyncDue(this, prefs)) PhotoFrame.syncAlbum(getApplicationContext(), prefs, photoSide(), false);
+        if (onMain) DriveBackup.maybeRun(getApplicationContext(), prefs);
     }
 
     private Button secondary(String label) {
@@ -4158,21 +4179,13 @@ public class MainActivity extends Activity {
             return; // picking by hand would be undone by the next album sync
         }
 
-        // --- picking by hand (Google sign-in + Picker), the fallback ---
+        // --- picking by hand (Picker), the fallback; the Google connection itself is its own settings page ---
         TextView ph = Views.text(this, "או: בחירה ידנית של תמונות", 15, pal.text, true);
         ph.setPadding(0, dp(18), 0, dp(4));
         box.addView(ph);
-        Runnable front = () -> {
-            if (!canRelaunch()) return;
-            try {
-                startActivity(new Intent(getApplicationContext(), MainActivity.class)
-                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_REORDER_TO_FRONT));
-            } catch (RuntimeException ignored) {
-                // the user comes back by hand
-            }
-        };
+        Runnable front = this::bringToFront;
 
-        if (PhotoFrame.signedIn(prefs)) {
+        if (PhotoFrame.signedIn(prefs) && PhotoFrame.photosGranted(prefs)) {
             box.addView(Views.text(this, "מחובר לחשבון Google. בוחרים תמונות (אפשר לחפש אלבום, אדם או שנה בתיבת החיפוש) "
                     + "ולוחצים \"סיום\". התמונות יורדות למכשיר ומחליפות את הקודמות, עד " + PhotoFrame.MAX_PHOTOS
                     + ". תמונות שיתווספו אחר כך לא יגיעו לבד.", 13, pal.sub, false));
@@ -4184,12 +4197,334 @@ public class MainActivity extends Activity {
                 result.setText("פותח את Google Photos…");
                 leaveLock(() -> PhotoFrame.pick(getApplicationContext(), prefs, photoSide(), photoSide(), front));
             });
+            box.addView(result);
+            return;
+        }
+        box.addView(Views.text(this, PhotoFrame.signedIn(prefs)
+                ? "החיבור ל-Google לא כולל גישה ל-Photos. מתחברים מחדש בהגדרות Google ומאשרים גם את Photos."
+                : "בחירה ידנית דורשת חיבור לחשבון Google. החיבור נעשה בהגדרות ← חיבור ל-Google.", 13, pal.sub, false));
+        Button toGoogle = secondary("פתיחת חיבור ל-Google");
+        toGoogle.setOnClickListener(v -> showSettingsPage("google", null));
+        box.addView(toGoogle, topLp(-1, dp(48), dp(10)));
+        box.addView(result);
+    }
+
+    // ---------------- settings backup ----------------
+
+    private static final int REQ_EXPORT = 7101, REQ_IMPORT = 7102;
+    private LinearLayout bkCloudBox, bkFileBox;
+    private TextView bkStatus;
+
+    private void bkSay(String msg, boolean error) {
+        if (bkStatus != null && bkStatus.isAttachedToWindow()) {
+            bkStatus.setTextColor(error ? pal.error : pal.sub);
+            bkStatus.setText(msg);
+        }
+    }
+
+    private void fillBackupPage() {
+        if (bkCloudBox == null || bkFileBox == null) return;
+        fillBackupCloud(bkCloudBox);
+        fillBackupFile(bkFileBox);
+    }
+
+    private void fillBackupCloud(LinearLayout box) {
+        box.removeAllViews();
+        box.addView(Views.text(this, "ההגדרות (אייקונים, שמות, סדר, לוח שנה, אירועי משפחה, תפריט בית ספר, ערכת נושא, שעות כיבוי ועוד) "
+                + "נשמרות פעם ביום בתיקייה נסתרת של האפליקציה ב-Google Drive, ו-14 הגיבויים האחרונים נשמרים. "
+                + "החיבור ל-Tuya, קוד המנהל והחיבור ל-Google לא נכללים: במכשיר חדש מתחברים אליהם מחדש.", 13, pal.sub, false));
+        bkStatus = Views.text(this, "", 13, pal.sub, false);
+        bkStatus.setPadding(0, dp(10), 0, 0);
+        DriveBackup.setListener((msg, error, done) -> ui.post(() -> {
+            if (done && "backup".equals(settingsPage) && box.isAttachedToWindow()) {
+                fillBackupPage();
+                if (!msg.isEmpty()) bkSay(msg, error);
+                return;
+            }
+            bkSay(msg, error);
+        }));
+        int conn = DriveBackup.connection(prefs);
+        if (conn != SettingsBackup.READY) {
+            String why = conn == SettingsBackup.NOT_CONNECTED ? "הגיבוי דורש חיבור לחשבון Google."
+                    : conn == SettingsBackup.EXPIRED ? "החיבור ל-Google פג. צריך להתחבר מחדש."
+                    : "החיבור הקיים ל-Google לא כולל אישור לגיבוי ב-Drive. צריך להתחבר מחדש ולסמן גם את Google Drive.";
+            TextView w = Views.text(this, why, 14, conn == SettingsBackup.NOT_CONNECTED ? pal.text : pal.error, true);
+            w.setPadding(0, dp(12), 0, 0);
+            box.addView(w);
+            Button go = primary("פתיחת חיבור ל-Google");
+            go.setOnClickListener(v -> showSettingsPage("google", null));
+            box.addView(go, topLp(-1, dp(50), dp(12)));
+            box.addView(bkStatus);
+            return;
+        }
+        box.addView(toggleRow("גיבוי יומי אוטומטי", DriveBackup.enabled(prefs),
+                on -> prefs.edit().putBoolean(DriveBackup.PREF_ON, on).apply()), topLp(-1, dp(64), dp(10)));
+        TextView last = Views.text(this, DriveBackup.statusLine(prefs), 13, prefs.getString(DriveBackup.PREF_ERROR, "").isEmpty() ? pal.sub : pal.error, false);
+        last.setPadding(0, dp(10), 0, 0);
+        box.addView(last);
+        if (DriveBackup.waitingForChoice(prefs)) {
+            TextView ask = Views.text(this, "נמצאו " + prefs.getInt(DriveBackup.PREF_CLOUD_N, 0)
+                    + " גיבויים בענן, והמכשיר הזה עוד לא גיבה. כדי שהגדרות ברירת המחדל לא ידחקו החוצה גיבוי אמיתי, הגיבוי האוטומטי מחכה להחלטה.",
+                    14, pal.text, true);
+            ask.setPadding(0, dp(12), 0, 0);
+            box.addView(ask);
+            Button restore = primary("שחזור מגיבוי בענן");
+            restore.setOnClickListener(v -> restoreFromCloud());
+            box.addView(restore, topLp(-1, dp(50), dp(10)));
+            Button here = secondary("להתחיל לגבות מהמכשיר הזה");
+            here.setOnClickListener(v -> new AlertDialog.Builder(this, android.R.style.Theme_Material_Light_Dialog_Alert)
+                    .setMessage("מהיום ההגדרות במכשיר הזה יגובו, ו-14 הגיבויים האחרונים בענן יישארו. הגיבויים הישנים יימחקו בהדרגה. להמשיך?")
+                    .setPositiveButton("להתחיל לגבות", (d, w) -> {
+                        bkSay("מגבה…", false);
+                        DriveBackup.startFromHere(getApplicationContext(), prefs);
+                    })
+                    .setNegativeButton("ביטול", null)
+                    .show());
+            box.addView(here, topLp(-1, dp(48), dp(10)));
+        } else {
+            Button now = primary("גיבוי עכשיו");
+            now.setOnClickListener(v -> {
+                if (DriveBackup.busy()) return;
+                bkSay("מגבה…", false);
+                DriveBackup.runNow(getApplicationContext(), prefs);
+            });
+            box.addView(now, topLp(-1, dp(50), dp(12)));
+            Button restore = secondary("שחזור מגיבוי בענן");
+            restore.setOnClickListener(v -> restoreFromCloud());
+            box.addView(restore, topLp(-1, dp(48), dp(10)));
+        }
+        box.addView(bkStatus);
+    }
+
+    private void fillBackupFile(LinearLayout box) {
+        box.removeAllViews();
+        box.addView(Views.text(this, "עותק של ההגדרות בקובץ, למקרה שאין חיבור ל-Google או שרוצים להעביר למכשיר אחר. "
+                + "הקובץ כולל אירועים אישיים של המשפחה, ולכן לא משתפים אותו.", 13, pal.sub, false));
+        Button ex = primary("ייצוא הגדרות לקובץ");
+        ex.setOnClickListener(v -> exportToFile());
+        box.addView(ex, topLp(-1, dp(50), dp(12)));
+        Button im = secondary("שחזור מקובץ");
+        im.setOnClickListener(v -> importFromFile());
+        box.addView(im, topLp(-1, dp(48), dp(10)));
+        if (!getSharedPreferences("smarthome_ui", MODE_PRIVATE).getString("ui_before_restore", "").isEmpty()) {
+            Button undo = secondary("ביטול השחזור האחרון");
+            undo.setOnClickListener(v -> new AlertDialog.Builder(this, android.R.style.Theme_Material_Light_Dialog_Alert)
+                    .setMessage("להחזיר את ההגדרות כפי שהיו לפני השחזור האחרון?")
+                    .setPositiveButton("החזרה", (d, w) -> undoRestore())
+                    .setNegativeButton("ביטול", null)
+                    .show());
+            box.addView(undo, topLp(-1, dp(48), dp(10)));
+        }
+    }
+
+    private void restoreFromCloud() {
+        bkSay("טוען את רשימת הגיבויים…", false);
+        DriveBackup.listAsync(prefs, (list, err) -> ui.post(() -> {
+            if (err != null) {
+                bkSay(err, true);
+                return;
+            }
+            if (list.isEmpty()) {
+                bkSay("אין גיבויים בענן.", false);
+                return;
+            }
+            String[] labels = new String[list.size()];
+            for (int i = 0; i < labels.length; i++) labels[i] = SettingsBackup.label(list.get(i).name);
+            new AlertDialog.Builder(this, android.R.style.Theme_Material_Light_Dialog_Alert)
+                    .setTitle("בחירת גיבוי לשחזור")
+                    .setItems(labels, (d, which) -> {
+                        bkSay("מוריד את הגיבוי…", false);
+                        DriveBackup.fetchAsync(prefs, list.get(which).id, (text, e2) -> ui.post(() -> {
+                            if (e2 != null) bkSay(e2, true); else confirmRestore(text);
+                        }));
+                    })
+                    .setNegativeButton("ביטול", null)
+                    .show();
+            bkSay("", false);
+        }));
+    }
+
+    private void exportToFile() {
+        try {
+            DriveBackup.payload(this);   // refuse early if there is nothing to back up
+        } catch (SettingsBackup.Bad e) {
+            bkSay(e.getMessage(), true);
+            return;
+        }
+        String name = "smarthome-settings-" + new SimpleDateFormat("yyyy-MM-dd", Locale.US).format(new Date()) + ".json";
+        leaveLock(() -> {
+            try {
+                startActivityForResult(new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
+                        .setType("application/json").putExtra(Intent.EXTRA_TITLE, name), REQ_EXPORT);
+            } catch (ActivityNotFoundException e) {
+                bkSay("אין במכשיר אפליקציה לבחירת קבצים.", true);
+            }
+        });
+    }
+
+    private void importFromFile() {
+        leaveLock(() -> {
+            try {
+                startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
+                        .setType("*/*").putExtra(Intent.EXTRA_MIME_TYPES,
+                                new String[]{"application/json", "text/plain", "application/octet-stream"}), REQ_IMPORT);
+            } catch (ActivityNotFoundException e) {
+                bkSay("אין במכשיר אפליקציה לבחירת קבצים.", true);
+            }
+        });
+    }
+
+    @Override
+    protected void onActivityResult(int req, int res, Intent data) {
+        super.onActivityResult(req, res, data);
+        if ((req != REQ_EXPORT && req != REQ_IMPORT) || res != RESULT_OK || data == null || data.getData() == null) return;
+        final Uri uri = data.getData();
+        bg.execute(() -> {
+            try {
+                if (req == REQ_EXPORT) {
+                    String payload = DriveBackup.payload(this);
+                    try (java.io.OutputStream o = getContentResolver().openOutputStream(uri, "wt")) {
+                        if (o == null) throw new java.io.IOException("no stream");
+                        o.write(payload.getBytes("UTF-8"));
+                    }
+                    ui.post(() -> bkSay("ההגדרות נשמרו לקובץ.", false));
+                } else {
+                    java.io.ByteArrayOutputStream bo = new java.io.ByteArrayOutputStream();
+                    try (java.io.InputStream in = getContentResolver().openInputStream(uri)) {
+                        if (in == null) throw new java.io.IOException("no stream");
+                        byte[] buf = new byte[16384];
+                        int n;
+                        while ((n = in.read(buf)) > 0) {
+                            bo.write(buf, 0, n);
+                            if (bo.size() > SettingsBackup.MAX_BYTES) break;
+                        }
+                    }
+                    String text = new String(bo.toByteArray(), "UTF-8");
+                    ui.post(() -> confirmRestore(text));
+                }
+            } catch (SettingsBackup.Bad e) {
+                ui.post(() -> bkSay(e.getMessage(), true));
+            } catch (Exception e) {
+                ui.post(() -> bkSay("הפעולה נכשלה: " + describe(e), true));
+            }
+        });
+    }
+
+    /** Checks the backup and, before anything changes, shows what is in it. */
+    private void confirmRestore(String text) {
+        final SettingsBackup.Parsed p;
+        try {
+            p = SettingsBackup.validate(text, UiStore.SCHEMA);
+        } catch (SettingsBackup.Bad e) {
+            bkSay(e.getMessage(), true);
+            return;
+        }
+        SettingsBackup.Summary s = SettingsBackup.summary(p);
+        String when = s.at.isEmpty() ? "" : "גיבוי מתאריך " + s.at.replace('T', ' ') + "\n\n";
+        new AlertDialog.Builder(this, android.R.style.Theme_Material_Light_Dialog_Alert)
+                .setTitle("שחזור הגדרות")
+                .setMessage(when + "אירועים בלוח השנה: " + s.calendarEvents + "\nאירועי משפחה: " + s.familyEvents
+                        + "\nאריחים עם שם או אייקון מותאם: " + s.customTiles + "\nערכת נושא: " + s.theme
+                        + (s.city.isEmpty() ? "" : "\nעיר: " + s.city)
+                        + "\n\nההגדרות הנוכחיות יוחלפו, ואפשר יהיה לבטל. החיבור ל-Tuya, קוד המנהל והחיבור ל-Google לא ישתנו.")
+                .setPositiveButton("שחזור", (d, w) -> doRestore(p))
+                .setNegativeButton("ביטול", null)
+                .show();
+    }
+
+    private void doRestore(SettingsBackup.Parsed p) {
+        SharedPreferences up = getSharedPreferences("smarthome_ui", MODE_PRIVATE);
+        String cur = up.getString("ui", "");
+        String merged;
+        try {
+            merged = SettingsBackup.merge(cur, p, UiStore.SCHEMA);
+        } catch (SettingsBackup.Bad e) {
+            bkSay(e.getMessage(), true);
+            return;
+        }
+        if (!up.edit().putString("ui_before_restore", cur).putString("ui", merged).commit()) {
+            bkSay("לא הצלחתי לשמור את ההגדרות.", true);
+            return;
+        }
+        reloadStore("השחזור בוצע.");
+    }
+
+    private void undoRestore() {
+        SharedPreferences up = getSharedPreferences("smarthome_ui", MODE_PRIVATE);
+        String before = up.getString("ui_before_restore", "");
+        if (before.isEmpty()) return;
+        up.edit().putString("ui", before).remove("ui_before_restore").commit();
+        reloadStore("השחזור בוטל. ההגדרות חזרו כפי שהיו.");
+    }
+
+    /** After the stored settings changed under us: a fresh store (nothing else keeps a stale one) and the page again. */
+    private void reloadStore(String msg) {
+        store = new UiStore(this);
+        pal = Palette.of(store.theme);
+        weather = store.weatherJson.isEmpty() ? null : Weather.fromJson(store.weatherJson);
+        applyWakeFlags();
+        applyQuiet();
+        showSettingsPage("backup", null);
+        bkSay(msg, false);
+    }
+
+    /** Brings the dashboard back after the browser or another app (needs the overlay permission, otherwise by hand). */
+    private void bringToFront() {
+        if (!canRelaunch()) return;
+        try {
+            startActivity(new Intent(getApplicationContext(), MainActivity.class)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_REORDER_TO_FRONT));
+        } catch (RuntimeException ignored) {
+            // the user comes back by hand
+        }
+    }
+
+    /** Settings > Google connection: the one sign-in used by the screen saver photos and by the backups. */
+    private void fillGoogleSection(LinearLayout box) {
+        box.removeAllViews();
+        box.addView(Views.text(this, "חיבור אחד לחשבון Google משרת את בחירת התמונות ידנית (Google Photos) ואת הגיבוי היומי (Google Drive). "
+                + "דורש OAuth client מסוג Desktop app בפרויקט ב-Google Cloud: מפעילים Photos Picker API ו-Google Drive API, "
+                + "מוסיפים את ה-scopes ‏photospicker.mediaitems.readonly ו-drive.appdata, ולוחצים Publish app כדי שהחיבור לא יפוג אחרי 7 ימים. "
+                + "ההוראות ב-README.", 13, pal.sub, false));
+        TextView result = Views.text(this, PhotoFrame.lastMessage(), 13, PhotoFrame.lastWasError() ? pal.error : pal.sub, false);
+        result.setPadding(0, dp(10), 0, 0);
+        PhotoFrame.setListener((msg, error, done) -> ui.post(() -> {
+            if (done && settingsPage != null && "google".equals(settingsPage) && box.isAttachedToWindow()) {
+                fillGoogleSection(box);
+                return;
+            }
+            result.setTextColor(error ? pal.error : pal.sub);
+            result.setText(msg);
+        }));
+        Runnable front = this::bringToFront;
+        int conn = DriveBackup.connection(prefs);
+
+        if (PhotoFrame.signedIn(prefs)) {
+            boolean photos = PhotoFrame.photosGranted(prefs), drive = PhotoFrame.driveGranted(prefs);
+            TextView st = Views.text(this, "מחובר לחשבון Google", 15, pal.text, true);
+            st.setPadding(0, dp(12), 0, dp(4));
+            box.addView(st);
+            box.addView(Views.text(this, (photos ? "✓ " : "✗ ") + "Google Photos: בחירת תמונות לשומר המסך", 13, photos ? pal.text : pal.error, false));
+            box.addView(Views.text(this, (drive ? "✓ " : "✗ ") + "Google Drive: גיבוי ההגדרות", 13, drive ? pal.text : pal.error, false));
+            if (!photos || !drive) {
+                TextView hint = Views.text(this, "חסר אישור. לוחצים \"התחברות מחדש\" ומסמנים את כל ההרשאות במסך של Google.", 13, pal.sub, false);
+                hint.setPadding(0, dp(6), 0, 0);
+                box.addView(hint);
+            }
+            Button again = (photos && drive) ? secondary("התחברות מחדש") : primary("התחברות מחדש");
+            again.setOnClickListener(v -> {
+                if (PhotoFrame.busy()) return;
+                result.setTextColor(pal.sub);
+                result.setText("פותח דפדפן…");
+                leaveLock(() -> PhotoFrame.signIn(getApplicationContext(), prefs, front));
+            });
+            box.addView(again, topLp(-1, dp(50), dp(12)));
             Button out = secondary("התנתקות מחשבון Google");
             out.setOnClickListener(v -> new AlertDialog.Builder(this, android.R.style.Theme_Material_Light_Dialog_Alert)
-                    .setMessage("להתנתק מחשבון Google? התמונות שכבר ירדו נשארות בשומר המסך.")
+                    .setMessage("להתנתק מחשבון Google? התמונות שכבר ירדו נשארות בשומר המסך, והגיבויים שכבר בענן נשארים שם. הגיבוי היומי יופסק.")
                     .setPositiveButton("התנתקות", (d, w) -> bg.execute(() -> {
                         PhotoFrame.signOut(prefs);
-                        ui.post(() -> { if (box.isAttachedToWindow()) fillSaverSection(box); });
+                        ui.post(() -> { if (box.isAttachedToWindow()) fillGoogleSection(box); });
                     }))
                     .setNegativeButton("ביטול", null)
                     .show());
@@ -4198,8 +4533,11 @@ public class MainActivity extends Activity {
             return;
         }
 
-        box.addView(Views.text(this, "דורש OAuth client מסוג Desktop app בפרויקט ב-Google Cloud שבו מופעל Photos Picker API "
-                + "(אפשר את אותו אחד של מסגרת התמונות בטלוויזיה). ההוראות ב-README.", 13, pal.sub, false));
+        if (conn == SettingsBackup.EXPIRED) {
+            TextView ex = Views.text(this, "החיבור ל-Google פג. מתחברים מחדש (באפליקציה במצב Testing זה קורה אחרי 7 ימים).", 14, pal.error, true);
+            ex.setPadding(0, dp(12), 0, 0);
+            box.addView(ex);
+        }
         TextView idl = Views.text(this, "Client ID", 13, pal.text, true);
         idl.setPadding(0, dp(10), 0, 0);
         box.addView(idl);
