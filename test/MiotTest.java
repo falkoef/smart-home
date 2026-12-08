@@ -114,6 +114,14 @@ public class MiotTest {
         d.model = "yeelink.light.x";
         check(!MiotClient.isVacuum(d), "a light is not a vacuum");
 
+        // gethome: a device in a room is listed only in the room's dids
+        JSONObject homes = new JSONObject("{\"homelist\":[{\"id\":\"1\",\"dids\":[\"a\"],\"roomlist\":["
+                + "{\"id\":\"r1\",\"dids\":[\"vac\",\"b\"]},{\"id\":\"r2\",\"dids\":[]},{\"id\":\"r3\"}]}],"
+                + "\"share_home_list\":[{\"id\":\"2\",\"roomlist\":[{\"dids\":[\"s\",\"a\"]}]}]}");
+        java.util.List<String> ids = MiotClient.homeDids(homes);
+        check(ids.equals(java.util.Arrays.asList("a", "vac", "b", "s")), "home and room dids, shared homes, no repeats: " + ids);
+        check(MiotClient.homeDids(new JSONObject("{\"homelist\":[{\"id\":\"1\"}]}")).isEmpty(), "a home without devices");
+
         if (failed > 0) {
             System.out.println(failed + " failed");
             System.exit(1);
