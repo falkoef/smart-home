@@ -95,6 +95,9 @@ public class MainActivity extends Activity {
     private boolean weatherLoading;
     /** Wide-column weather card: its height with no spare space (px, -1 = not measured yet), and the spare it was last built for. */
     private int wxBaseH = -1, wxBuiltSpare;
+    /** The weather card shows the next 24 hours instead of the 5 days. Kept across render(), not saved. */
+    private boolean weatherHourly;
+    private PageSlide wxSlide;
 
     private FrameLayout root;
     private LinearLayout content;           // swapped by render()
@@ -2820,6 +2823,15 @@ public class MainActivity extends Activity {
             }
             c.addView(strip);
         }
+        // Tap: the card slides (right to left) to the next 24 hours and back (left to right).
+        final View hb = w.hours.length > 0 && !editMode ? hourlyBody(w, frame) : null;
+        if (hb != null) {
+            if (weatherHourly) {
+                frame.removeView(c);
+                frame.addView(hb, new FrameLayout.LayoutParams(-1, -1));
+            }
+            frame.setOnClickListener(v -> toggleWeather(frame, c, hb));
+        }
         if (fill) {
             // After layout: the two gaps show what is spare. Built at the compact sizes (g == 0) they give the card's
             // natural height; from then on the spare is the card's height minus that. Rebuild only when it really
@@ -2827,7 +2839,7 @@ public class MainActivity extends Activity {
             final boolean compact = g == 0f;
             frame.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
                 int h = b - t;
-                if (h <= 0) return;
+                if (h <= 0 || c.getParent() != frame) return;   // the hourly view has no gaps to measure
                 if (compact) {
                     int base = h - gap1.getHeight() - gap2.getHeight();
                     if (wxBaseH < 0 || Math.abs(base - wxBaseH) > dp(4)) wxBaseH = base;
@@ -2840,6 +2852,68 @@ public class MainActivity extends Activity {
             });
         }
         return frame;
+    }
+
+    private void toggleWeather(FrameLayout frame, View daily, View hourly) {
+        boolean toHourly = daily.getParent() == frame;
+        View from = toHourly ? daily : hourly, to = toHourly ? hourly : daily;
+        if (from.getParent() != frame) return;
+        if (wxSlide != null) wxSlide.finish();
+        weatherHourly = toHourly;
+        int fh = frame.getHeight();   // both views are as tall as the card was, so it does not jump
+        PageSlide s = PageSlide.begin(frame, from, toHourly ? 1 : -1, true);
+        frame.removeView(from);
+        frame.addView(to, new FrameLayout.LayoutParams(-1, fh > 0 ? fh : -1));
+        if (s == null) return;
+        wxSlide = s;
+        s.start(to, () -> { if (wxSlide == s) wxSlide = null; });
+    }
+
+    /** The next 24 hours: a title and a row of hour chips that scrolls sideways. A tap anywhere goes back to the days. */
+    private View hourlyBody(Weather.Report w, FrameLayout frame) {
+        LinearLayout c = glassCard();
+        c.setBackground(null);
+        boolean sh = shortScreen();
+        TextView title = Views.text(this, store.place.isEmpty() ? "24 השעות הקרובות" : "24 השעות הקרובות · " + store.place, 15, pal.text, true);
+        title.setSingleLine(true);
+        title.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        shadow(title);
+        c.addView(title, new LinearLayout.LayoutParams(-1, -2));
+        c.addView(new View(this), new LinearLayout.LayoutParams(1, 0, 1));
+        android.widget.HorizontalScrollView hsv = new android.widget.HorizontalScrollView(this);
+        hsv.setHorizontalScrollBarEnabled(false);
+        hsv.setOverScrollMode(View.OVER_SCROLL_NEVER);
+        LinearLayout row = new LinearLayout(this);
+        row.setBaselineAligned(false);
+        for (int i = 0; i < w.hours.length; i++) {
+            Weather.Hour h = w.hours[i];
+            LinearLayout col = column();
+            col.setGravity(Gravity.CENTER_HORIZONTAL);
+            col.setPadding(dp(4), dp(sh ? 4 : 10), dp(4), dp(sh ? 4 : 10));
+            col.setBackground(Glass.chip(pal, dp(14), density()));
+            TextView tl = centered(Views.text(this, i == 0 ? "עכשיו" : h.time.substring(11, 16), sh ? 12 : 14, pal.text, true));
+            shadow(tl);
+            col.addView(tl);
+            int ic = sh ? 28 : 38;
+            ImageView img = Views.icon3d(this, Weather.icon3d(h), ic);
+            LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(dp(ic), dp(ic));
+            ilp.topMargin = dp(sh ? 2 : 6);
+            ilp.bottomMargin = dp(sh ? 2 : 6);
+            col.addView(img, ilp);
+            col.addView(centered(Views.text(this, Math.round(h.temp) + "°", sh ? 16 : 19, pal.text, true)));
+            TextView rain = centered(Views.text(this, h.rain >= 0 ? h.rain + "%" : " ", sh ? 11 : 13, 0xFF5AA9FF, false));
+            col.addView(rain);
+            LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(dp(sh ? 54 : 64), -2);
+            if (i > 0) clp.setMarginStart(dp(6));
+            row.addView(col, clp);
+        }
+        // The scroll view takes the touch, so the tap and the long press are on the row it holds.
+        row.setOnClickListener(v -> frame.performClick());
+        row.setOnLongClickListener(v -> frame.performLongClick());
+        hsv.addView(row, new FrameLayout.LayoutParams(-2, -2));
+        c.addView(hsv, new LinearLayout.LayoutParams(-1, -2));
+        c.addView(new View(this), new LinearLayout.LayoutParams(1, 0, 1));
+        return c;
     }
 
     private static int lerp(int a, int b, float t) {
@@ -2954,7 +3028,7 @@ public class MainActivity extends Activity {
 
     private void ensureWeather(boolean force) {
         if (store.city.isEmpty() || weatherLoading) return;
-        boolean stale = weather == null || System.currentTimeMillis() - weather.fetchedAt > WEATHER_MS;
+        boolean stale = weather == null || weather.hours.length == 0 || System.currentTimeMillis() - weather.fetchedAt > WEATHER_MS;
         if (!force && !stale) return;
         weatherLoading = true;
         bg.execute(() -> {
