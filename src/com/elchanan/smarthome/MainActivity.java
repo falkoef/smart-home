@@ -1737,7 +1737,7 @@ public class MainActivity extends Activity {
         c.setBackground(Glass.card(pal, dp(tilesBig ? 22 : 16), density()));
         LinearLayout head = new LinearLayout(this);
         head.setGravity(Gravity.CENTER_VERTICAL);
-        c.icon = Views.icon3d(this, "vacuum", 36);
+        c.icon = Views.icon3d(this, vacIcon(), 36);
         head.addView(c.icon);
         c.head = head;
         c.headGap = new View(this);
@@ -1811,8 +1811,58 @@ public class MainActivity extends Activity {
             if (!editMode) enterEdit();
             return true;
         });
+        c.setOnClickListener(v -> {
+            if (editMode) pickVacuumIcon();   // like a switch tile: a tap in edit mode picks the icon
+        });
         Dragger.attach(c, "t:" + Model.VACUUM_TILE, () -> editMode, this::onDrop);
         return c;
+    }
+
+    /** The vacuum's icon: the white robot (default) or the same robot in black, chosen in edit mode. */
+    private String vacIcon() {
+        UiStore.Override o = store.overrides.get(Model.VACUUM_TILE);
+        return o != null && Model.VACUUM_BLACK.equals(o.icon) ? Model.VACUUM_BLACK : "vacuum";
+    }
+
+    /** Edit mode, tap on the vacuum tile: white or black. */
+    private void pickVacuumIcon() {
+        LinearLayout box = column();
+        box.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+        box.setPadding(dp(20), dp(18), dp(20), dp(4));
+        TextView title = Views.text(this, "אייקון השואב", 20, 0xFF202124, true);
+        title.setTextAlignment(View.TEXT_ALIGNMENT_VIEW_START);
+        box.addView(title, new LinearLayout.LayoutParams(-1, -2));
+        LinearLayout row = new LinearLayout(this);
+        box.addView(row, topLp(-1, -2, dp(14)));
+        final AlertDialog[] dlg = new AlertDialog[1];
+        String cur = vacIcon();
+        String[][] opts = {{"vacuum", "לבן"}, {Model.VACUUM_BLACK, "שחור"}};
+        for (String[] o : opts) {
+            LinearLayout cell = column();
+            cell.setGravity(Gravity.CENTER);
+            cell.setPadding(dp(8), dp(10), dp(8), dp(10));
+            if (o[0].equals(cur)) cell.setBackground(Views.shape(0x331E66F5, 0xFF1E66F5, dp(2), dp(14)));
+            ImageView iv = Views.icon3d(this, o[0], 72);
+            cell.addView(iv);
+            TextView t = Views.text(this, o[1], 15, 0xFF202124, true);
+            t.setGravity(Gravity.CENTER);
+            cell.addView(t, topLp(-2, -2, dp(6)));
+            cell.setContentDescription("אייקון שואב " + o[1]);
+            cell.setOnClickListener(v -> {
+                if (Model.VACUUM_BLACK.equals(o[0])) store.override(Model.VACUUM_TILE).icon = Model.VACUUM_BLACK;
+                else store.overrides.remove(Model.VACUUM_TILE);
+                store.save();
+                if (dlg[0] != null) dlg[0].dismiss();
+                render();
+            });
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, -2, 1);
+            lp.setMargins(dp(6), 0, dp(6), 0);
+            row.addView(cell, lp);
+        }
+        dlg[0] = new AlertDialog.Builder(this, android.R.style.Theme_Material_Light_Dialog_Alert)
+                .setView(box)
+                .setNegativeButton("ביטול", null)
+                .show();
     }
 
     /** A pill button: icon over the label ("התחלה" in gold). VacuumCard hides the label when the cell is narrow. */
@@ -5119,7 +5169,7 @@ public class MainActivity extends Activity {
         c.addView(wsec, cardLp());
 
         LinearLayout dsec = section("מכשירים");
-        if (vac.shown()) dsec.addView(manageRow("vacuum", "שואב", vac.name.isEmpty() ? vac.model : vac.name, store.hiddenTiles, Model.VACUUM_TILE));
+        if (vac.shown()) dsec.addView(manageRow(vacIcon(), "שואב", vac.name.isEmpty() ? vac.model : vac.name, store.hiddenTiles, Model.VACUUM_TILE));
         List<Model.Tile> all = allTiles();
         if (all.isEmpty()) {
             dsec.addView(Views.text(this, client == null ? "אין חיבור ל-Tuya Cloud." : (loading ? "טוען…"

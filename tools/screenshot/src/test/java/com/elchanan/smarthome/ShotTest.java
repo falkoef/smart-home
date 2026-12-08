@@ -55,6 +55,21 @@ public class ShotTest {
     @Test public void vacuumManyErrorTablet() throws Exception { extraSwitches = 4; vacError = "יש להתחבר מחדש"; vacBattery = 15; run("iw-w960dp-h520dp-land-xhdpi", 1920, 1040, "vacuum_many_error_tablet8"); }
     boolean editShot;
     String themeShot;
+    boolean vacBlack;
+    @Test public void vacuumBlackTablet() throws Exception { vacBlack = true; run("iw-w960dp-h520dp-land-xhdpi", 1920, 1040, "vacuum_black_tablet8"); }
+    /** Edit mode, tap on the vacuum tile: the white / black choice. */
+    @Test public void vacuumIconPicker() throws Exception {
+        MainActivity a = sample("iw-w392dp-h850dp-port-xxhdpi");
+        java.lang.reflect.Method sm = MainActivity.class.getDeclaredMethod("showMain", boolean.class);
+        sm.setAccessible(true); sm.invoke(a, false);
+        java.lang.reflect.Method pm = MainActivity.class.getDeclaredMethod("pickVacuumIcon");
+        pm.setAccessible(true); pm.invoke(a);
+        ShadowLooper.idleMainLooper();
+        android.app.Dialog d = org.robolectric.shadows.ShadowDialog.getLatestDialog();
+        View dv = d.getWindow().getDecorView();
+        dv.measure(View.MeasureSpec.makeMeasureSpec(1000, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(2000, View.MeasureSpec.AT_MOST));
+        snap(dv, 1000, dv.getMeasuredHeight(), "vacuum_icon_picker");
+    }
     @Test public void vacuumLightTablet() throws Exception { themeShot = "light"; run("iw-w960dp-h520dp-land-xhdpi", 1920, 1040, "vacuum_light_tablet8"); }
     @Test public void vacuumEditTablet() throws Exception { editShot = true; run("iw-w960dp-h520dp-land-xhdpi", 1920, 1040, "vacuum_edit_tablet8"); }
     @Test public void vacuumManyEditTablet() throws Exception { editShot = true; extraSwitches = 4; run("iw-w960dp-h520dp-land-xhdpi", 1920, 1040, "vacuum_many_edit_tablet8"); }
@@ -774,6 +789,7 @@ public class ShotTest {
         MainActivity a = sample(q);
         java.lang.reflect.Method sm = MainActivity.class.getDeclaredMethod("showMain", boolean.class);
         sm.setAccessible(true); sm.invoke(a, false);
+        if (vacBlack) { ((UiStore) get(a, "store")).override(Model.VACUUM_TILE).icon = Model.VACUUM_BLACK; sm.invoke(a, false); }
         if (themeShot != null) { ((UiStore) get(a, "store")).theme = themeShot; set(a, "pal", Palette.of(themeShot)); sm.invoke(a, false); }
         if (editShot) { java.lang.reflect.Method em = MainActivity.class.getDeclaredMethod("enterEdit"); em.setAccessible(true); em.invoke(a); }
         View root = (View) get(a, "root");

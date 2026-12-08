@@ -49,6 +49,8 @@ final class Model {
      */
     /** Tile id of the Xiaomi robot vacuum in the tile order (a switch tile id is "deviceId/code"). */
     static final String VACUUM_TILE = "vacuum";
+    /** The black vacuum icon, a choice stored as the vacuum tile's icon override (white is the default). */
+    static final String VACUUM_BLACK = "vacuum_black";
 
     /**
      * Where the vacuum tile goes among the shown switch tiles: before the first tile that comes after it in the

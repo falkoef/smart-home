@@ -334,9 +334,19 @@ ICONS["w_fog"] = [
     P(rrect(10, 41, 28, 3.5, 1.75), "#C3CCD8", .8),
 ]
 
-def _vacuum(cx=24, cy=24, rx=20, ry=8.5, h=9, tx=4.5):
-    """The white robot vacuum (X20+) in 3/4 view, facing left: the dark front bumper on the left, the lidar
-    turret toward the back on the right."""
+def _vacuum(black=False, cx=24, cy=24, rx=20, ry=8.5, h=9, tx=4.5):
+    """The robot vacuum (X20+) in 3/4 view, facing left: the dark front bumper on the left, the lidar turret
+    toward the back on the right. White like the X20+, or the same robot in black (a choice in the app)."""
+    if black:
+        wall = ((0, "#121418"), (.3, "#3E444E"), (.6, "#1A1D22"), (.85, "#2E333A"), (1, "#0F1114"))
+        bump = ((0, "#07080A"), (.5, "#000000"), (1, "#0B0C0F"))
+        seam, top_c, rim, hl = "#5E6673", ((0, "#5C636E"), (.5, "#252930"), (1, "#101215")), "#A9B2BF", .12
+        tur_wall, tur_top = ((0, "#0E1013"), (.5, "#3A4049"), (1, "#0C0E10")), ((0, "#4A505A"), (1, "#15171B"))
+    else:
+        wall = ((0, "#C9CED6"), (.3, "#F4F6F9"), (.65, "#D3D8DF"), (1, "#8E96A2"))
+        bump = ((0, "#3A404A"), (.5, "#20242A"), (1, "#2C3138"))
+        seam, top_c, rim, hl = "#7C8591", ((0, "#FFFFFF"), (.6, "#E6E9EE"), (1, "#BCC3CD")), "#FFFFFF", .25
+        tur_wall, tur_top = ((0, "#2B3038"), (.4, "#555C67"), (1, "#22262C")), ((0, "#FFFFFF"), (1, "#C7CDD6"))
     x0 = cx - rx
     def arc(t0, t1, dy, n=14):
         return [(cx + rx * math.cos(math.radians(t0 + (t1 - t0) * i / n)),
@@ -349,20 +359,21 @@ def _vacuum(cx=24, cy=24, rx=20, ry=8.5, h=9, tx=4.5):
     return [
         P(ellipse(cx, cy + h + 4.5, rx, 3.4), "#000000", .32),
         P(f"M{x0},{cy}v{h}a{rx},{ry} 0 0 0 {2*rx},0v{-h}z",
-          lin(x0, 0, x0 + 2*rx, 0, (0, "#C9CED6"), (.3, "#F4F6F9"), (.65, "#D3D8DF"), (1, "#8E96A2"))),
-        P(bumper, lin(x0, 0, cx - 6, 0, (0, "#3A404A"), (.5, "#20242A"), (1, "#2C3138"))),
+          lin(x0, 0, x0 + 2*rx, 0, *wall)),
+        P(bumper, lin(x0, 0, cx - 6, 0, *bump)),
         S(poly(arc(176, 134, 2.8, 10)), "#9FB4C8", .7, .6),
-        S(f"M{x0+.6},{cy+h-.4}a{rx-.6},{ry-.3} 0 0 0 {2*rx-1.2},0", "#7C8591", 1.1, .9),
-        P(ellipse(cx, cy, rx, ry), rad(cx - 8, cy - 4, 26, (0, "#FFFFFF"), (.6, "#E6E9EE"), (1, "#BCC3CD"))),
-        S(f"M{x0+.3},{cy}a{rx-.3},{ry} 0 0 1 {2*rx-.6},0a{rx-.3},{ry} 0 0 1 {-(2*rx-.6)},0", "#FFFFFF", .9, .55),
-        P(ellipse(cx - 8, cy - 2.6, 7, 2), HL, .25),
+        S(f"M{x0+.6},{cy+h-.4}a{rx-.6},{ry-.3} 0 0 0 {2*rx-1.2},0", seam, 1.1, .9),
+        P(ellipse(cx, cy, rx, ry), rad(cx - 8, cy - 4, 26, *top_c)),
+        S(f"M{x0+.3},{cy}a{rx-.3},{ry} 0 0 1 {2*rx-.6},0a{rx-.3},{ry} 0 0 1 {-(2*rx-.6)},0", rim, .9, .55),
+        P(ellipse(cx - 8, cy - 2.6, 7, 2), HL, hl),
         P(f"M{tc-7},{cy-5}v4.2a7,2.9 0 0 0 14,0v-4.2z",
-          lin(tc - 7, 0, tc + 7, 0, (0, "#2B3038"), (.4, "#555C67"), (1, "#22262C"))),
-        P(ellipse(tc, cy - 5, 7, 2.9), rad(tc - 3, cy - 6, 8, (0, "#FFFFFF"), (1, "#C7CDD6"))),
-        S(f"M{tc-6.8},{cy-5}a6.8,2.8 0 0 1 13.6,0a6.8,2.8 0 0 1 -13.6,0", "#FFFFFF", .8, .5),
+          lin(tc - 7, 0, tc + 7, 0, *tur_wall)),
+        P(ellipse(tc, cy - 5, 7, 2.9), rad(tc - 3, cy - 6, 8, *tur_top)),
+        S(f"M{tc-6.8},{cy-5}a6.8,2.8 0 0 1 13.6,0a6.8,2.8 0 0 1 -13.6,0", rim, .8, .5),
     ]
 
 ICONS["vacuum"] = _vacuum()
+ICONS["vacuum_black"] = _vacuum(black=True)
 
 
 PICKER = ["bulb", "ceiling", "lamp", "switch", "bed", "sofa", "kitchen", "dining", "bath", "plant", "plug",
@@ -455,7 +466,7 @@ def main():
     here = os.path.dirname(os.path.abspath(__file__))
     root = os.path.dirname(here)
     dr = os.path.join(root, "res", "drawable")
-    names = PICKER + ["vacuum", "w_partly", "w_cloud", "w_rain", "w_snow", "w_bolt", "w_fog"]
+    names = PICKER + ["vacuum", "vacuum_black", "w_partly", "w_cloud", "w_rain", "w_snow", "w_bolt", "w_fog"]
     for n in names:
         with open(os.path.join(dr, f"ic3_{n}.xml"), "w") as f:
             f.write(vector_xml(ICONS[n]))
