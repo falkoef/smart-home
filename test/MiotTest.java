@@ -106,6 +106,10 @@ public class MiotTest {
 
         check(MiotClient.phase("מנקה") == 1 && MiotClient.phase("שוטף") == 1 && MiotClient.phase("מושהה") == 2
                 && MiotClient.phase("בטעינה") == 0 && MiotClient.phase("") == 0, "phase from status");
+        check(MiotClient.phase("ממתין", 2, 999999) == 2 && MiotClient.phase("ממתין", -1, 0) == 0
+                && MiotClient.phase("בטעינה", 1, 5000) == 1 && MiotClient.phase("בטעינה", 1, 60000) == 0
+                && MiotClient.phase("מנקה", 2, 0) == 1, "phase with the expected state");
+        check("מושהה".equals(MiotClient.hebrewStatus("Mopping Paused")), "paused wins over mopping");
         check("מושהה".equals(MiotClient.hebrewStatus("Cleaning Paused")), "paused wins over cleaning");
         check(MiotClient.Spec.fromJson(new JSONObject("{\"sS\":2,\"sP\":1}")) == null, "old cache without pause keys is dropped");
         String withPause = SPEC.replace("stop-sweeping", "pause-sweeping");

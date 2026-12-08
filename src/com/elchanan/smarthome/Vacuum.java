@@ -37,6 +37,9 @@ final class Vacuum {
     volatile String error;
     /** A command (start / dock) is in flight: the buttons dim. A background poll never sets this. */
     volatile boolean busy;
+    /** What the last successful command should lead to (see MiotClient.phase) and when it was sent. */
+    private volatile int expected = -1;
+    private volatile long expectedAt;
     private volatile boolean polling;
     private volatile boolean authFailed;
 
@@ -61,6 +64,11 @@ final class Vacuum {
     }
 
     // ---- state the UI asks about ----
+
+    /** 0 start, 1 cleaning (stop button), 2 paused (continue button). */
+    int phase() {
+        return MiotClient.phase(status, expected, System.currentTimeMillis() - expectedAt);
+    }
 
     boolean signedIn() {
         return client != null && client.signedIn();
@@ -193,6 +201,8 @@ final class Vacuum {
             } else if (s.canDock()) client.action(did, s.dockS, s.dockA);
             else if (s.canStop()) client.action(did, s.stopS, s.stopA);
             else throw new MiotClient.ApiException("spec", "המודל לא מדווח על פעולת עצירה או חזרה לתחנה", false);
+            expected = kind == 0 ? 1 : kind == 2 ? 2 : -1;
+            expectedAt = System.currentTimeMillis();
             Thread.sleep(2500);   // the cleaner takes a moment to change state
             readState();
         });
@@ -273,6 +283,9 @@ final class Vacuum {
         if (s.hasStatus()) {
             Object v = client.prop(did, s.statusS, s.statusP);
             status = v instanceof Number ? s.statusText(((Number) v).intValue()) : "";
+            int base = MiotClient.phase(status);
+            if (expected == 2 && base != 2 && !"ממתין".equals(status)) expected = -1;   // it moved on (cleaning, docked)
+            if (expected == 1 && base == 1) expected = -1;                              // confirmed
         }
         if (!s.usable()) throw new MiotClient.ApiException("spec", "לא נמצאו בקרות במפרט: " + join(", ", s.missing()), false);
     }

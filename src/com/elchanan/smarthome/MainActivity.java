@@ -1789,7 +1789,7 @@ public class MainActivity extends Activity {
         if ((sp == null || sp.usable()) && !RELOGIN.equals(vac.error)) {
             LinearLayout row = new LinearLayout(this);
             boolean live = !vac.busy && !editMode;
-            int phase = MiotClient.phase(vac.status);
+            int phase = vac.phase();
             boolean canHalt = sp == null || sp.canHalt();
             if (phase == 1 && canHalt) {
                 c.go = vacButton("stop", "עצירה", 0xFFD93025);

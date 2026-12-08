@@ -513,8 +513,8 @@ final class MiotClient {
         if (s.contains("go") && s.contains("charg") || s.contains("return") || s.contains("back")) return "חוזר לתחנה";
         if (s.contains("complete") || s.contains("full")) return "טעון";
         if (s.contains("charg")) return "בטעינה";
-        if (s.contains("mop")) return "שוטף";
         if (s.contains("pause")) return "מושהה";
+        if (s.contains("mop")) return "שוטף";
         if (s.contains("sweep") || s.contains("clean") || s.contains("vacuum")) return "מנקה";
         if (s.contains("idle") || s.contains("stand")) return "ממתין";
         if (s.contains("dock")) return "בתחנה";
@@ -528,6 +528,18 @@ final class MiotClient {
         if ("מנקה".equals(status) || "שוטף".equals(status)) return 1;
         if ("מושהה".equals(status)) return 2;
         return 0;
+    }
+
+    /**
+     * The phase with what we just did: after "stop" the robot may report idle (a model without pause-sweeping), and after
+     * "start" it may still report the old state for a few seconds. expected: -1 none, 1 cleaning (valid for 25 s), 2 paused
+     * (kept while the status reads idle or paused).
+     */
+    static int phase(String status, int expected, long ageMs) {
+        int base = phase(status);
+        if (expected == 2 && base == 0 && "ממתין".equals(status)) return 2;
+        if (expected == 1 && base == 0 && ageMs < 25000) return 1;
+        return base;
     }
 
     // ---- HTTP ----
