@@ -60,8 +60,6 @@ public class MainActivity extends Activity {
     };
     static final String NO_ROOM = "ללא חדר";
     static final long REFRESH_MS = 60_000, WEATHER_MS = 30 * 60_000;
-    /** Pref (encrypted with SecretStore, in "smarthome", never in the backup) holding the user's Google Weather API key. */
-    private static final String PREF_GOOGLE_WX = "google_weather_key";
     /** How often an open app checks for a new build, and how long a failed/cancelled build is left alone. */
     static final long UPDATE_CHECK_MS = 55_000, UPDATE_RETRY_MS = 6 * 60 * 60_000;
     static final String[] DAY_LETTERS = {"א׳", "ב׳", "ג׳", "ד׳", "ה׳", "ו׳", "ש׳"};
@@ -2779,7 +2777,8 @@ public class MainActivity extends Activity {
         tcol.addView(title, new LinearLayout.LayoutParams(-1, -2));
         String label = Weather.label(w.code);
         if (!label.isEmpty()) {
-            TextView cond = Views.text(this, label, lerp(sh ? 13 : 14, 16, g), pal.sub, false);
+            // MET Norway's licence (CC BY 4.0) asks for credit next to the data
+            TextView cond = Views.text(this, Weather.SRC_METNO.equals(w.source) ? label + " · MET Norway" : label, lerp(sh ? 13 : 14, 16, g), pal.sub, false);
             cond.setTextAlignment(View.TEXT_ALIGNMENT_VIEW_START);
             shadow(cond);
             tcol.addView(cond, new LinearLayout.LayoutParams(-1, -2));
@@ -3058,8 +3057,7 @@ public class MainActivity extends Activity {
                     lon = found.lon;
                 }
                 final Weather.Place geo = found;
-                String gkey = Weather.SRC_GOOGLE.equals(store.weatherProvider) ? SecretStore.loadValue(prefs, PREF_GOOGLE_WX) : "";
-                Weather.Report r = Weather.fetch(lat, lon, gkey);
+                Weather.Report r = Weather.fetch(lat, lon, store.weatherProvider);
                 ui.post(() -> {
                     if (geo != null) {
                         store.lat = geo.lat;
@@ -4606,144 +4604,51 @@ public class MainActivity extends Activity {
     /** Which provider the data on screen came from, for the settings page. */
     private String weatherSourceText() {
         if (weather == null) return "";
-        if (Weather.SRC_GOOGLE.equals(weather.source)) return "הנתונים מוצגים מ-Google.";
+        String name = Weather.SRC_METNO.equals(weather.source) ? "MET Norway" : "Open-Meteo";
         if (!weather.note.isEmpty()) {
-            String n = weather.note.length() > 160 ? weather.note.substring(0, 160) + "…" : weather.note;
-            return "Google לא החזיר נתונים, ולכן מוצג Open-Meteo. הסיבה: " + n;
+            String n = weather.note.length() > 200 ? weather.note.substring(0, 200) + "…" : weather.note;
+            return "הספק שנבחר נכשל, ולכן מוצג " + name + ". הסיבה: " + n;
         }
-        return "הנתונים מוצגים מ-Open-Meteo.";
+        return "הנתונים מוצגים מ-" + name + ".";
     }
 
-    /** Settings > weather: choose the forecast source; Google needs the user's own API key (stored encrypted, tested before it is saved). */
+    /** Settings > weather: choose the forecast source (both free, no key); the other one is the fallback when it fails. */
     private void addWeatherSource(LinearLayout wx) {
         TextView head = Views.text(this, "מקור התחזית", 13, pal.text, true);
         head.setPadding(0, dp(20), 0, dp(6));
         wx.addView(head);
-        final boolean[] google = {Weather.SRC_GOOGLE.equals(store.weatherProvider)};
-        final boolean[] haveKey = {!SecretStore.loadValue(prefs, PREF_GOOGLE_WX).isEmpty()};
+        final boolean[] metno = {Weather.SRC_METNO.equals(store.weatherProvider)};
         LinearLayout row = new LinearLayout(this);
         row.setOrientation(LinearLayout.HORIZONTAL);
-        final TextView om = schoolChip("Open-Meteo", !google[0]), gc = schoolChip("Google", google[0]);
+        final TextView om = schoolChip("Open-Meteo", !metno[0]), mn = schoolChip("MET Norway", metno[0]);
         LinearLayout.LayoutParams lp1 = new LinearLayout.LayoutParams(0, -2, 1);
         lp1.setMarginEnd(dp(8));
         row.addView(om, lp1);
-        row.addView(gc, new LinearLayout.LayoutParams(0, -2, 1));
+        row.addView(mn, new LinearLayout.LayoutParams(0, -2, 1));
         wx.addView(row);
-
-        final LinearLayout box = column();
-        box.setVisibility(google[0] ? View.VISIBLE : View.GONE);
-        TextView info = Views.text(this, "ב-Google Weather API צריך מפתח משלכם: מפעילים את Weather API בפרויקט ב-Google Cloud, מחברים חשבון חיוב ויוצרים מפתח API. המפתח נשמר מוצפן במכשיר ולא נכנס לגיבוי. איכות האוויר נשארת מ-Open-Meteo.", 12, pal.sub, false);
-        info.setPadding(0, dp(12), 0, dp(8));
-        box.addView(info);
-        box.addView(Views.text(this, "מפתח API", 13, pal.text, true));
-        EditText key = input("", true);
-        key.setHint(haveKey[0] ? "שמור ומוצפן. השאירו ריק כדי לא לשנות" : "");
-        key.setTextDirection(View.TEXT_DIRECTION_LTR);
-        box.addView(withRevealToggle(key));
-        Button test = primary("בדיקה ושמירה");
-        box.addView(test, topLp(-1, dp(50), dp(12)));
-        Button clear = secondary("מחיקת המפתח");
-        box.addView(clear, topLp(-1, dp(46), dp(8)));
-        wx.addView(box);
-
+        TextView info = Views.text(this, "שני הספקים חינמיים ובלי מפתח. אם הספק שנבחר לא עונה, האפליקציה עוברת לשני ומציגה כאן את הסיבה. איכות האוויר תמיד מ-Open-Meteo. נתוני MET Norway ברישיון CC BY 4.0.", 12, pal.sub, false);
+        info.setPadding(0, dp(12), 0, 0);
+        wx.addView(info);
         final TextView status = Views.text(this, weatherSourceText(), 13, pal.sub, false);
         status.setPadding(0, dp(10), 0, 0);
         wx.addView(status);
-
-        final Runnable refetch = () -> {
+        View.OnClickListener pick = v -> {
+            boolean toMetno = v == mn;
+            if (toMetno == metno[0]) return;
+            metno[0] = toMetno;
+            store.weatherProvider = toMetno ? Weather.SRC_METNO : Weather.SRC_OPEN_METEO;
+            om.setBackground(toMetno ? Glass.chip(pal, dp(20), density()) : Glass.accentPill(pal, dp(20), density()));
+            om.setTextColor(toMetno ? pal.text : Color.WHITE);
+            mn.setBackground(toMetno ? Glass.accentPill(pal, dp(20), density()) : Glass.chip(pal, dp(20), density()));
+            mn.setTextColor(toMetno ? Color.WHITE : pal.text);
+            status.setText("מרענן מ-" + (toMetno ? "MET Norway" : "Open-Meteo") + "…");
             weather = null;
             store.weatherJson = "";
             store.save();
             ensureWeather(true);
         };
-        om.setOnClickListener(v -> {
-            if (!google[0]) return;
-            google[0] = false;
-            store.weatherProvider = Weather.SRC_OPEN_METEO;
-            om.setBackground(Glass.accentPill(pal, dp(20), density()));
-            om.setTextColor(Color.WHITE);
-            gc.setBackground(Glass.chip(pal, dp(20), density()));
-            gc.setTextColor(pal.text);
-            box.setVisibility(View.GONE);
-            status.setTextColor(pal.sub);
-            status.setText("יוצג Open-Meteo.");
-            refetch.run();
-        });
-        gc.setOnClickListener(v -> {
-            if (google[0]) return;
-            google[0] = true;
-            gc.setBackground(Glass.accentPill(pal, dp(20), density()));
-            gc.setTextColor(Color.WHITE);
-            om.setBackground(Glass.chip(pal, dp(20), density()));
-            om.setTextColor(pal.text);
-            box.setVisibility(View.VISIBLE);
-            status.setTextColor(pal.sub);
-            status.setText(haveKey[0] ? "" : "עד שיישמר מפתח תקין מוצג Open-Meteo.");
-            store.weatherProvider = Weather.SRC_GOOGLE;
-            if (haveKey[0]) refetch.run(); else store.save();
-        });
-        clear.setOnClickListener(v -> {
-            try {
-                SecretStore.saveValue(prefs, PREF_GOOGLE_WX, "");
-            } catch (Exception ignored) { }
-            haveKey[0] = false;
-            key.setText("");
-            key.setHint("");
-            status.setTextColor(pal.sub);
-            status.setText("המפתח נמחק. מוצג Open-Meteo.");
-            refetch.run();
-        });
-        test.setOnClickListener(v -> {
-            String typed = key.getText().toString().trim();
-            final String k = typed.isEmpty() ? SecretStore.loadValue(prefs, PREF_GOOGLE_WX) : typed;
-            if (k.isEmpty()) {
-                status.setTextColor(pal.error);
-                status.setText("צריך להדביק מפתח API.");
-                return;
-            }
-            if (store.lat == 0 && store.lon == 0) {
-                status.setTextColor(pal.error);
-                status.setText("קודם שמרו עיר (למעלה), כדי שאוכל לבדוק את המפתח מול מיקום אמיתי.");
-                return;
-            }
-            test.setEnabled(false);
-            status.setTextColor(pal.sub);
-            status.setText("בודק מול Google…");
-            final double lat = store.lat, lon = store.lon;
-            bg.execute(() -> {
-                try {
-                    Weather.Report probe = GoogleWeather.fetch(lat, lon, k);   // throws with Google's own message when it is not usable
-                    if (probe.hours.length == 0 || probe.days.length == 0) throw new Exception("התשובה לא כללה תחזית שעתית או יומית");
-                    try {
-                        SecretStore.saveValue(prefs, PREF_GOOGLE_WX, k);
-                    } catch (Exception e) {
-                        ui.post(() -> {
-                            test.setEnabled(true);
-                            status.setTextColor(pal.error);
-                            status.setText("לא הצלחתי להצפין את המפתח במכשיר הזה, ולכן לא שמרתי אותו: " + e);
-                        });
-                        return;
-                    }
-                    ui.post(() -> {
-                        test.setEnabled(true);
-                        haveKey[0] = true;
-                        key.setText("");
-                        key.setHint("שמור ומוצפן. השאירו ריק כדי לא לשנות");
-                        store.weatherProvider = Weather.SRC_GOOGLE;
-                        status.setTextColor(pal.sub);
-                        status.setText("המפתח תקין ונשמר. התחזית תתעדכן מ-Google.");
-                        refetch.run();
-                    });
-                } catch (Exception e) {
-                    ui.post(() -> {
-                        test.setEnabled(true);
-                        status.setTextColor(pal.error);
-                        String m = String.valueOf(e.getMessage());
-                        status.setText("Google דחה את הבקשה, והמפתח לא נשמר: " + (m.length() > 200 ? m.substring(0, 200) + "…" : m));
-                    });
-                }
-            });
-        });
+        om.setOnClickListener(pick);
+        mn.setOnClickListener(pick);
     }
 
     /** Settings > device management: every tile and widget with a show/hide switch. */

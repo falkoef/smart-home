@@ -53,7 +53,7 @@ final class UiStore {
     String acHub = "", acRemote = "";   // Tuya ids of the IR hub and the AC remote, found once and cached
     String weatherJson = "";
     long weatherAt;
-    /** Forecast source (added in schema 1 as an optional key, default Open-Meteo). The Google API key is not here: it lives encrypted in the "smarthome" prefs. */
+    /** Forecast source (added in schema 1 as an optional key): Open-Meteo (default) or MET Norway. */
     String weatherProvider = Weather.SRC_OPEN_METEO;
     /** Screen saver with the Google Photos slideshow (added in schema 1 as an optional key: default on). */
     boolean saverOn = true;
@@ -115,7 +115,7 @@ final class UiStore {
             lat = o.optDouble("lat", 0);
             lon = o.optDouble("lon", 0);
             place = o.optString("place", "");
-            weatherProvider = Weather.SRC_GOOGLE.equals(o.optString("weatherProvider")) ? Weather.SRC_GOOGLE : Weather.SRC_OPEN_METEO;
+            weatherProvider = Weather.SRC_METNO.equals(o.optString("weatherProvider")) ? Weather.SRC_METNO : Weather.SRC_OPEN_METEO;
             strings(o.optJSONArray("tileOrder"), tileOrder);
             List<String> w = new ArrayList<>();
             strings(o.optJSONArray("widgetOrder"), w);

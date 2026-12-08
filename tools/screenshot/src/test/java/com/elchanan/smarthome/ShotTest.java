@@ -47,8 +47,10 @@ public class ShotTest {
     /** A taller tablet (1920x1200 px at 320 dpi = 960x600 dp, kiosk with no system bars): the side column has spare height. */
     @Test public void tabletTall() throws Exception { run("iw-w960dp-h600dp-land-xhdpi", 1920, 1200, "tablet_tall"); }
     /** A phone in portrait, to check that the narrow layout (shared code) still works. */
-    boolean wxHourly;
+    boolean wxHourly, wxMetno;
     /** Weather card after a tap: the next 24 hours. */
+    @Test public void weatherMetnoTablet() throws Exception { wxMetno = true; run("iw-w960dp-h520dp-land-xhdpi", 1920, 1040, "weather_metno_tablet8"); }
+    @Test public void weatherMetnoPhone() throws Exception { wxMetno = true; run("iw-w392dp-h850dp-port-xxhdpi", 1176, 2550, "weather_metno_phone"); }
     @Test public void weatherHourlyTablet() throws Exception { wxHourly = true; run("iw-w960dp-h520dp-land-xhdpi", 1920, 1040, "weather_hourly_tablet8"); }
     @Test public void weatherHourlyPhone() throws Exception { wxHourly = true; run("iw-w392dp-h850dp-port-xxhdpi", 1176, 2550, "weather_hourly_phone"); }
     /** Mid-slide stills (the card is half way between the two views) and the end state after a tap, both directions. */
@@ -476,11 +478,11 @@ public class ShotTest {
         pm.setAccessible(true);
         pm.invoke(a, "weather", null); settle(a, w, h);
         snap((View) get(a, "root"), w, h, "settings_weather" + sfx);
-        st.weatherProvider = Weather.SRC_GOOGLE;
-        Weather.Report r = new Weather.Report(); r.temp = 20; r.note = "API key not valid. Please pass a valid API key.";
+        st.weatherProvider = Weather.SRC_METNO;
+        Weather.Report r = new Weather.Report(); r.temp = 20; r.note = "MET Norway: HTTP 429 Too Many Requests";
         set(a, "weather", r);
         pm.invoke(a, "weather", null); settle(a, w, h);
-        snap((View) get(a, "root"), w, h, "settings_weather_google" + sfx);
+        snap((View) get(a, "root"), w, h, "settings_weather_metno" + sfx);
     }
 
     /** The settings menu and some of its pages. */
@@ -699,7 +701,7 @@ public class ShotTest {
             ((UiStore) store).tileOrder.add(d.id + "/switch_1");
         }
         ((UiStore) store).city = "פתח תקווה"; ((UiStore) store).lat = 32; ((UiStore) store).lon = 34; ((UiStore) store).place = "פתח תקווה";
-        Weather.Report r = new Weather.Report(); r.temp = 15; r.humidity = 88; r.code = 61; r.aqi = 20; r.fetchedAt = System.currentTimeMillis();
+        Weather.Report r = new Weather.Report(); r.temp = 15; r.humidity = 88; r.code = 61; r.aqi = 20; r.fetchedAt = System.currentTimeMillis(); if (wxMetno) r.source = Weather.SRC_METNO;
         int[] codes = {61,61,61,61,3}; double[] mx = {16,17,15,14,16}, mn = {12,12,10,10,11};
         r.days = new Weather.Day[5];
         for (int i = 0; i < 5; i++) { Weather.Day d = new Weather.Day(); d.date = "2026-12-0" + (6 + i); d.code = codes[i]; d.max = mx[i]; d.min = mn[i]; r.days[i] = d; }

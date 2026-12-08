@@ -11,8 +11,8 @@ import org.json.JSONArray;
 import org.json.JSONObject;
 
 /**
- * Open-Meteo (no API key): geocoding, forecast and air quality. Optionally the forecast comes from the Google Weather API
- * ({@link GoogleWeather}, needs the user's own key), with Open-Meteo as the fallback. Blocking: call off the main thread.
+ * Open-Meteo (no API key): geocoding, forecast and air quality. The forecast can instead come from MET Norway
+ * ({@link MetNo}, also free and keyless); whichever is chosen, the other is the fallback. Blocking: call off the main thread.
  */
 final class Weather {
 
@@ -45,10 +45,10 @@ final class Weather {
         Hour[] hours = new Hour[0];   // the next 24 hours, starting with the current one
         long fetchedAt;
         String source = SRC_OPEN_METEO;   // which provider served the forecast
-        String note = "";                 // why Google was not used when a key is set (empty = nothing to report)
+        String note = "";                 // why the chosen provider was not used (empty = nothing to report)
     }
 
-    static final String SRC_OPEN_METEO = "open-meteo", SRC_GOOGLE = "google";
+    static final String SRC_OPEN_METEO = "open-meteo", SRC_METNO = "metno";
 
     private Weather() {}
 
@@ -65,33 +65,38 @@ final class Weather {
         return p;
     }
 
-    /** The forecast from Google when {@code googleKey} is set (falls back to Open-Meteo and says why in {@code note}), else Open-Meteo. */
-    static Report fetch(double lat, double lon, String googleKey) throws Exception {
+    /**
+     * The forecast from {@code provider} ({@link #SRC_OPEN_METEO} or {@link #SRC_METNO}); when it fails, or answers without
+     * hours or days (which would make every refresh fetch again), the other one is used and {@code note} says why.
+     * Throws only when both fail.
+     */
+    static Report fetch(double lat, double lon, String provider) throws Exception {
+        boolean metnoFirst = SRC_METNO.equals(provider);
         Report r = null;
         String note = "";
-        if (googleKey != null && !googleKey.isEmpty()) {
+        for (int i = 0; i < 2 && r == null; i++) {
+            boolean metno = (i == 0) == metnoFirst;
             try {
-                r = GoogleWeather.fetch(lat, lon, googleKey);
-                // A 200 answer in a shape we could not read: treat as a failure, or every refresh would call Google again.
-                if (r.hours.length == 0 || r.days.length == 0) {
-                    r = null;
-                    note = "Google החזיר תשובה בלי תחזית שעתית או יומית";
-                }
+                Report x = metno ? MetNo.fetch(lat, lon) : openMeteo(lat, lon);
+                if (x.hours.length == 0 || x.days.length == 0) throw new Exception("תשובה בלי תחזית שעתית או יומית");
+                r = x;
             } catch (Exception e) {
-                note = String.valueOf(e.getMessage());
+                String n = (metno ? "MET Norway: " : "Open-Meteo: ") + e.getMessage();
+                note = note.isEmpty() ? n : note + " | " + n;
             }
         }
-        if (r == null) {
-            String loc = location(lat, lon);
-            r = parseForecast(get("https://api.open-meteo.com/v1/forecast?" + loc
-                    + "&current=temperature_2m,relative_humidity_2m,weather_code"
-                    + "&daily=weather_code,temperature_2m_max,temperature_2m_min"
-                    + "&hourly=temperature_2m,weather_code,precipitation_probability,is_day&timezone=auto&forecast_days=5"));
-            r.note = note;
-        }
+        if (r == null) throw new Exception(note);
+        r.note = note;   // empty when the first choice worked
         r.aqi = aqi(lat, lon);   // Open-Meteo for both providers: keyless
         r.fetchedAt = System.currentTimeMillis();
         return r;
+    }
+
+    private static Report openMeteo(double lat, double lon) throws Exception {
+        return parseForecast(get("https://api.open-meteo.com/v1/forecast?" + location(lat, lon)
+                + "&current=temperature_2m,relative_humidity_2m,weather_code"
+                + "&daily=weather_code,temperature_2m_max,temperature_2m_min"
+                + "&hourly=temperature_2m,weather_code,precipitation_probability,is_day&timezone=auto&forecast_days=5"));
     }
 
     static String location(double lat, double lon) {
@@ -287,11 +292,15 @@ final class Weather {
         return 0xFFFF5D5D;
     }
 
+    /** Names the app and where it lives (the public repo), as MET Norway's terms ask; no personal details. */
+    private static final String USER_AGENT = "SmartHome-Android github.com/falkoef/smart-home";
+
     static String get(String url) throws Exception {
         HttpURLConnection c = (HttpURLConnection) new URL(url).openConnection();
         try {
             c.setConnectTimeout(12000);
             c.setReadTimeout(12000);
+            c.setRequestProperty("User-Agent", USER_AGENT);   // MET Norway rejects anonymous clients
             int status = c.getResponseCode();
             InputStream in = status >= 400 ? c.getErrorStream() : c.getInputStream();
             ByteArrayOutputStream bos = new ByteArrayOutputStream();
@@ -303,8 +312,7 @@ final class Weather {
                 String reason = text;
                 try {
                     JSONObject eo = new JSONObject(text);
-                    JSONObject g = eo.optJSONObject("error");   // Google: {"error":{"code":403,"message":"...","status":"..."}}
-                    reason = g != null ? g.optString("message", text) : eo.optString("reason", text);
+                    reason = eo.optString("reason", text);
                 } catch (Exception ignored) { }
                 throw new Exception(reason);
             }
