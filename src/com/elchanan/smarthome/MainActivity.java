@@ -231,6 +231,16 @@ public class MainActivity extends Activity {
             return true;
         }
         if (a == android.view.MotionEvent.ACTION_DOWN || a == android.view.MotionEvent.ACTION_UP) bumpIdle();
+        int swipe = calSwipe(e);
+        if (swipe != 0) {
+            // The finger lifting after a swipe must not also click what is under it.
+            android.view.MotionEvent cancel = android.view.MotionEvent.obtain(e);
+            cancel.setAction(android.view.MotionEvent.ACTION_CANCEL);
+            super.dispatchTouchEvent(cancel);
+            cancel.recycle();
+            calMove(swipe);
+            return true;
+        }
         return super.dispatchTouchEvent(e);
     }
 
@@ -927,8 +937,11 @@ public class MainActivity extends Activity {
     /**
      * A move inside the calendar or the school menu (a day, a view): only the body slides, the header, the view buttons
      * and the date row stay where they are. Taps during it are not swallowed.
+     * `dir` is the direction in the sense of the callers (later day / deeper view = +1); on the screen it is the other way round:
+     * the later one comes in from the left, the earlier one from the right.
      */
     private void slideWithin(int dir, Runnable swap) {
+        dir = -dir;
         if (pageSlide != null) pageSlide.finish();
         View body = content == null || content.getChildCount() == 0 ? null : content.getChildAt(content.getChildCount() - 1);
         PageSlide s = root == null ? null : PageSlide.begin(root, body, dir, true);
@@ -4821,6 +4834,32 @@ public class MainActivity extends Activity {
         greg.setText(greg.getText());
     }
 
+    /** One step in the units of the shown view (-1 / +1): the arrows and the swipe. */
+    private void calMove(int step) {
+        calAnchor = CalendarScreen.step(calDayOnce ? CalendarScreen.DAY : store.calendarView, calAnchor, step);
+        slideWithin(Integer.compare(step, 0), this::render);
+    }
+
+    private float swipeX, swipeY;
+    private boolean swipeTrack;
+
+    /** A horizontal swipe on the calendar pages it: a swipe to the right is the next day / week / month, to the left the previous. */
+    private int calSwipe(android.view.MotionEvent e) {
+        int a = e.getActionMasked();
+        if (a == android.view.MotionEvent.ACTION_DOWN) {
+            swipeTrack = calendarOpen && !calListOpen && saver == null && (schoolSheet == null || !schoolSheet.isShowing());
+            swipeX = e.getRawX();
+            swipeY = e.getRawY();
+        } else if (a == android.view.MotionEvent.ACTION_CANCEL || e.getPointerCount() > 1) {
+            swipeTrack = false;
+        } else if (a == android.view.MotionEvent.ACTION_UP && swipeTrack) {
+            swipeTrack = false;
+            float dx = e.getRawX() - swipeX, dy = e.getRawY() - swipeY;
+            if (Math.abs(dx) > dp(90) && Math.abs(dx) > 2 * Math.abs(dy) && calendarOpen && !calListOpen) return dx > 0 ? 1 : -1;
+        }
+        return 0;
+    }
+
     private void buildCalendar() {
         CalendarScreen.build(this, pal, content, calDayOnce ? CalendarScreen.DAY : store.calendarView, calAnchor, calToday(), wide(), calListOpen, new CalendarScreen.Host() {
             @Override public void back() { closeCalendar(); }
@@ -4833,10 +4872,7 @@ public class MainActivity extends Activity {
                 store.save();
                 slideWithin(wasList ? -1 : Integer.compare(view, from), MainActivity.this::render);   // day -> week -> month: left; back: right
             }
-            @Override public void move(int step) {
-                calAnchor = CalendarScreen.step(calDayOnce ? CalendarScreen.DAY : store.calendarView, calAnchor, step);
-                slideWithin(Integer.compare(step, 0), MainActivity.this::render);   // the arrows: next moves the page to the left
-            }
+            @Override public void move(int step) { calMove(step); }
             @Override public void today() {
                 long was = calAnchor;
                 calAnchor = calToday();

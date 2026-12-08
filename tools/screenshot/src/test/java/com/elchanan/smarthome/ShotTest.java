@@ -258,6 +258,33 @@ public class ShotTest {
         hold(stage, w, h, ow, oh, out, n, "", 4);
     }
 
+    /** A horizontal swipe on the calendar pages it (right = next); a short or vertical one does not. */
+    @Test public void calendarSwipe() throws Exception {
+        MainActivity a = sample("iw-w960dp-h520dp-land-xhdpi");
+        java.lang.reflect.Method sm = MainActivity.class.getDeclaredMethod("showMain", boolean.class);
+        java.lang.reflect.Method oc = MainActivity.class.getDeclaredMethod("openCalendar");
+        sm.setAccessible(true); oc.setAccessible(true);
+        sm.invoke(a, false); oc.invoke(a);
+        long start = (Long) get(a, "calAnchor");
+        float d = a.getResources().getDisplayMetrics().density;
+        org.junit.Assert.assertEquals(start + 1, swipe(a, start, 200 * d, 0));
+        org.junit.Assert.assertEquals(start, swipe(a, start + 1, -200 * d, 10 * d));
+        org.junit.Assert.assertEquals(start, swipe(a, start, 40 * d, 0));
+        org.junit.Assert.assertEquals(start, swipe(a, start, 200 * d, 300 * d));
+    }
+
+    long swipe(MainActivity a, long from, float dx, float dy) throws Exception {
+        set(a, "calAnchor", from);
+        set(a, "calDayOnce", true);
+        long t = 1000;
+        a.dispatchTouchEvent(android.view.MotionEvent.obtain(t, t, android.view.MotionEvent.ACTION_DOWN, 600, 500, 0));
+        a.dispatchTouchEvent(android.view.MotionEvent.obtain(t, t + 50, android.view.MotionEvent.ACTION_MOVE, 600 + dx / 2, 500 + dy / 2, 0));
+        a.dispatchTouchEvent(android.view.MotionEvent.obtain(t, t + 100, android.view.MotionEvent.ACTION_UP, 600 + dx, 500 + dy, 0));
+        PageSlide ps = (PageSlide) get(a, "pageSlide");
+        if (ps != null) ps.finish();
+        return (Long) get(a, "calAnchor");
+    }
+
     static RollClock findRoll(View v) {
         if (v instanceof RollClock) return (RollClock) v;
         if (v instanceof android.view.ViewGroup) {
