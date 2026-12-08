@@ -169,6 +169,7 @@ final class PhotoFrame {
         } catch (Exception ignored) {
         }
         prefs.edit().remove(PREF_ACCOUNT_AT).remove(PREF_SCOPES).apply();
+        DriveBackup.forgetState(prefs);   // the backup guard is per account
         if (rt.isEmpty()) return;
         try {
             post("https://oauth2.googleapis.com/revoke", "token=" + enc(rt));

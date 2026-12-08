@@ -457,7 +457,8 @@ public class ShotTest {
         for (String key : new String[]{"google", "backup"}) { pm.invoke(a, key, null); settle(a, w, h); snap((View) get(a, "root"), w, h, "settings_" + key + "_ready" + sfx); }
         // a failed last try
         prefs.edit().putString(DriveBackup.PREF_ERROR, "Google Drive לא זמין כרגע. ננסה שוב בהמשך.").commit();
-        pm.invoke(a, "backup", null); settle(a, w, h); snap((View) get(a, "root"), w, h, "settings_backup_error" + sfx);
+        pm.invoke(a, "backup", null); settle(a, w, h); 
+        snap((View) get(a, "root"), w, h, "settings_backup_error" + sfx);
         prefs.edit().remove(DriveBackup.PREF_ERROR).commit();
         // waiting for the first-run choice
         prefs.edit().remove(DriveBackup.PREF_OK_AT).putInt(DriveBackup.PREF_CLOUD_N, 5).commit();

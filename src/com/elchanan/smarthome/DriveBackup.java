@@ -89,6 +89,12 @@ final class DriveBackup {
         return err.isEmpty() ? last : last + " הניסיון האחרון נכשל: " + err;
     }
 
+    /** Another account is a new start: its backups must not be pushed out by this device's settings. */
+    static void forgetState(SharedPreferences prefs) {
+        prefs.edit().remove(PREF_OK_AT).remove(PREF_TRY_AT).remove(PREF_HASH).remove(PREF_ERROR)
+                .remove(PREF_DECIDED).remove(PREF_CLOUD_N).apply();
+    }
+
     // ---------------- Drive calls ----------------
 
     static List<Entry> list(String token) throws Exception {
@@ -191,10 +197,11 @@ final class DriveBackup {
      * with the Drive scope, or already running; never touches the network otherwise.
      */
     static void maybeRun(Context app, SharedPreferences prefs) {
-        if (busy || !enabled(prefs) || connection(prefs) != SettingsBackup.READY) return;
-        if (waitingForChoice(prefs)) return;
+        // plain pref reads first: this is called on every tick, and connection() decrypts with the Keystore
+        if (busy || !enabled(prefs) || waitingForChoice(prefs)) return;
         long now = System.currentTimeMillis();
         if (!SettingsBackup.due(prefs.getLong(PREF_OK_AT, 0), prefs.getLong(PREF_TRY_AT, 0), now, TimeZone.getDefault())) return;
+        if (connection(prefs) != SettingsBackup.READY) return;
         run(app, prefs, false);
     }
 

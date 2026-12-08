@@ -3522,12 +3522,23 @@ public class MainActivity extends Activity {
             LinearLayout bk = section("גיבוי יומי ל-Google Drive");
             bkCloudBox = column();
             bk.addView(bkCloudBox);
-            c.addView(bk, cardLp());
             LinearLayout bf = section("גיבוי לקובץ");
             bkFileBox = column();
             bf.addView(bkFileBox);
-            c.addView(bf, cardLp());
+            if (getResources().getConfiguration().screenWidthDp >= 700) {   // tablet: side by side, so nothing scrolls
+                LinearLayout both = new LinearLayout(this);
+                both.addView(bk, new LinearLayout.LayoutParams(0, -2, 1));
+                LinearLayout.LayoutParams flp = new LinearLayout.LayoutParams(0, -2, 1);
+                flp.setMarginStart(dp(12));
+                both.addView(bf, flp);
+                c.addView(both, cardLp());
+            } else {
+                c.addView(bk, cardLp());
+                c.addView(bf, cardLp());
+            }
+            
             fillBackupPage();
+            
         }
         if ("saver".equals(key)) {
             // --- screen saver ---
@@ -3629,7 +3640,8 @@ public class MainActivity extends Activity {
 
         }
         // The page title already names the card, so its own heading goes.
-        if (c.getChildCount() > 1 && c.getChildAt(1) instanceof LinearLayout) ((LinearLayout) c.getChildAt(1)).removeViewAt(0);
+        // (The backup page has two cards, both keep their headings.)
+        if (!"backup".equals(key) && c.getChildCount() > 1 && c.getChildAt(1) instanceof LinearLayout) ((LinearLayout) c.getChildAt(1)).removeViewAt(0);
         setPage(fromDepth);
         applyImmersive();
     }
@@ -4230,9 +4242,8 @@ public class MainActivity extends Activity {
 
     private void fillBackupCloud(LinearLayout box) {
         box.removeAllViews();
-        box.addView(Views.text(this, "ההגדרות (אייקונים, שמות, סדר, לוח שנה, אירועי משפחה, תפריט בית ספר, ערכת נושא, שעות כיבוי ועוד) "
-                + "נשמרות פעם ביום בתיקייה נסתרת של האפליקציה ב-Google Drive, ו-14 הגיבויים האחרונים נשמרים. "
-                + "החיבור ל-Tuya, קוד המנהל והחיבור ל-Google לא נכללים: במכשיר חדש מתחברים אליהם מחדש.", 13, pal.sub, false));
+        box.addView(Views.text(this, "ההגדרות (אייקונים, שמות, סדר, לוח שנה, אירועי משפחה ועוד) נשמרות פעם ביום בתיקייה נסתרת "
+                + "של האפליקציה ב-Google Drive, 14 גיבויים אחרונים. הסוד של Tuya, קוד המנהל והחיבור ל-Google לא נכללים.", 13, pal.sub, false));
         bkStatus = Views.text(this, "", 13, pal.sub, false);
         bkStatus.setPadding(0, dp(10), 0, 0);
         DriveBackup.setListener((msg, error, done) -> ui.post(() -> {
@@ -4264,7 +4275,7 @@ public class MainActivity extends Activity {
         box.addView(last);
         if (DriveBackup.waitingForChoice(prefs)) {
             TextView ask = Views.text(this, "נמצאו " + prefs.getInt(DriveBackup.PREF_CLOUD_N, 0)
-                    + " גיבויים בענן, והמכשיר הזה עוד לא גיבה. כדי שהגדרות ברירת המחדל לא ידחקו החוצה גיבוי אמיתי, הגיבוי האוטומטי מחכה להחלטה.",
+                    + " גיבויים בענן והמכשיר הזה עוד לא גיבה. הגיבוי האוטומטי מחכה להחלטה, כדי שברירות המחדל לא ידחקו גיבוי אמיתי.",
                     14, pal.text, true);
             ask.setPadding(0, dp(12), 0, 0);
             box.addView(ask);
@@ -4446,6 +4457,7 @@ public class MainActivity extends Activity {
             bkSay("לא הצלחתי לשמור את ההגדרות.", true);
             return;
         }
+        prefs.edit().putBoolean(DriveBackup.PREF_DECIDED, true).putInt(DriveBackup.PREF_CLOUD_N, 0).apply();   // restoring settles the first-run choice
         reloadStore("השחזור בוצע.");
     }
 
