@@ -134,6 +134,26 @@ public class FamilyEventsTest {
         check(f2.events.size() == 1 && f2.events.get(0).name.equals("יום הולדת סבתא") && f2.events.get(0).repeat == FamilyEvents.BOTH && on(f2, 2026, 3, 7, true, 36), "family events: json round trip");
         check(f2.add("עוד", 0, false, 2000, 1, 1, 1).id.equals("f2"), "family events: ids go on");
 
+        // after sunset: the Hebrew date is the one of the next civil day; the Gregorian date stays
+        FamilyEvents ss = new FamilyEvents();
+        ss.add("ז", FamilyEvents.BIRTHDAY, false, 1990, 3, 15, FamilyEvents.BOTH).afterSunset = true;   // 18 Adar 5750 by day, 19 Adar after sunset
+        check(on(ss, 2026, 3, 15, false, 36) && !on(ss, 2026, 3, 7, true, 36) && on(ss, 2026, 3, 8, true, 36) && on(ss, 2027, 3, 28, true, 37), "after sunset: Hebrew date is the next day's (19 Adar / 19 Adar II)");
+        check(ss.events.get(0).hebrewDate()[2] == 19 && ss.events.get(0).gregorianOrigin()[2] == 15, "after sunset: hebrewDate +1, gregorian origin unchanged");
+        FamilyEvents ss2 = FamilyEvents.fromJson(ss.toJson());
+        check(ss2.events.get(0).afterSunset && on(ss2, 2026, 3, 8, true, 36), "after sunset: json round trip");
+        check(!FamilyEvents.fromJson("[{\"id\":\"f1\",\"n\":\"x\",\"t\":0,\"h\":false,\"y\":1990,\"m\":3,\"d\":15,\"r\":3}]").events.get(0).afterSunset, "old json without the key: before sunset");
+        // a Hebrew-origin event converted to a Gregorian origin keeps its Hebrew date (plain Adar, Adar I / II of a leap year, 30 Cheshvan)
+        int cheshvan30 = 5750;
+        while (HebrewDate.monthLength(cheshvan30, 2) < 30) cheshvan30++;
+        int[][] hebs = {{5750, 6, 18}, {5755, 6, 14}, {5755, 7, 14}, {cheshvan30, 2, 30}, {5749, 1, 8}};
+        for (int[] hb : hebs) {
+            FamilyEvents cv = new FamilyEvents();
+            FamilyEvents.Event ev = cv.add("ח", FamilyEvents.BIRTHDAY, true, hb[0], hb[1], hb[2], FamilyEvents.BOTH);
+            int[] before = ev.hebrewDate();
+            ev.toGregorianOrigin();
+            check(!ev.hebrewOrigin && !ev.afterSunset && java.util.Arrays.equals(before, ev.hebrewDate()), "legacy conversion keeps the Hebrew date " + java.util.Arrays.toString(hb));
+        }
+
         if (failed > 0) {
             System.out.println(failed + " family test(s) failed");
             System.exit(1);

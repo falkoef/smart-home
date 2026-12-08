@@ -36,6 +36,8 @@ final class FamilyEvents {
         boolean hebrewOrigin;
         int y, m, d;
         int repeat = BOTH;
+        /** A Gregorian origin after sunset: the Hebrew date is the one of the next civil day. Ignored for a Hebrew origin. */
+        boolean afterSunset;
 
         /** The original date as {Gregorian y,m,d}. */
         int[] gregorianOrigin() {
@@ -44,7 +46,18 @@ final class FamilyEvents {
 
         /** The original date as {Hebrew year, month position, day}. */
         int[] hebrewDate() {
-            return hebrewOrigin ? new int[]{y, m, d} : HebrewDate.hebrew(HebrewDate.rata(y, m, d));
+            return hebrewOrigin ? new int[]{y, m, d} : HebrewDate.hebrew(HebrewDate.rata(y, m, d) + (afterSunset ? 1 : 0));
+        }
+
+        /** Rewrites a Hebrew-origin event as a Gregorian origin (before sunset) that has the same Hebrew date. */
+        void toGregorianOrigin() {
+            if (!hebrewOrigin) return;
+            int[] g = gregorianOrigin();
+            hebrewOrigin = false;
+            afterSunset = false;
+            y = g[0];
+            m = g[1];
+            d = g[2];
         }
     }
 
@@ -176,7 +189,7 @@ final class FamilyEvents {
             JSONArray a = new JSONArray();
             for (Event e : events) {
                 a.put(new JSONObject().put("id", e.id).put("n", e.name).put("t", e.type).put("h", e.hebrewOrigin)
-                        .put("y", e.y).put("m", e.m).put("d", e.d).put("r", e.repeat));
+                        .put("y", e.y).put("m", e.m).put("d", e.d).put("r", e.repeat).put("s", e.afterSunset));
             }
             return a.toString();
         } catch (Exception ex) {
@@ -200,6 +213,7 @@ final class FamilyEvents {
                 e.m = o.optInt("m", 1);
                 e.d = o.optInt("d", 1);
                 e.repeat = Math.max(1, Math.min(3, o.optInt("r", BOTH)));
+                e.afterSunset = o.optBoolean("s", false);
                 if (e.id.isEmpty()) e.id = "f" + (f.nextId++);
                 f.events.add(e);
                 if (e.id.startsWith("f")) try {

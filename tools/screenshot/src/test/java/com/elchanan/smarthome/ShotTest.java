@@ -1049,8 +1049,8 @@ public class ShotTest {
     @Test public void calendarAgendaTablet8() throws Exception { calendarData("iw-w960dp-h520dp-land-xhdpi", 1920, 1040, "calendar_agenda_tablet8", 1, 0, "agenda"); }
     @Test public void calendarAgendaPhone() throws Exception { calendarData("iw-w392dp-h850dp-port-xxhdpi", 1176, 2550, "calendar_agenda_phone", 1, 0, "agenda"); }
     @Test public void calendarFamilyEditTablet8() throws Exception { calendarData("iw-w960dp-h520dp-land-xhdpi", 1920, 1040, "calendar_family_edit_tablet8", 1, 0, "familyedit"); }
-    @Test public void calendarFamilyEditHebrewTablet8() throws Exception { calendarData("iw-w960dp-h520dp-land-xhdpi", 1920, 1040, "calendar_family_edit_hebrew_tablet8", 1, 0, "familyhebrew"); }
-    @Test public void calendarFamilyEditHebrewPhone() throws Exception { calendarData("iw-w392dp-h850dp-port-xxhdpi", 1176, 2550, "calendar_family_edit_hebrew_phone", 1, 0, "familyhebrew"); }
+    @Test public void calendarFamilyEditSunsetTablet8() throws Exception { calendarData("iw-w960dp-h520dp-land-xhdpi", 1920, 1040, "calendar_family_edit_sunset_tablet8", 1, 0, "familysunset"); }
+    @Test public void calendarFamilyEditSunsetPhone() throws Exception { calendarData("iw-w392dp-h850dp-port-xxhdpi", 1176, 2550, "calendar_family_edit_sunset_phone", 1, 0, "familysunset"); }
     @Test public void saverFamilyTablet() throws Exception { shabbat(2026, 11, 7, 10, 15); saverFamily = true; saver("iw-w960dp-h520dp-land-xhdpi", 1920, 1040, "saver_family_tablet8"); saverFamily = false; }
     @Test public void saverFamilyPhone() throws Exception { shabbat(2026, 11, 7, 10, 15); saverFamily = true; saver("iw-w392dp-h850dp-port-xxhdpi", 1176, 2550, "saver_family_phone"); saverFamily = false; }
 
@@ -1060,7 +1060,7 @@ public class ShotTest {
         FamilyEvents f = new FamilyEvents();
         f.add("יום הולדת סבתא", FamilyEvents.BIRTHDAY, false, 1990, 12, 7, FamilyEvents.BOTH);        // 7.12 (Gregorian)
         f.add("יום נישואין", FamilyEvents.ANNIVERSARY, true, 5780, 3, 29, FamilyEvents.BOTH);          // 29 Kislev
-        f.add("יום הולדת אלי", FamilyEvents.BIRTHDAY, false, 2015, 12, 10, FamilyEvents.GREGORIAN);   // 10.12
+        f.add("יום הולדת אלי", FamilyEvents.BIRTHDAY, false, 2015, 12, 10, FamilyEvents.GREGORIAN).afterSunset = true;   // 10.12, after sunset
         return f;
     }
 
@@ -1093,7 +1093,7 @@ public class ShotTest {
         } else if (what != null && what.startsWith("family")) {
             for (java.lang.reflect.Method m : MainActivity.class.getDeclaredMethods()) {
                 if ("familylist".equals(what) && m.getName().equals("familyList")) { m.setAccessible(true); m.invoke(a); }
-                if (!"familylist".equals(what) && m.getName().equals("familyEdit")) { m.setAccessible(true); m.invoke(a, "familyedit".equals(what) ? "f1" : "f2", null); }
+                if (!"familylist".equals(what) && m.getName().equals("familyEdit")) { m.setAccessible(true); m.invoke(a, "familyedit".equals(what) ? "f1" : "f3", null); }
             }
         }
         View root = (View) get(a, "root");
