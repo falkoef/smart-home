@@ -51,6 +51,31 @@ public class ShotTest {
     /** Weather card after a tap: the next 24 hours. */
     @Test public void weatherHourlyTablet() throws Exception { wxHourly = true; run("iw-w960dp-h520dp-land-xhdpi", 1920, 1040, "weather_hourly_tablet8"); }
     @Test public void weatherHourlyPhone() throws Exception { wxHourly = true; run("iw-w392dp-h850dp-port-xxhdpi", 1176, 2550, "weather_hourly_phone"); }
+    /** Mid-slide stills (the card is half way between the two views) and the end state after a tap, both directions. */
+    @Test public void weatherSlideTablet() throws Exception { slideShots("iw-w960dp-h520dp-land-xhdpi", 1920, 1040, "tablet8"); }
+    @Test public void weatherSlidePhone() throws Exception { slideShots("iw-w392dp-h850dp-port-xxhdpi", 1176, 2550, "phone"); }
+    void slideShots(String q, int w, int h, String sfx) throws Exception {
+        for (boolean start : new boolean[]{false, true}) {
+            wxHourly = start;
+            MainActivity a = sample(q);
+            java.lang.reflect.Method sm = MainActivity.class.getDeclaredMethod("showMain", boolean.class);
+            sm.setAccessible(true); sm.invoke(a, false);
+            View root = (View) get(a, "root");
+            settle(a, w, h);
+            android.widget.FrameLayout card = findWeatherCard(root);
+            card.performClick();
+            PageSlide s = (PageSlide) get(a, "wxSlide");
+            s.freeze(); s.setProgress(0.5f);
+            snap(root, w, h, "weather_slide_" + (start ? "back_" : "to_") + sfx);
+            s.finish();
+            snap(root, w, h, "weather_after_" + (start ? "back_" : "to_") + sfx);
+        }
+    }
+    static android.widget.FrameLayout findWeatherCard(View v) {
+        if (v instanceof android.widget.FrameLayout && v.hasOnClickListeners() && "widget".equals(((View) v.getParent()).getTag())) return (android.widget.FrameLayout) v;
+        if (v instanceof android.view.ViewGroup) { android.view.ViewGroup g = (android.view.ViewGroup) v; for (int i = 0; i < g.getChildCount(); i++) { android.widget.FrameLayout f = findWeatherCard(g.getChildAt(i)); if (f != null) return f; } }
+        return null;
+    }
     @Test public void phone() throws Exception { run("iw-w392dp-h850dp-port-xxhdpi", 1176, 2550, "phone"); }
     /** The whole phone dashboard on a very tall screen, to see the quick-actions pills at the bottom. */
     @Test public void phoneFull() throws Exception { run("iw-w392dp-h2000dp-port-xxhdpi", 1176, 6000, "phone_full"); }

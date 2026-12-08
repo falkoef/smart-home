@@ -98,6 +98,7 @@ public class MainActivity extends Activity {
     /** The weather card shows the next 24 hours instead of the 5 days. Kept across render(), not saved. */
     private boolean weatherHourly;
     private PageSlide wxSlide;
+    private int wxScrollX;   // the hour strip's scroll, so a refresh does not snap it back to "now"
 
     private FrameLayout root;
     private LinearLayout content;           // swapped by render()
@@ -2826,10 +2827,9 @@ public class MainActivity extends Activity {
         // Tap: the card slides (right to left) to the next 24 hours and back (left to right).
         final View hb = w.hours.length > 0 && !editMode ? hourlyBody(w, frame) : null;
         if (hb != null) {
-            if (weatherHourly) {
-                frame.removeView(c);
-                frame.addView(hb, new FrameLayout.LayoutParams(-1, -1));
-            }
+            // Both stay in the card (the hidden one invisible): its height is the taller of the two and never jumps.
+            frame.addView(hb, new FrameLayout.LayoutParams(-1, -1));
+            (weatherHourly ? c : hb).setVisibility(View.INVISIBLE);
             frame.setOnClickListener(v -> toggleWeather(frame, c, hb));
         }
         if (fill) {
@@ -2839,7 +2839,7 @@ public class MainActivity extends Activity {
             final boolean compact = g == 0f;
             frame.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
                 int h = b - t;
-                if (h <= 0 || c.getParent() != frame) return;   // the hourly view has no gaps to measure
+                if (h <= 0) return;
                 if (compact) {
                     int base = h - gap1.getHeight() - gap2.getHeight();
                     if (wxBaseH < 0 || Math.abs(base - wxBaseH) > dp(4)) wxBaseH = base;
@@ -2855,15 +2855,14 @@ public class MainActivity extends Activity {
     }
 
     private void toggleWeather(FrameLayout frame, View daily, View hourly) {
-        boolean toHourly = daily.getParent() == frame;
-        View from = toHourly ? daily : hourly, to = toHourly ? hourly : daily;
-        if (from.getParent() != frame) return;
         if (wxSlide != null) wxSlide.finish();
+        boolean toHourly = daily.getVisibility() == View.VISIBLE;
+        View from = toHourly ? daily : hourly, to = toHourly ? hourly : daily;
         weatherHourly = toHourly;
-        int fh = frame.getHeight();   // both views are as tall as the card was, so it does not jump
+        if (toHourly) wxScrollX = 0;   // always opens at "now"
         PageSlide s = PageSlide.begin(frame, from, toHourly ? 1 : -1, true);
-        frame.removeView(from);
-        frame.addView(to, new FrameLayout.LayoutParams(-1, fh > 0 ? fh : -1));
+        from.setVisibility(View.INVISIBLE);
+        to.setVisibility(View.VISIBLE);
         if (s == null) return;
         wxSlide = s;
         s.start(to, () -> { if (wxSlide == s) wxSlide = null; });
@@ -2883,6 +2882,8 @@ public class MainActivity extends Activity {
         android.widget.HorizontalScrollView hsv = new android.widget.HorizontalScrollView(this);
         hsv.setHorizontalScrollBarEnabled(false);
         hsv.setOverScrollMode(View.OVER_SCROLL_NEVER);
+        hsv.setOnScrollChangeListener((v, x, y, ox, oy) -> wxScrollX = x);
+        if (wxScrollX > 0) hsv.post(() -> hsv.scrollTo(wxScrollX, 0));
         LinearLayout row = new LinearLayout(this);
         row.setBaselineAligned(false);
         for (int i = 0; i < w.hours.length; i++) {
