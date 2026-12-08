@@ -5061,10 +5061,21 @@ public class MainActivity extends Activity {
         });
         LinearLayout.LayoutParams mlp = new LinearLayout.LayoutParams(-2, bh);
         if (schoolEdit && (wide || actions != head)) mlp.setMarginStart(dp(8));
-        if (wide) head.addView(mode, mlp);
-        else {
-            head.addView(mode, new LinearLayout.LayoutParams(-2, bh));
+        View modeView = mode;
+        if (!schoolEdit) {   // outside edit mode: a pencil icon instead of the word
+            FrameLayout pen = new FrameLayout(this);
+            pen.setBackground(Glass.chip(pal, dp(26), density()));
+            ImageView pi = Views.icon(this, "pencil", 24, pal.text);
+            pen.addView(pi, new FrameLayout.LayoutParams(dp(24), dp(24), Gravity.CENTER));
+            pen.setContentDescription("עריכה");
+            pen.setOnClickListener(v -> {
+                schoolEdit = true;
+                render();
+            });
+            modeView = pen;
+            mlp = new LinearLayout.LayoutParams(bh, bh);
         }
+        head.addView(modeView, mlp);
         content.addView(head, new LinearLayout.LayoutParams(-1, -2));
         if (actions != head) {
             LinearLayout.LayoutParams alp = new LinearLayout.LayoutParams(-1, -2);
