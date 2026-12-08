@@ -5186,7 +5186,11 @@ public class MainActivity extends Activity {
         }
         LinearLayout names = column();
         names.addView(Views.text(this, name, 15, pal.text, true));
-        if (!note.isEmpty()) names.addView(Views.text(this, note, 12, pal.sub, false));
+        if (!note.isEmpty()) {
+            TextView nt = Views.text(this, note, 12, pal.sub, false);
+            nt.setTextAlignment(View.TEXT_ALIGNMENT_VIEW_START);   // an English model name stays under the name
+            names.addView(nt, new LinearLayout.LayoutParams(-1, -2));
+        }
         row.addView(names, new LinearLayout.LayoutParams(0, -2, 1));
         View sw = makeSwitch(!hidden.contains(id));
         row.setOnClickListener(v -> {

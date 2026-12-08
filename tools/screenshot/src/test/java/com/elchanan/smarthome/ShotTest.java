@@ -54,6 +54,8 @@ public class ShotTest {
     @Test public void vacuumManyTablet() throws Exception { extraSwitches = 4; run("iw-w960dp-h520dp-land-xhdpi", 1920, 1040, "vacuum_many_tablet8"); }
     @Test public void vacuumManyErrorTablet() throws Exception { extraSwitches = 4; vacError = "יש להתחבר מחדש"; vacBattery = 15; run("iw-w960dp-h520dp-land-xhdpi", 1920, 1040, "vacuum_many_error_tablet8"); }
     boolean editShot;
+    String themeShot;
+    @Test public void vacuumLightTablet() throws Exception { themeShot = "light"; run("iw-w960dp-h520dp-land-xhdpi", 1920, 1040, "vacuum_light_tablet8"); }
     @Test public void vacuumEditTablet() throws Exception { editShot = true; run("iw-w960dp-h520dp-land-xhdpi", 1920, 1040, "vacuum_edit_tablet8"); }
     @Test public void vacuumManyEditTablet() throws Exception { editShot = true; extraSwitches = 4; run("iw-w960dp-h520dp-land-xhdpi", 1920, 1040, "vacuum_many_edit_tablet8"); }
     @Test public void vacuumManyPhone() throws Exception { extraSwitches = 4; run("iw-w392dp-h850dp-port-xxhdpi", 1176, 2550, "vacuum_many_phone"); }
@@ -772,6 +774,7 @@ public class ShotTest {
         MainActivity a = sample(q);
         java.lang.reflect.Method sm = MainActivity.class.getDeclaredMethod("showMain", boolean.class);
         sm.setAccessible(true); sm.invoke(a, false);
+        if (themeShot != null) { ((UiStore) get(a, "store")).theme = themeShot; set(a, "pal", Palette.of(themeShot)); sm.invoke(a, false); }
         if (editShot) { java.lang.reflect.Method em = MainActivity.class.getDeclaredMethod("enterEdit"); em.setAccessible(true); em.invoke(a); }
         View root = (View) get(a, "root");
         for (int pass = 0; pass < 5; pass++) {
