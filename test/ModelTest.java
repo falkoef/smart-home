@@ -194,6 +194,49 @@ public class ModelTest {
         Object hrt = call("Weather", "fromJson", new Class[]{String.class}, call("Weather", "toJson",
                 new Class[]{Class.forName("com.elchanan.smarthome.Weather$Report")}, hrep));
         check(((Object[]) fld(hrt, "hours")).length == 24, "hours survive toJson/fromJson");
+        // MET Norway (compact answer: UTC steps, hourly then 6-hourly; local time zone Asia/Jerusalem = UTC+2 in December)
+        {
+            java.text.SimpleDateFormat utc = new java.text.SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss'Z'", java.util.Locale.ROOT);
+            utc.setTimeZone(TimeZone.getTimeZone("UTC"));
+            long mT0 = atTa(2026, 11, 8, 12, 0);   // 10:00Z
+            StringBuilder ts = new StringBuilder();
+            long at = mT0;
+            for (int i = 0; i < 80; i++) {
+                int utcHour = (10 + (i < 60 ? i : 60 + (i - 60) * 6)) % 24;
+                String sym = i == 2 ? "heavyrain_day" : i == 24 ? "lightsnow_day" : (utcHour + 2) % 24 >= 6 && (utcHour + 2) % 24 < 19 ? "clearsky_day" : "partlycloudy_night";
+                ts.append(i == 0 ? "" : ",").append("{\"time\":\"").append(utc.format(new java.util.Date(at))).append("\",\"data\":{\"instant\":{\"details\":{")
+                  .append("\"air_temperature\":").append(10 + i % 10).append(",\"relative_humidity\":").append(60 + i % 3).append("}}");
+                if (i < 60) ts.append(",\"next_1_hours\":{\"summary\":{\"symbol_code\":\"").append(sym).append("\"},\"details\":{\"precipitation_amount\":0.0}}");
+                ts.append(",\"next_6_hours\":{\"summary\":{\"symbol_code\":\"cloudy\"},\"details\":{");
+                ts.append(i == 2 ? "\"air_temperature_max\":25.0" : i == 8 ? "\"air_temperature_min\":5.0" : "\"precipitation_amount\":0.0").append("}}}}");
+                at += (i < 59 ? 1 : 6) * 3600_000L;
+            }
+            String mj = "{\"type\":\"Feature\",\"properties\":{\"meta\":{},\"timeseries\":[" + ts + "]}}";
+            TimeZone il = TimeZone.getTimeZone("Asia/Jerusalem");
+            long nowM = atTa(2026, 11, 8, 14, 20);
+            Class<?>[] mt = {String.class, TimeZone.class, long.class};
+            Object mr = call("MetNo", "parse", mt, mj, il, nowM);
+            check("metno".equals(fld(mr, "source")), "metno: source");
+            check(Math.abs((Double) fld(mr, "temp") - 12) < 1e-9 && (Integer) fld(mr, "humidity") == 62 && (Integer) fld(mr, "code") == 65, "metno: current = the step of the current hour (temp, humidity, code)");
+            Object[] mh = (Object[]) fld(mr, "hours");
+            check(mh.length == 24 && "2026-12-08T14:00".equals(fld(mh[0], "time")), "metno: 24 hours from the current local hour");
+            check("2026-12-09T00:00".equals(fld(mh[10], "time")), "metno: UTC 22:00 is local midnight of the next day");
+            check((Boolean) fld(mh[0], "day") && !(Boolean) fld(mh[6], "day"), "metno: day/night from the symbol suffix");
+            check((Integer) fld(mh[0], "rain") == -1, "metno: no probability in the answer -> -1");
+            Object[] md = (Object[]) fld(mr, "days");
+            check(md.length == 5 && "2026-12-08".equals(fld(md[0], "date")) && "2026-12-09".equals(fld(md[1], "date")), "metno: 5 days by local date");
+            check((Double) fld(md[0], "max") == 25.0 && (Double) fld(md[0], "min") == 5.0, "metno: today's high/low use the 6-hour summary");
+            check((Integer) fld(md[0], "code") == 65 && (Integer) fld(md[1], "code") == 73, "metno: day code from the step nearest local noon");
+            boolean empty = false;
+            try { call("MetNo", "parse", mt, "{\"properties\":{\"timeseries\":[]}}", il, nowM); } catch (Exception e) { empty = true; }
+            check(empty, "metno: an answer without steps is an error");
+            String[][] sm = {{"clearsky_day", "0"}, {"fair_night", "1"}, {"partlycloudy_polartwilight", "2"}, {"cloudy", "3"}, {"fog", "45"},
+                    {"lightrainshowers_day", "61"}, {"heavyrain", "65"}, {"sleet", "73"}, {"lightsnow", "73"}, {"heavyrainandthunder", "95"}, {"lightssleetshowersandthunder_day", "95"}, {"", "2"}};
+            for (String[] m : sm) check(Integer.parseInt(m[1]) == (Integer) call("MetNo", "wmo", new Class[]{String.class}, m[0]), "metno symbol " + m[0] + " -> " + m[1]);
+            Object mjson = call("Weather", "fromJson", new Class[]{String.class}, call("Weather", "toJson",
+                    new Class[]{Class.forName("com.elchanan.smarthome.Weather$Report")}, mr));
+            check("metno".equals(fld(mjson, "source")), "the source survives toJson/fromJson");
+        }
         Object rep = call("Weather", "parseForecast", new Class[]{String.class}, f);
         check(rep != null, "forecast parses");
         Object rt = call("Weather", "fromJson", new Class[]{String.class}, call("Weather", "toJson",

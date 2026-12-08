@@ -10,7 +10,10 @@ import java.util.Locale;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
-/** Open-Meteo (no API key): geocoding, forecast and air quality. Blocking: call off the main thread. */
+/**
+ * Open-Meteo (no API key): geocoding, forecast and air quality. The forecast can instead come from MET Norway
+ * ({@link MetNo}, also free and keyless); whichever is chosen, the other is the fallback. Blocking: call off the main thread.
+ */
 final class Weather {
 
     static final class Day {
@@ -41,7 +44,11 @@ final class Weather {
         Day[] days = new Day[0];
         Hour[] hours = new Hour[0];   // the next 24 hours, starting with the current one
         long fetchedAt;
+        String source = SRC_OPEN_METEO;   // which provider served the forecast
+        String note = "";                 // why the chosen provider was not used (empty = nothing to report)
     }
+
+    static final String SRC_OPEN_METEO = "open-meteo", SRC_METNO = "metno";
 
     private Weather() {}
 
@@ -58,20 +65,57 @@ final class Weather {
         return p;
     }
 
-    static Report fetch(double lat, double lon) throws Exception {
-        String loc = String.format(Locale.ROOT, "latitude=%.4f&longitude=%.4f", lat, lon);
-        Report r = parseForecast(get("https://api.open-meteo.com/v1/forecast?" + loc
+    /**
+     * The forecast from {@code provider} ({@link #SRC_OPEN_METEO} or {@link #SRC_METNO}); when it fails, or answers without
+     * hours or days (which would make every refresh fetch again), the other one is used and {@code note} says why.
+     * Throws only when both fail.
+     */
+    static Report fetch(double lat, double lon, String provider) throws Exception {
+        boolean metnoFirst = SRC_METNO.equals(provider);
+        Report r = null;
+        String note = "";
+        for (int i = 0; i < 2 && r == null; i++) {
+            boolean metno = (i == 0) == metnoFirst;
+            try {
+                r = fetchOne(lat, lon, metno ? SRC_METNO : SRC_OPEN_METEO);
+            } catch (Exception e) {
+                String n = (metno ? "MET Norway: " : "Open-Meteo: ") + e.getMessage();
+                note = note.isEmpty() ? n : note + " | " + n;
+            }
+        }
+        if (r == null) throw new Exception(note);
+        r.note = note;   // empty when the first choice worked
+        r.aqi = aqi(lat, lon);   // Open-Meteo for both providers: keyless
+        r.fetchedAt = System.currentTimeMillis();
+        return r;
+    }
+
+    /** One provider only, no fallback: a reply without hours or days is an error (it would make every refresh fetch again). Also used by the settings test. */
+    static Report fetchOne(double lat, double lon, String provider) throws Exception {
+        Report x = SRC_METNO.equals(provider) ? MetNo.fetch(lat, lon) : openMeteo(lat, lon);
+        if (x.hours.length == 0 || x.days.length == 0) throw new Exception("תשובה בלי תחזית שעתית או יומית");
+        return x;
+    }
+
+    private static Report openMeteo(double lat, double lon) throws Exception {
+        return parseForecast(get("https://api.open-meteo.com/v1/forecast?" + location(lat, lon)
                 + "&current=temperature_2m,relative_humidity_2m,weather_code"
                 + "&daily=weather_code,temperature_2m_max,temperature_2m_min"
                 + "&hourly=temperature_2m,weather_code,precipitation_probability,is_day&timezone=auto&forecast_days=5"));
+    }
+
+    static String location(double lat, double lon) {
+        return String.format(Locale.ROOT, "latitude=%.4f&longitude=%.4f", lat, lon);
+    }
+
+    /** European AQI, or -1 when unavailable (air quality is optional). */
+    private static int aqi(double lat, double lon) {
         try {
-            r.aqi = parseAqi(get("https://air-quality-api.open-meteo.com/v1/air-quality?" + loc
+            return parseAqi(get("https://air-quality-api.open-meteo.com/v1/air-quality?" + location(lat, lon)
                     + "&current=european_aqi,pm2_5&timezone=auto"));
         } catch (Exception ignored) {
-            // Air quality is optional.
+            return -1;
         }
-        r.fetchedAt = System.currentTimeMillis();
-        return r;
     }
 
     static Report parseForecast(String json) throws Exception {
@@ -138,7 +182,7 @@ final class Weather {
             hours.put(new JSONObject().put("t", h.time).put("c", h.code).put("v", h.temp).put("r", h.rain).put("d", h.day));
         }
         return new JSONObject().put("temp", r.temp).put("humidity", r.humidity).put("code", r.code)
-                .put("aqi", r.aqi).put("at", r.fetchedAt).put("days", days).put("hours", hours).toString();
+                .put("aqi", r.aqi).put("at", r.fetchedAt).put("src", r.source).put("note", r.note).put("days", days).put("hours", hours).toString();
     }
 
     static Report fromJson(String json) {
@@ -150,6 +194,8 @@ final class Weather {
             r.code = o.optInt("code", 0);
             r.aqi = o.optInt("aqi", -1);
             r.fetchedAt = o.optLong("at", 0);
+            r.source = o.optString("src", SRC_OPEN_METEO);
+            r.note = o.optString("note", "");
             JSONArray a = o.optJSONArray("days");
             int n = a == null ? 0 : a.length();
             r.days = new Day[n];
@@ -251,11 +297,15 @@ final class Weather {
         return 0xFFFF5D5D;
     }
 
-    private static String get(String url) throws Exception {
+    /** Names the app and where it lives (the public repo), as MET Norway's terms ask; no personal details. */
+    private static final String USER_AGENT = "SmartHome-Android github.com/falkoef/smart-home";
+
+    static String get(String url) throws Exception {
         HttpURLConnection c = (HttpURLConnection) new URL(url).openConnection();
         try {
             c.setConnectTimeout(12000);
             c.setReadTimeout(12000);
+            c.setRequestProperty("User-Agent", USER_AGENT);   // MET Norway rejects anonymous clients
             int status = c.getResponseCode();
             InputStream in = status >= 400 ? c.getErrorStream() : c.getInputStream();
             ByteArrayOutputStream bos = new ByteArrayOutputStream();
@@ -264,8 +314,8 @@ final class Weather {
             while (in != null && (n = in.read(buf)) > 0) bos.write(buf, 0, n);
             String text = bos.toString("UTF-8");
             if (status >= 400) {
-                String reason = text;
-                try { reason = new JSONObject(text).optString("reason", text); } catch (Exception ignored) { }
+                String reason = "HTTP " + status;   // MET Norway answers 403/429 with HTML or plain text: not worth showing
+                try { reason = new JSONObject(text).optString("reason", reason); } catch (Exception ignored) { }
                 throw new Exception(reason);
             }
             return text;

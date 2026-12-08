@@ -2826,6 +2826,8 @@ public class MainActivity extends Activity {
         String label = Weather.label(w.code);
         if (!label.isEmpty()) {
             TextView cond = Views.text(this, label, lerp(sh ? 13 : 14, 16, g), pal.sub, false);
+            cond.setSingleLine(true);
+            cond.setEllipsize(android.text.TextUtils.TruncateAt.END);
             cond.setTextAlignment(View.TEXT_ALIGNMENT_VIEW_START);
             shadow(cond);
             tcol.addView(cond, new LinearLayout.LayoutParams(-1, -2));
@@ -3104,7 +3106,7 @@ public class MainActivity extends Activity {
                     lon = found.lon;
                 }
                 final Weather.Place geo = found;
-                Weather.Report r = Weather.fetch(lat, lon);
+                Weather.Report r = Weather.fetch(lat, lon, store.weatherProvider);
                 ui.post(() -> {
                     if (geo != null) {
                         store.lat = geo.lat;
@@ -3524,6 +3526,7 @@ public class MainActivity extends Activity {
             wx.addView(wsave, new LinearLayout.LayoutParams(-1, dp(50)));
             wres.setPadding(0, dp(10), 0, 0);
             wx.addView(wres);
+            addWeatherSource(wx);
             c.addView(wx, cardLp());
             wsave.setOnClickListener(v -> {
                 String name = city.getText().toString().trim();
@@ -4645,6 +4648,92 @@ public class MainActivity extends Activity {
             result.setText("פותח דפדפן…");
             leaveLock(() -> PhotoFrame.signIn(getApplicationContext(), prefs, front));
         });
+    }
+
+    /** Which provider the data on screen came from, for the settings page. */
+    private String weatherSourceText() {
+        if (weather == null) return "";
+        String name = Weather.SRC_METNO.equals(weather.source) ? "MET Norway" : "Open-Meteo";
+        if (!weather.note.isEmpty()) {
+            String n = weather.note.length() > 200 ? weather.note.substring(0, 200) + "…" : weather.note;
+            return "הספק שנבחר נכשל, ולכן מוצג " + name + ". הסיבה: " + n;
+        }
+        return "הנתונים מוצגים מ-" + name + ".";
+    }
+
+    /** Settings > weather: choose the forecast source (both free, no key); the other one is the fallback when it fails. */
+    private void addWeatherSource(LinearLayout wx) {
+        TextView head = Views.text(this, "מקור התחזית", 13, pal.text, true);
+        head.setPadding(0, dp(20), 0, dp(6));
+        wx.addView(head);
+        final boolean[] metno = {Weather.SRC_METNO.equals(store.weatherProvider)};
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        final TextView om = schoolChip("Open-Meteo", !metno[0]), mn = schoolChip("MET Norway", metno[0]);
+        LinearLayout.LayoutParams lp1 = new LinearLayout.LayoutParams(0, -2, 1);
+        lp1.setMarginEnd(dp(8));
+        row.addView(om, lp1);
+        row.addView(mn, new LinearLayout.LayoutParams(0, -2, 1));
+        wx.addView(row);
+        TextView info = Views.text(this, "שני הספקים חינמיים ובלי מפתח. אם הספק שנבחר לא עונה, האפליקציה עוברת לשני ומציגה כאן את הסיבה. איכות האוויר תמיד מ-Open-Meteo. נתוני MET Norway ברישיון CC BY 4.0.", 12, pal.sub, false);
+        info.setPadding(0, dp(12), 0, 0);
+        wx.addView(info);
+        Button probe = secondary("בדיקת הספק שנבחר");
+        wx.addView(probe, topLp(-1, dp(46), dp(12)));
+        final TextView status = Views.text(this, weatherSourceText(), 13, pal.sub, false);
+        status.setPadding(0, dp(10), 0, 0);
+        wx.addView(status);
+        probe.setOnClickListener(v -> {
+            if (store.lat == 0 && store.lon == 0) {
+                status.setTextColor(pal.error);
+                status.setText("קודם שמרו עיר (למעלה), כדי שאוכל לבדוק מול מיקום אמיתי.");
+                return;
+            }
+            final String provider = store.weatherProvider;
+            final String name = Weather.SRC_METNO.equals(provider) ? "MET Norway" : "Open-Meteo";
+            final double lat = store.lat, lon = store.lon;
+            probe.setEnabled(false);
+            status.setTextColor(pal.sub);
+            status.setText("בודק את " + name + "…");
+            bg.execute(() -> {
+                try {
+                    Weather.Report t = Weather.fetchOne(lat, lon, provider);   // only this provider: no fallback
+                    String first = t.hours[0].time.substring(11, 16);
+                    String msg = name + " עובד. עכשיו " + Math.round(t.temp) + "°, לחות " + (t.humidity >= 0 ? t.humidity + "%" : "—")
+                            + ", " + Weather.label(t.code) + ". " + t.hours.length + " שעות (מ-" + first + ") ו-" + t.days.length
+                            + " ימים. היום: " + Math.round(t.days[0].max) + "° / " + Math.round(t.days[0].min) + "°.";
+                    ui.post(() -> {
+                        probe.setEnabled(true);
+                        status.setTextColor(pal.sub);
+                        status.setText(msg);
+                    });
+                } catch (Exception e) {
+                    ui.post(() -> {
+                        probe.setEnabled(true);
+                        status.setTextColor(pal.error);
+                        String m = String.valueOf(e.getMessage());
+                        status.setText(name + " לא עובד: " + (m.length() > 200 ? m.substring(0, 200) + "…" : m));
+                    });
+                }
+            });
+        });
+        View.OnClickListener pick = v -> {
+            boolean toMetno = v == mn;
+            if (toMetno == metno[0]) return;
+            metno[0] = toMetno;
+            store.weatherProvider = toMetno ? Weather.SRC_METNO : Weather.SRC_OPEN_METEO;
+            om.setBackground(toMetno ? Glass.chip(pal, dp(20), density()) : Glass.accentPill(pal, dp(20), density()));
+            om.setTextColor(toMetno ? pal.text : Color.WHITE);
+            mn.setBackground(toMetno ? Glass.accentPill(pal, dp(20), density()) : Glass.chip(pal, dp(20), density()));
+            mn.setTextColor(toMetno ? Color.WHITE : pal.text);
+            status.setText("מרענן מ-" + (toMetno ? "MET Norway" : "Open-Meteo") + "…");
+            weather = null;
+            store.weatherJson = "";
+            store.save();
+            ensureWeather(true);
+        };
+        om.setOnClickListener(pick);
+        mn.setOnClickListener(pick);
     }
 
     /** Settings > device management: every tile and widget with a show/hide switch. */
