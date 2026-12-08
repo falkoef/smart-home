@@ -21,27 +21,43 @@ final class PageSlide {
     static final int DURATION_MS = 280;
     private static final DecelerateInterpolator EASE = new DecelerateInterpolator(1.6f);
 
-    private final ViewGroup host;
+    private final FrameLayout host;
     private final int dir, w;
     private final Bitmap shot;
+    private final FrameLayout cover;   // the picture of the old view, clipped to the old view's own bounds
     private final ImageView old;
     private View neu;
     private ValueAnimator anim;
     private Runnable done;
     private boolean ended;
 
-    private PageSlide(ViewGroup host, View oldPage, int dir, boolean within) {
+    private PageSlide(FrameLayout host, View oldView, int dir, boolean within) {
         this.host = host;
         this.dir = dir;
-        w = oldPage.getWidth();
-        shot = Bitmap.createBitmap(w, oldPage.getHeight(), Bitmap.Config.ARGB_8888);
-        oldPage.draw(new Canvas(shot));
+        w = oldView.getWidth();
+        int h = oldView.getHeight();
+        shot = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
+        oldView.draw(new Canvas(shot));
         old = new ImageView(host.getContext());
         old.setImageBitmap(shot);
+        cover = new FrameLayout(host.getContext());
+        cover.setClipChildren(true);
+        cover.addView(old, new FrameLayout.LayoutParams(w, h));
+        // Where the old view sits inside the host.
+        int left = 0, top = 0;
+        for (View v = oldView; v != host && v != null; v = v.getParent() instanceof View ? (View) v.getParent() : null) {
+            left += v.getLeft();
+            top += v.getTop();
+        }
+        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(w, h);
+        lp.gravity = android.view.Gravity.TOP | android.view.Gravity.LEFT;   // the host is RTL: START would be the right edge
+        lp.leftMargin = left - host.getPaddingLeft();   // the host adds its own padding (the cutout inset) to margins
+        lp.topMargin = top - host.getPaddingTop();
+        cover.setLayoutParams(lp);
         if (within) {
             // A move inside a page: a tap during it must still count (three quick taps on "next" are three steps).
-            // The new page jumps to its place and the tap falls through to it.
-            old.setOnTouchListener((v, ev) -> {
+            // The new view jumps to its place and the tap falls through to it.
+            cover.setOnTouchListener((v, ev) -> {
                 if (ev.getActionMasked() == android.view.MotionEvent.ACTION_DOWN) {
                     freeze();
                     setProgress(1f);
@@ -50,29 +66,28 @@ final class PageSlide {
                 return false;
             });
         } else {
-            old.setClickable(true);   // opening or closing a page: taps go nowhere, so it is never opened twice
+            cover.setClickable(true);   // opening or closing a page: taps go nowhere, so it is never opened twice
         }
-        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(w, oldPage.getHeight());
-        lp.leftMargin = oldPage.getLeft();
-        lp.topMargin = oldPage.getTop();
-        old.setLayoutParams(lp);
     }
 
-    /** Takes the picture of `oldPage` (laid out, in `host`); call before the page is swapped. Null when there is nothing to move. */
-    static PageSlide begin(ViewGroup host, View oldPage, int dir, boolean within) {
-        if (host == null || oldPage == null || dir == 0 || oldPage.getWidth() <= 0 || oldPage.getHeight() <= 0) return null;
+    /**
+     * Takes the picture of `oldView` (laid out, somewhere inside `host`); call before it is swapped.
+     * within: a move inside a page, which lets taps through. Null when there is nothing to move.
+     */
+    static PageSlide begin(FrameLayout host, View oldView, int dir, boolean within) {
+        if (host == null || oldView == null || dir == 0 || oldView.getWidth() <= 0 || oldView.getHeight() <= 0) return null;
         try {
-            return new PageSlide(host, oldPage, dir, within);
+            return new PageSlide(host, oldView, dir, within);
         } catch (RuntimeException | OutOfMemoryError e) {
-            return null;   // no picture of the old page (e.g. a hardware bitmap in it): the page is swapped without the move
+            return null;   // no picture of the old view (e.g. a hardware bitmap in it): swapped without the move
         }
     }
 
-    /** After the swap: the host's top child is the new page. `done` runs when the move ends (also when it is cut short). */
-    void start(Runnable done) {
+    /** After the swap: `newView` is what slides in. `done` runs when the move ends (also when it is cut short). */
+    void start(View newView, Runnable done) {
         this.done = done;
-        neu = host.getChildAt(host.getChildCount() - 1);
-        host.addView(old);
+        neu = newView;
+        host.addView(cover);
         neu.setLayerType(View.LAYER_TYPE_HARDWARE, null);
         old.setLayerType(View.LAYER_TYPE_HARDWARE, null);
         setProgress(0f);
@@ -85,7 +100,7 @@ final class PageSlide {
         anim.start();
     }
 
-    /** One frame, p from 0 (old page in place) to 1 (new page in place). The easing is applied here. */
+    /** One frame, p from 0 (old view in place) to 1 (new view in place). The easing is applied here. */
     void setProgress(float p) {
         float e = EASE.getInterpolation(Math.max(0f, Math.min(1f, p)));
         neu.setTranslationX(dir * w * (1f - e));
@@ -97,12 +112,12 @@ final class PageSlide {
         if (anim != null) { anim.removeAllListeners(); anim.removeAllUpdateListeners(); anim.cancel(); }
     }
 
-    /** Ends at once: the new page in place, the picture gone. */
+    /** Ends at once: the new view in place, the picture gone. */
     void finish() {
         if (ended) return;
         ended = true;
         if (anim != null) { anim.removeAllListeners(); anim.cancel(); }
-        host.removeView(old);
+        host.removeView(cover);
         if (neu != null) { neu.setTranslationX(0f); neu.setLayerType(View.LAYER_TYPE_NONE, null); }
         old.setImageDrawable(null);
         if (done != null) done.run();

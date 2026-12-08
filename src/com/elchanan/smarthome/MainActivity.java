@@ -924,24 +924,32 @@ public class MainActivity extends Activity {
         return inManage || settingsPage != null ? 2 : onMain ? 0 : 1;
     }
 
+    /**
+     * A move inside the calendar or the school menu (a day, a view): only the body slides, the header, the view buttons
+     * and the date row stay where they are. Taps during it are not swallowed.
+     */
+    private void slideWithin(int dir, Runnable swap) {
+        if (pageSlide != null) pageSlide.finish();
+        View body = content == null || content.getChildCount() == 0 ? null : content.getChildAt(content.getChildCount() - 1);
+        PageSlide s = root == null ? null : PageSlide.begin(root, body, dir, true);
+        swap.run();
+        if (s == null || content == null || content.getChildCount() == 0) {
+            if (s != null) s.finish();
+            return;
+        }
+        pageSlide = s;
+        s.start(content.getChildAt(content.getChildCount() - 1), () -> { if (pageSlide == s) pageSlide = null; });
+    }
+
     /** Runs `swap` (which replaces the page) with the old page sliding out: dir +1 opening, -1 closing, 0 none. */
     private void slide(int dir, Runnable swap) {
-        slide(dir, false, swap);
-    }
-
-    /** Like slide, for a move inside a page (a day, a view): taps during it are not swallowed. */
-    private void slideWithin(int dir, Runnable swap) {
-        slide(dir, true, swap);
-    }
-
-    private void slide(int dir, boolean within, Runnable swap) {
         if (pageSlide != null) pageSlide.finish();
-        android.view.ViewGroup host = findViewById(android.R.id.content);
-        PageSlide s = PageSlide.begin(host, host == null ? null : host.getChildAt(0), dir, within);
+        FrameLayout host = findViewById(android.R.id.content);
+        PageSlide s = PageSlide.begin(host, host == null ? null : host.getChildAt(0), dir, false);
         swap.run();
         if (s == null) return;
         pageSlide = s;
-        s.start(() -> { if (pageSlide == s) pageSlide = null; });
+        s.start(host.getChildAt(host.getChildCount() - 1), () -> { if (pageSlide == s) pageSlide = null; });
     }
 
     /** The new root is built: show it, sliding when the page level changed from `from`. */
@@ -4849,7 +4857,7 @@ public class MainActivity extends Activity {
             }
             @Override public void openFamily() { familyList(); }
             @Override public void toggleList() {
-                slide(calListOpen ? -1 : 1, () -> {
+                slideWithin(calListOpen ? -1 : 1, () -> {
                     calListOpen = !calListOpen;
                     render();
                 });
