@@ -5463,11 +5463,7 @@ public class MainActivity extends Activity {
     }
 
     private void closeCalendar() {
-        if (calListOpen) {   // back from the events list goes to the calendar first
-            calListOpen = false;
-            slide(-1, this::render);
-            return;
-        }
+        calListOpen = false;   // the list is a view like the others: back leaves the calendar
         if (schoolSheet != null) schoolSheet.dismiss();
         schoolSheet = null;
         calendarOpen = false;
