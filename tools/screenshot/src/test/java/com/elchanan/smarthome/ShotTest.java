@@ -823,6 +823,32 @@ public class ShotTest {
     @Test public void flowDefaultPhone() throws Exception { flow(PH, 1176, 2550, "flow_default_phone", false); }
     @Test public void flowSizesPhone() throws Exception { flow(PH, 1176, 2550, "flow_sizes_phone", false, "w:ac=s", "t:vacuum=m", "w:weather=s", T1 + "=l"); }
     @Test public void flowEditPhone() throws Exception { flow(PH, 1176, 2550, "flow_edit_phone", true, "w:ac=m", "t:vacuum=s"); }
+    /** The size chip in the automatic layout switches to the custom one; "cancel" restores the automatic one; "reset" drops the custom one. */
+    @Test public void flowChipLifecycle() throws Exception {
+        MainActivity a = sample(TAB);
+        java.lang.reflect.Method sm = MainActivity.class.getDeclaredMethod("showMain", boolean.class);
+        sm.setAccessible(true); sm.invoke(a, false);
+        UiStore st = (UiStore) get(a, "store");
+        java.lang.reflect.Method em = MainActivity.class.getDeclaredMethod("enterEdit"); em.setAccessible(true); em.invoke(a);
+        java.lang.reflect.Method chip = MainActivity.class.getDeclaredMethod("onSizeChip", String.class); chip.setAccessible(true);
+        org.junit.Assert.assertFalse(st.flowOn);
+        chip.invoke(a, "w:ac");
+        org.junit.Assert.assertTrue(st.flowOn);
+        org.junit.Assert.assertEquals("s", st.sizesWide.get("w:ac"));
+        org.junit.Assert.assertTrue(st.flowOrder.contains("w:ac") && st.flowOrder.contains("q:quick") && st.flowOrder.contains("t:vacuum"));
+        chip.invoke(a, "w:ac"); chip.invoke(a, "w:ac"); chip.invoke(a, "w:ac");   // s -> m -> l -> automatic: nothing set, nobody moved
+        org.junit.Assert.assertFalse("all automatic again: back to the automatic layout", st.flowOn);
+        chip.invoke(a, "t:vacuum");
+        org.junit.Assert.assertTrue(st.flowOn);
+        java.lang.reflect.Method cm = MainActivity.class.getDeclaredMethod("cancelEdit"); cm.setAccessible(true); cm.invoke(a);
+        org.junit.Assert.assertFalse("cancel restores the layout from when edit mode started", st.flowOn);
+        org.junit.Assert.assertTrue(st.sizesWide.isEmpty());
+        UiStore re = new UiStore(a);   // what was saved loads back
+        org.junit.Assert.assertFalse(re.flowOn);
+        st.flowOn = true; st.flowOrder.add("w:clock"); st.sizesPhone.put("w:clock", "l"); st.save();
+        UiStore re2 = new UiStore(a);
+        org.junit.Assert.assertTrue(re2.flowOn && re2.flowOrder.contains("w:clock") && "l".equals(re2.sizesPhone.get("w:clock")));
+    }
     String popupOpen;
     @Test public void flowPopupAcTablet() throws Exception { popupOpen = "w:ac"; flow(TAB, 1920, 1040, "flow_popup_ac_tablet8", false, "w:ac=s", "t:vacuum=s"); }
     @Test public void flowPopupVacuumTablet() throws Exception { popupOpen = "t:vacuum"; flow(TAB, 1920, 1040, "flow_popup_vacuum_tablet8", false, "w:ac=m", "t:vacuum=s"); }
