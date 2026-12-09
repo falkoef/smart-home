@@ -91,6 +91,8 @@ public class MainActivity extends Activity {
     private final Map<String, int[]> sensorScales = new java.util.concurrent.ConcurrentHashMap<>();
     private TuyaClient.Rooms rooms = new TuyaClient.Rooms();
     private boolean roomsFresh, loading, onMain, resumed, editMode, inManage;
+    /** The first device list answer (or failure) came in: until then an empty grid shows blinking placeholders. */
+    private boolean devicesAnswered;
     private Weather.Report weather;
     private String weatherError;
     private boolean weatherLoading;
@@ -1292,6 +1294,12 @@ public class MainActivity extends Activity {
     }
 
     private void buildTiles(TileGrid grid, List<Model.Tile> tiles) {
+        if (tiles.isEmpty() && client != null && !devicesAnswered && !editMode) {
+            // Cold start: blink until the device list arrives (the vacuum tile has its own source, so it stays real).
+            for (int i = 0; i < (vacTileShown() ? 5 : 6); i++) grid.addView(new Skeleton(this, pal, Skeleton.TILE));
+            if (vacTileShown()) grid.addView(vacuumTile());
+            return;
+        }
         if (tiles.isEmpty() && vacTileShown()) {
             grid.addView(vacuumTile());
             return;
@@ -3183,7 +3191,13 @@ public class MainActivity extends Activity {
             return c;
         }
         if (weather == null) {
-            c.addView(Views.text(this, weatherError != null ? "מזג האוויר לא זמין כרגע" : "טוען מזג אוויר…", 15, pal.sub, false));
+            if (weatherError != null) {
+                c.addView(Views.text(this, "מזג האוויר לא זמין כרגע", 15, pal.sub, false));
+            } else {
+                c.setBackground(null);   // the placeholder draws its own card
+                c.setPadding(0, 0, 0, 0);
+                c.addView(new Skeleton(this, pal, Skeleton.WEATHER), fill ? new LinearLayout.LayoutParams(-1, 0, 1) : new LinearLayout.LayoutParams(-1, dp(150)));
+            }
             return c;
         }
         Weather.Report w = weather;
@@ -3544,6 +3558,7 @@ public class MainActivity extends Activity {
                     ui.post(() -> {
                         if (!devices.isEmpty() || editMode || !onMain) return;
                         devices = fresh;
+                        devicesAnswered = true;
                         setStatus("טוען פרטים...", false);
                         render();
                     });
@@ -3615,6 +3630,7 @@ public class MainActivity extends Activity {
                 final boolean saveNames = !fetched.isEmpty();
                 ui.post(() -> {
                     loading = false;
+                    devicesAnswered = true;
                     devices = fresh;
                     if (acIds[0] != null && (!acIds[0].equals(store.acHub) || !acIds[1].equals(store.acRemote))) {
                         store.acHub = acIds[0];
@@ -3658,6 +3674,9 @@ public class MainActivity extends Activity {
             } catch (Exception e) {
                 ui.post(() -> {
                     loading = false;
+                    boolean wasWaiting = !devicesAnswered;
+                    devicesAnswered = true;
+                    if (wasWaiting && devices.isEmpty()) render();   // the placeholders must not blink forever
                     setStatus(describe(e), true);
                 });
             }
