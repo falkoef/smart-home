@@ -1403,6 +1403,8 @@ public class MainActivity extends Activity {
     private static final class TileCard extends LinearLayout {
         ImageView icon;
         TextView name, status;
+        LinearLayout top;
+        View topSpacer, midSpacer;
         private int lastW, lastH;
 
         TileCard(android.content.Context c) {
@@ -1418,18 +1420,26 @@ public class MainActivity extends Activity {
                 lastH = h;
                 float d = getResources().getDisplayMetrics().density;
                 float hd = h / d, wd = w / d;
-                boolean narrow = wd < 90;   // one grid column: icon and a short name, no state line
-                int pad = Math.round((narrow ? 6 : clamp(hd * 0.10f, 12, 22)) * d);
+                boolean narrow = wd < 90;   // one grid column: the icon alone fills the square
+                int pad = Math.round((narrow ? 5 : clamp(hd * 0.10f, 12, 22)) * d);
                 setPadding(pad, pad, pad, pad);
-                int ic = Math.round((narrow ? clamp(Math.min(hd * 0.36f, wd * 0.5f), 22, 60) : clamp(Math.min(hd * 0.42f, wd * 0.42f), 36, 104)) * d);
-                status.setVisibility(narrow ? GONE : VISIBLE);
+                int ic = Math.round((narrow ? Math.max(20, Math.min(wd, hd) - 10) : clamp(Math.min(hd * 0.42f, wd * 0.42f), 36, 104)) * d);
+                int vis = narrow ? GONE : VISIBLE;
+                name.setVisibility(vis);
+                status.setVisibility(vis);
+                if (midSpacer != null) midSpacer.setVisibility(vis);
+                if (topSpacer != null) topSpacer.setVisibility(vis);
+                if (top != null) top.setGravity(narrow ? Gravity.CENTER : Gravity.TOP);
+                setGravity(narrow ? Gravity.CENTER_VERTICAL : Gravity.NO_GRAVITY);
                 ViewGroup.LayoutParams lp = icon.getLayoutParams();
                 lp.width = ic;
                 lp.height = ic;
-                float nameSp = narrow ? 12 : clamp(hd * 0.14f, 15, 24);
-                name.setTextSize(TypedValue.COMPLEX_UNIT_SP, nameSp);
-                name.setMaxLines(narrow ? (hd < 100 ? 1 : 2) : hd < 150 ? 1 : 2);
-                status.setTextSize(TypedValue.COMPLEX_UNIT_SP, narrow ? 10 : clamp(nameSp * 0.7f, 12, 16));
+                if (!narrow) {
+                    float nameSp = clamp(hd * 0.14f, 15, 24);
+                    name.setTextSize(TypedValue.COMPLEX_UNIT_SP, nameSp);
+                    name.setMaxLines(hd < 150 ? 1 : 2);
+                    status.setTextSize(TypedValue.COMPLEX_UNIT_SP, clamp(nameSp * 0.7f, 12, 16));
+                }
             }
             super.onMeasure(wSpec, hSpec);
         }
@@ -1456,9 +1466,12 @@ public class MainActivity extends Activity {
             top.addView(editChips("t:" + t.id(), () -> hideItem("t:" + t.id())));
         }
         top.addView(h.icon);
-        top.addView(new View(this), new LinearLayout.LayoutParams(0, 1, 1));
+        card.topSpacer = new View(this);
+        top.addView(card.topSpacer, new LinearLayout.LayoutParams(0, 1, 1));
+        card.top = top;
         card.addView(top, new LinearLayout.LayoutParams(-1, -2));
-        card.addView(new View(this), new LinearLayout.LayoutParams(1, 0, 1));
+        card.midSpacer = new View(this);
+        card.addView(card.midSpacer, new LinearLayout.LayoutParams(1, 0, 1));
 
         TextView name = Views.text(this, nameOf(t), 14, pal.text, true);
         name.setEllipsize(android.text.TextUtils.TruncateAt.END);
@@ -1466,6 +1479,7 @@ public class MainActivity extends Activity {
         name.setLineSpacing(0, 0.95f);
         shadow(name);
         card.name = name;
+        card.setContentDescription(nameOf(t));
         card.addView(name, new LinearLayout.LayoutParams(-1, -2));
         h.status = Views.text(this, "", 12, pal.sub, false);
         h.status.setSingleLine(true);
@@ -4017,7 +4031,7 @@ public class MainActivity extends Activity {
             shadow(cond);
             tcol.addView(cond, new LinearLayout.LayoutParams(-1, -2));
         }
-        if (custom && showTitle && tier != DashLayout.TIER_LARGE) tcol.setPadding(dp(8), 0, dp(editMode ? 64 : 30), 0);   // the expand button sits in the corner
+        if (custom && showTitle && (tier != DashLayout.TIER_LARGE || editMode)) tcol.setPadding(dp(8), 0, dp(editMode ? 64 : 30), 0);   // the expand button sits in the corner
         if (showTitle) head.addView(tcol, new LinearLayout.LayoutParams(0, -2, 1));
         else head.setGravity(Gravity.CENTER);
         TextView temp = Views.text(this, Math.round(w.temp) + "°", lerp(sh ? 26 : 32, 40, g), pal.text, false);
