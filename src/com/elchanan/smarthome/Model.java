@@ -114,13 +114,19 @@ final class Model {
      * visible (offline, or in another room tab) keep their slots in the full order.
      */
     static boolean moveTo(List<String> order, List<String> visible, String id, String targetId) {
-        List<String> vis = new ArrayList<>(visible);
+        // A repeated id (an old saved order, a device listed twice) would run past the end of the list: keep the first.
+        List<String> vis = new ArrayList<>(new LinkedHashSet<>(visible));
         int from = vis.indexOf(id), to = vis.indexOf(targetId);
         if (from < 0 || to < 0 || from == to) return false;
         for (String v : vis) if (!order.contains(v)) return false;
+        Set<String> visSet = new LinkedHashSet<>(vis);
+        Set<String> seen = new java.util.HashSet<>();
+        for (java.util.Iterator<String> it = order.iterator(); it.hasNext(); ) {
+            String o = it.next();
+            if (visSet.contains(o) && !seen.add(o)) it.remove();
+        }
         vis.remove(from);
         vis.add(to, id);
-        Set<String> visSet = new LinkedHashSet<>(vis);
         int k = 0;
         for (int i = 0; i < order.size(); i++) {
             if (visSet.contains(order.get(i))) order.set(i, vis.get(k++));

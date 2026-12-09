@@ -274,7 +274,10 @@ final class UiStore {
 
     private static void strings(JSONArray a, List<String> out) {
         if (a == null) return;
-        for (int i = 0; i < a.length(); i++) out.add(a.optString(i));
+        for (int i = 0; i < a.length(); i++) {
+            String v = a.optString(i);
+            if (!out.contains(v)) out.add(v);   // an id saved twice would show twice and break reordering
+        }
     }
 
     void save() {

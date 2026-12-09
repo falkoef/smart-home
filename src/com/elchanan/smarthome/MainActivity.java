@@ -1177,6 +1177,10 @@ public class MainActivity extends Activity {
 
     private void renderMain() {
         if (content == null || !onMain) return;
+        if (Dragger.busy()) {   // never rebuild the page under a running drag; it is rebuilt when the drag ends
+            Dragger.deferred = this::render;
+            return;
+        }
         stopWiggle();
         content.removeAllViews();
         onChip = null;

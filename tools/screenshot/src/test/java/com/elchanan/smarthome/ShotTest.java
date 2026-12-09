@@ -3,6 +3,7 @@ package com.elchanan.smarthome;
 import android.app.Activity;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
+import android.view.DragEvent;
 import android.view.MotionEvent;
 import android.view.View;
 import org.junit.Test;
@@ -956,6 +957,80 @@ public class ShotTest {
         org.junit.Assert.assertTrue("the hidden tile keeps its slot: " + o, o.indexOf("t:2/switch_1") > o.indexOf(T1) && o.indexOf("t:2/switch_1") < o.indexOf("q:quick"));
         org.junit.Assert.assertTrue("the dragged item moved: " + o, o.indexOf("w:clock") > o.indexOf("w:weather"));
     }
+
+    static DragEvent dragEv(int action, float x, float y, Object local, boolean result) throws Exception {
+        for (java.lang.reflect.Method m : DragEvent.class.getDeclaredMethods()) {
+            if (!m.getName().equals("obtain") || m.getParameterCount() < 8) continue;
+            m.setAccessible(true);
+            Class<?>[] pt = m.getParameterTypes();
+            Object[] args = new Object[pt.length];
+            int f = 0;
+            for (int i = 0; i < pt.length; i++) {
+                if (pt[i] == int.class) args[i] = i == 0 ? action : 0;
+                else if (pt[i] == float.class) args[i] = f == 0 ? x : f == 1 ? y : 0f; 
+                else if (pt[i] == boolean.class) args[i] = result;
+                else if (pt[i] == Object.class) args[i] = local;
+                else if (pt[i] == android.content.ClipDescription.class) args[i] = new android.content.ClipDescription("id", new String[]{"text/plain"});
+                if (pt[i] == float.class) f++;
+            }
+            return (DragEvent) m.invoke(null, args);
+        }
+        throw new IllegalStateException("no DragEvent.obtain");
+    }
+    /**
+     * A drag through the attached view tree (started, moved, dropped, ended) between widgets, in the automatic and the
+     * custom layout, also with the page rebuilt in the middle of the drag. The drop is applied only after the drag ends.
+     */
+    @Test public void editDragWidgets() throws Exception {
+        java.lang.reflect.Method rm = MainActivity.class.getDeclaredMethod("render"); rm.setAccessible(true);
+        for (String q : new String[]{TAB, PH}) for (int mode = 0; mode < 4; mode++) {
+            boolean renderMid = mode >= 2;
+            MainActivity a = sample(q);
+            UiStore st = (UiStore) get(a, "store");
+            if (mode % 2 == 1) st.flowOn = true;
+            java.lang.reflect.Method sm = MainActivity.class.getDeclaredMethod("showMain", boolean.class);
+            sm.setAccessible(true); sm.invoke(a, false);
+            java.lang.reflect.Method em = MainActivity.class.getDeclaredMethod("enterEdit"); em.setAccessible(true); em.invoke(a);
+            int w = q == TAB ? 1920 : 1176, h = q == TAB ? 1040 : 2550;
+            View decor = a.getWindow().getDecorView();
+            a.getWindowManager().addView(decor, a.getWindow().getAttributes());   // attached, like on the device (drag focus needs a ViewRootImpl)
+            settle(a, w, h);
+            List<String> ids = new ArrayList<>(Arrays.asList("w:clock", "w:weather", "w:ac", T1));
+            int moved = 0;
+            for (String x : ids) for (String y : ids) {
+                if (x.equals(y)) continue;
+                View target = findDrag(decor, y);
+                if (target == null) continue;
+                int[] loc = new int[2]; target.getLocationInWindow(loc);
+                float cx = loc[0] + target.getWidth() / 2f, cy = loc[1] + target.getHeight() / 2f;
+                String before = st.flowOrder + "|" + st.widgetOrder + "|" + st.tileOrder;
+                try {
+                    decor.dispatchDragEvent(dragEv(DragEvent.ACTION_DRAG_STARTED, 5, 5, x, false));
+                    decor.dispatchDragEvent(dragEv(DragEvent.ACTION_DRAG_LOCATION, cx - 3, cy - 3, x, false));
+                    if (renderMid) { rm.invoke(a); settle(a, w, h); }   // something asked for a rebuild during the drag
+                    decor.dispatchDragEvent(dragEv(DragEvent.ACTION_DRAG_LOCATION, cx, cy, x, false));
+                    decor.dispatchDragEvent(dragEv(DragEvent.ACTION_DROP, cx, cy, x, false));
+                    org.junit.Assert.assertEquals("nothing moves before the drag ends", before, st.flowOrder + "|" + st.widgetOrder + "|" + st.tileOrder);
+                    decor.dispatchDragEvent(dragEv(DragEvent.ACTION_DRAG_ENDED, cx, cy, x, true));
+                    settle(a, w, h);
+                } catch (Throwable e) {
+                    throw new AssertionError("drag " + x + " -> " + y + " in mode " + mode + " " + q, e);
+                }
+                if (!before.equals(st.flowOrder + "|" + st.widgetOrder + "|" + st.tileOrder)) moved++;
+            }
+            org.junit.Assert.assertTrue("drops were applied in mode " + mode + " " + q, moved > 0);
+            a.getWindowManager().removeView(decor);
+        }
+    }
+    static View findDrag(View v, String id) {
+        if (id.equals(v.getTag(DRAG_KEY))) return v;
+        if (v instanceof android.view.ViewGroup) for (int i = 0; i < ((android.view.ViewGroup) v).getChildCount(); i++) {
+            View r = findDrag(((android.view.ViewGroup) v).getChildAt(i), id);
+            if (r != null) return r;
+        }
+        return null;
+    }
+    static final int DRAG_KEY = Dragger.TAG_KEY;
     String popupOpen;
     @Test public void flowPopupWeatherTablet() throws Exception { popupOpen = "w:weather"; flow(TAB, 1920, 1040, "flow_popup_weather_tablet8", false, "w:weather=s", "w:ac=s"); }
     @Test public void flowWeatherSizesTablet() throws Exception { flow(TAB, 1920, 1040, "flow_weather_m_tablet8", false, "w:weather=m", "w:clock=s", "w:ac=m", "t:vacuum=m"); }

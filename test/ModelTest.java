@@ -266,6 +266,13 @@ public class ModelTest {
         boolean dm = (Boolean) call("Model", "moveTo", new Class[]{List.class, List.class, String.class, String.class}, dOrder, dVis, "d", "a");
         check(dm && dOrder.equals(Arrays.asList("d", "off", "a", "b", "c")), "moveTo to the front keeps hidden slot: " + dOrder);
         dOrder = new ArrayList<>(Arrays.asList("a", "off", "b", "c", "d"));
+        List<String> dupOrder = new ArrayList<>(Arrays.asList("w:clock", "w:weather", "t:1", "w:weather", "q:quick"));
+        boolean dupOk = (Boolean) call("Model", "moveTo", new Class[]{List.class, List.class, String.class, String.class},
+                dupOrder, Arrays.asList("w:clock", "w:weather", "t:1", "q:quick"), "w:clock", "t:1");
+        check(dupOk && dupOrder.equals(Arrays.asList("w:weather", "t:1", "w:clock", "q:quick")), "moveTo with a repeated saved id: no crash, one copy: " + dupOrder);
+        List<String> dupOrder2 = new ArrayList<>(Arrays.asList("a", "b", "c"));
+        call("Model", "moveTo", new Class[]{List.class, List.class, String.class, String.class}, dupOrder2, Arrays.asList("a", "b", "b", "c"), "c", "a");
+        check(dupOrder2.equals(Arrays.asList("c", "a", "b")), "moveTo with a repeated visible id: " + dupOrder2);
         call("Model", "moveTo", new Class[]{List.class, List.class, String.class, String.class}, dOrder, dVis, "a", "c");
         check(dOrder.equals(Arrays.asList("b", "off", "c", "a", "d")), "moveTo forward: " + dOrder);
         check(!(Boolean) call("Model", "moveTo", new Class[]{List.class, List.class, String.class, String.class},

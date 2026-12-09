@@ -1,6 +1,9 @@
 package com.elchanan.smarthome;
 
 import android.content.ClipData;
+import android.os.Handler;
+import android.os.Looper;
+import android.os.SystemClock;
 import android.view.DragEvent;
 import android.view.MotionEvent;
 import android.view.View;
@@ -17,10 +20,43 @@ final class Dragger {
     /** The custom layout lets any item be dropped on any other (tiles, widgets, the air conditioner, quick actions). */
     static boolean anyKind;
 
+    /** View tag key holding the item id (tests find drop targets with it). */
+    static final int TAG_KEY = 0x7f5a0001;
+
+    /**
+     * A drag is running (between startDragAndDrop and ACTION_DRAG_ENDED). The page must not be rebuilt then: the
+     * framework still holds the views that took part in the drag, so the reorder waits for the end (see {@link #busy}).
+     */
+    private static long activeSince;
+    /** The drop to apply once the drag has ended. */
+    private static Runnable pendingDrop;
+    /** A rebuild asked for during the drag, run after it when there was no drop. */
+    static Runnable deferred;
+    private static final Handler MAIN = new Handler(Looper.getMainLooper());
+
+    /** True while a drag runs (a drag left over for more than a minute, e.g. the screen went off, does not count). */
+    static boolean busy() {
+        return activeSince != 0 && SystemClock.uptimeMillis() - activeSince < 60_000;
+    }
+
+    /** The drag is over: apply the drop (or a deferred rebuild) after the framework has finished dispatching. */
+    private static void finish() {
+        if (activeSince == 0 && pendingDrop == null) return;
+        activeSince = 0;
+        Runnable drop = pendingDrop, later = deferred;
+        pendingDrop = null;
+        deferred = null;
+        MAIN.post(() -> {
+            if (drop != null) drop.run();
+            else if (later != null) later.run();
+        });
+    }
+
     interface Editing { boolean on(); }
     interface Drop { void drop(String dragged, String target); }
 
     static void attach(View v, String id, Editing editing, Drop onDrop) {
+        v.setTag(TAG_KEY, id);
         final float[] down = new float[2];
         final boolean[] started = {false};
         final int slop = ViewConfiguration.get(v.getContext()).getScaledTouchSlop();
@@ -38,8 +74,16 @@ final class Dragger {
                         started[0] = true;
                         view.cancelLongPress();
                         view.setPressed(false);
-                        view.startDragAndDrop(ClipData.newPlainText("id", id), new View.DragShadowBuilder(view), id, 0);
-                        view.setAlpha(0.35f);
+                        pendingDrop = null;
+                        activeSince = SystemClock.uptimeMillis();
+                        boolean ok;
+                        try {
+                            ok = view.startDragAndDrop(ClipData.newPlainText("id", id), new View.DragShadowBuilder(view), id, 0);
+                        } catch (RuntimeException ex) {
+                            ok = false;
+                        }
+                        if (ok) view.setAlpha(0.35f);
+                        else activeSince = 0;
                         return true;
                     }
                     break;
@@ -69,12 +113,14 @@ final class Dragger {
                     return true;
                 case DragEvent.ACTION_DROP:
                     view.animate().scaleX(1f).scaleY(1f).setDuration(120).start();
-                    if (!dragged.equals(id)) view.post(() -> onDrop.drop(dragged, id));
+                    // Applied after ACTION_DRAG_ENDED: rebuilding the page in the middle of the drag crashed the app.
+                    if (!dragged.equals(id)) pendingDrop = () -> onDrop.drop(dragged, id);
                     return true;
                 case DragEvent.ACTION_DRAG_ENDED:
                     view.setAlpha(view.isEnabled() ? 1f : view.getAlpha());
                     view.setScaleX(1f);
                     view.setScaleY(1f);
+                    finish();
                     return true;
                 default:
                     return true;
