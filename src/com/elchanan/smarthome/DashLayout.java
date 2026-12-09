@@ -52,7 +52,7 @@ final class DashLayout {
             /* AC      */ {{3, 1}, {4, 1}, {6, 2}},
             /* VAC     */ {{2, 1}, {3, 1}, {4, 2}},
             /* CLOCK   */ {{3, 1}, {3, 1}, {4, 2}},
-            /* WEATHER */ {{3, 1}, {3, 2}, {3, 3}},
+            /* WEATHER */ {{3, 1}, {4, 2}, {4, 3}},
             /* SENSOR  */ {{2, 1}, {3, 1}, {3, 2}},
             /* QUICK   */ {{3, 1}, {3, 2}, {6, 2}},
     };
@@ -180,6 +180,11 @@ final class DashLayout {
     }
 
     // ---------------- device card tiers ----------------
+
+    /** Weather content from the cell height in dp: small = the temperature, medium = + the days, large = + humidity and air quality. */
+    static int weatherTier(float hDp) {
+        return hDp < 150 ? TIER_SMALL : hDp < 300 ? TIER_MEDIUM : TIER_LARGE;
+    }
 
     static final int TIER_SMALL = 0, TIER_MEDIUM = 1, TIER_LARGE = 2;
 

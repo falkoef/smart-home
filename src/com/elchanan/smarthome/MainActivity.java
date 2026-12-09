@@ -1840,6 +1840,7 @@ public class MainActivity extends Activity {
         c.icon = Views.icon3d(this, vacIcon(), 36);
         head.addView(c.icon);
         c.head = head;
+        if (compact && !editMode) head.setPaddingRelative(dp(24), 0, 0, 0);   // the expand button sits in the corner
         c.headGap = new View(this);
         c.headGap.setVisibility(View.GONE);
         head.addView(c.headGap, new LinearLayout.LayoutParams(0, 1, 1));
@@ -1912,11 +1913,8 @@ public class MainActivity extends Activity {
             LinearLayout.LayoutParams l1 = new LinearLayout.LayoutParams(0, -2, 1);
             l1.setMarginEnd(dp(6));
             row.addView(c.go, l1);
-            if (compact && !editMode) {
-                // "back to the station" is in the expanded card
-                View ex = expandButton("t:" + Model.VACUUM_TILE);
-                row.addView(ex, new LinearLayout.LayoutParams(dp(40), dp(40)));
-                c.home = null;
+            if (compact) {
+                c.home = null;   // "back to the station" is in the expanded card
             } else {
                 row.addView(c.home, new LinearLayout.LayoutParams(0, -2, 1));   // equal widths
             }
@@ -2224,7 +2222,7 @@ public class MainActivity extends Activity {
         panel.setClickable(true);   // taps on the panel must not reach the scrim
         popupHolder = panel;
         panel.addView(popupCard(id));
-        int w = Math.min(dp(getResources().getConfiguration().screenWidthDp - 40), dp(DashLayout.ID_AC.equals(id) ? 580 : 400));
+        int w = Math.min(dp(getResources().getConfiguration().screenWidthDp - 40), dp(DashLayout.ID_AC.equals(id) ? 580 : 420));
         FrameLayout.LayoutParams plp = new FrameLayout.LayoutParams(w, -2, Gravity.CENTER);
         scrim.addView(panel, plp);
         TextView close = Views.text(this, "✕", 18, pal.text, true);
@@ -2309,6 +2307,11 @@ public class MainActivity extends Activity {
     /** The full card for the popup. Built like the dashboard's own, so it is refreshed in place on every render. */
     private View popupCard(String id) {
         if (DashLayout.ID_AC.equals(id)) return acWidget(wide(), DashLayout.TIER_LARGE);
+        if ("w:weather".equals(id)) {
+            View wv = weatherWidget(true, DashLayout.TIER_LARGE);
+            wv.setLayoutParams(new FrameLayout.LayoutParams(-1, dp(400)));
+            return wv;
+        }
         FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(-1, dp(210));
         View v = vacuumTile(DashLayout.TIER_LARGE);
         v.setLayoutParams(lp);
@@ -2419,6 +2422,7 @@ public class MainActivity extends Activity {
         grid.gridCols = DashLayout.cols(wide);
         grid.availHeight = flowAvailH;
         grid.setPadding(0, 0, 0, dp(12));
+        grid.setClipChildren(false);
         tilesBig = true;
         // Sizes of the cells in dp, so a device card can pick its content before it is built.
         int[][] spans = new int[order.size()][];
@@ -2436,9 +2440,21 @@ public class MainActivity extends Activity {
             float[] cell = {sp[0] * unitDp + (sp[0] - 1) * gapDp, sp[1] * rowDp + (sp[1] - 1) * gapDp};
             View v = flowItem(id, kind, sp, cell, byId);
             if (v != null) {
+                if (flowExpand && !editMode) {
+                    // The expand button is always in the top right corner, a little outside the card.
+                    FrameLayout cellFrame = new FrameLayout(this);
+                    cellFrame.setClipChildren(false);
+                    cellFrame.addView(v, new FrameLayout.LayoutParams(-1, -1));
+                    FrameLayout.LayoutParams exLp = new FrameLayout.LayoutParams(dp(30), dp(30), Gravity.TOP | Gravity.RIGHT);
+                    exLp.topMargin = -dp(6);
+                    exLp.rightMargin = -dp(6);
+                    cellFrame.addView(expandButton(id), exLp);
+                    v = cellFrame;
+                }
+                flowExpand = false;
                 grid.addView(v, new FlowGrid.LP(sp[0], sp[1]));
                 flowCells.put(id, v);
-            }
+            } else flowExpand = false;
         }
         if (grid.getChildCount() == 0) {
             TextView empty = Views.text(this, "אין פריטים להצגה. אפשר להחזיר פריטים מוסתרים בעריכה.", 15, pal.sub, false);
@@ -2447,6 +2463,11 @@ public class MainActivity extends Activity {
         }
         ScrollView sv = new ScrollView(this);
         sv.setVerticalScrollBarEnabled(false);
+        // Room around the grid for the expand buttons that stick out of the cards' corners.
+        sv.setPadding(dp(12), dp(12), dp(12), 0);
+        sv.setClipToPadding(false);
+        content.setClipChildren(false);
+        if (content.getParent() instanceof ViewGroup) ((ViewGroup) content.getParent()).setClipChildren(false);
         sv.addView(grid);
         sv.setOnScrollChangeListener((v, x, y, ox, oy) -> flowScrollY = y);
         // The visible height decides fill or scroll. It does not depend on the grid, so this settles after one render.
@@ -2459,13 +2480,15 @@ public class MainActivity extends Activity {
         });
         final int keep = flowScrollY;
         sv.post(() -> sv.scrollTo(0, keep));
-        content.addView(sv, new LinearLayout.LayoutParams(-1, -1));
+        LinearLayout.LayoutParams svlp = new LinearLayout.LayoutParams(-1, -1);
+        svlp.setMargins(-dp(12), -dp(12), -dp(12), 0);
+        content.addView(sv, svlp);
     }
 
     private int flowScrollY;
     /** The cells of the custom layout by item id (the popup's source and the expand buttons look them up). */
     private final Map<String, View> flowCells = new java.util.HashMap<>();
-    private boolean wxNoStrip, sensorNoFacts;
+    private boolean sensorNoFacts, flowExpand;
 
     private View flowItem(String id, int kind, int[] sp, float[] cell, Map<String, Model.Tile> byId) {
         boolean wide = wide();
@@ -2482,7 +2505,9 @@ public class MainActivity extends Activity {
                 return c;
             }
             case DashLayout.AC: {
-                View v = acWidget(wide, DashLayout.tier(DashLayout.AC, cell[0], cell[1]));
+                int at = DashLayout.tier(DashLayout.AC, cell[0], cell[1]);
+                flowExpand = at != DashLayout.TIER_LARGE;
+                View v = acWidget(wide, at);
                 if (v instanceof FrameLayout && ((FrameLayout) v).getChildCount() > 0) {
                     View card = ((FrameLayout) v).getChildAt(0);
                     card.setLayoutParams(new FrameLayout.LayoutParams(-1, -1));
@@ -2491,14 +2516,17 @@ public class MainActivity extends Activity {
                 }
                 return v;
             }
-            case DashLayout.VAC:
-                return vacuumTile(DashLayout.tier(DashLayout.VAC, cell[0], cell[1]));
+            case DashLayout.VAC: {
+                int vt = DashLayout.tier(DashLayout.VAC, cell[0], cell[1]);
+                flowExpand = vt != DashLayout.TIER_LARGE;
+                return vacuumTile(vt);
+            }
             case DashLayout.CLOCK:
                 return widgetWrap(UiStore.W_CLOCK, clockWidget(), true, true);
             case DashLayout.WEATHER:
-                wxNoStrip = cell[1] < 170;   // no room for the forecast chips
-                View wx = weatherWidget(true);
-                wxNoStrip = false;
+                int wt = DashLayout.weatherTier(cell[1]);
+                flowExpand = wt != DashLayout.TIER_LARGE && weather != null;
+                View wx = weatherWidget(true, wt);
                 return widgetWrap(UiStore.W_WEATHER, wx, true, false);
             case DashLayout.SENSOR: {
                 String wid = id.substring(2);
@@ -3695,12 +3723,6 @@ public class MainActivity extends Activity {
         FrameLayout power = acPowerButton(blink);
         LinearLayout.LayoutParams pwLp = new LinearLayout.LayoutParams(dp(46), dp(46));
         card.addView(power, pwLp);
-        if (!editMode) {
-            View ex = expandButton(DashLayout.ID_AC);
-            LinearLayout.LayoutParams exLp = new LinearLayout.LayoutParams(dp(34), dp(34));
-            exLp.setMarginStart(dp(8));
-            card.addView(ex, exLp);
-        }
         if (blink) Skeleton.pulse(power);
         return card;
     }
@@ -3742,6 +3764,7 @@ public class MainActivity extends Activity {
         b.addView(Views.icon(this, "expand", 18, pal.dark ? Color.WHITE : 0xFF2A2F38), new FrameLayout.LayoutParams(dp(18), dp(18), Gravity.CENTER));
         b.setContentDescription("הרחבה, פתיחת הכרטיס המלא");
         b.setOnClickListener(v -> { if (!editMode) openPopup(id, flowCells.get(id)); });
+        b.setElevation(dp(2));
         return b;
     }
 
@@ -3836,6 +3859,15 @@ public class MainActivity extends Activity {
      *             (bigger current icon and temperature, taller forecast chips) instead of blank gaps.
      */
     private View weatherWidget(boolean fill) {
+        return weatherWidget(fill, -1);
+    }
+
+    /** @param tier -1 or large: everything; medium: no humidity / air quality; small: the temperature only (custom layout) */
+    private View weatherWidget(boolean fill, int tier) {
+        final boolean custom = tier >= 0;
+        final boolean showFacts = !custom || tier == DashLayout.TIER_LARGE;
+        final boolean showStrip = !custom || tier >= DashLayout.TIER_MEDIUM;
+        final boolean showTitle = !custom || tier >= DashLayout.TIER_MEDIUM;
         LinearLayout c = glassCard();
         if (store.city.isEmpty() || store.lat == 0 && store.lon == 0) {
             TextView hint = Views.text(this, "הגדירו עיר בהגדרות כדי לראות מזג אוויר", 15, pal.sub, false);
@@ -3865,7 +3897,7 @@ public class MainActivity extends Activity {
 
         // How much of the spare height to spend on the content: 0 = the compact sizes, 1 = full size.
         // Measured from the last layout (see below); about 150dp of spare grows everything fully, the rest stays as gaps.
-        int spare = fill && wxBaseH > 0 ? wxBuiltSpare : 0;
+        int spare = custom ? (tier == DashLayout.TIER_LARGE ? dp(150) : tier == DashLayout.TIER_MEDIUM ? dp(60) : 0) : fill && wxBaseH > 0 ? wxBuiltSpare : 0;
         boolean sh = shortScreen();
         // The compact sizes on a short screen are smaller, so full growth needs more spare height (about 185dp).
         float g = Math.max(0f, Math.min(1f, spare / (float) dp(sh ? 185 : 150)));
@@ -3889,7 +3921,9 @@ public class MainActivity extends Activity {
             shadow(cond);
             tcol.addView(cond, new LinearLayout.LayoutParams(-1, -2));
         }
-        head.addView(tcol, new LinearLayout.LayoutParams(0, -2, 1));
+        if (custom && tier == DashLayout.TIER_MEDIUM) tcol.setPaddingRelative(dp(30), 0, 0, 0);   // the expand button sits in the corner
+        if (showTitle) head.addView(tcol, new LinearLayout.LayoutParams(0, -2, 1));
+        else head.setGravity(Gravity.CENTER);
         TextView temp = Views.text(this, Math.round(w.temp) + "°", lerp(sh ? 26 : 32, 40, g), pal.text, false);
         temp.setTypeface(android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL));
         temp.setIncludeFontPadding(false);
@@ -3904,15 +3938,15 @@ public class MainActivity extends Activity {
         c.addView(gap1, new LinearLayout.LayoutParams(1, 0, 1));
 
         LinearLayout facts = new LinearLayout(this);
-        facts.addView(fact("לחות", w.humidity >= 0 ? w.humidity + "%" : "—", pal.text, g, true), new LinearLayout.LayoutParams(0, -2, 1));
+        if (showFacts) facts.addView(fact("לחות", w.humidity >= 0 ? w.humidity + "%" : "—", pal.text, g, true), new LinearLayout.LayoutParams(0, -2, 1));
         View sp = new View(this);
-        facts.addView(sp, new LinearLayout.LayoutParams(dp(8), 1));
-        facts.addView(fact("איכות אוויר", Weather.aqiLabel(w.aqi), Weather.aqiColor(w.aqi), g, true), new LinearLayout.LayoutParams(0, -2, 1));
-        c.addView(facts);
+        if (showFacts) facts.addView(sp, new LinearLayout.LayoutParams(dp(8), 1));
+        if (showFacts) facts.addView(fact("איכות אוויר", Weather.aqiLabel(w.aqi), Weather.aqiColor(w.aqi), g, true), new LinearLayout.LayoutParams(0, -2, 1));
+        if (showFacts) c.addView(facts);
         View gap2 = new View(this);
         c.addView(gap2, new LinearLayout.LayoutParams(1, 0, 1));
 
-        if (w.days.length > 0 && !wxNoStrip) {
+        if (w.days.length > 0 && showStrip) {
             LinearLayout strip = new LinearLayout(this);
             strip.setBaselineAligned(false);
             strip.setPadding(0, dp(sh ? 4 : 8), 0, 0);
@@ -3952,7 +3986,7 @@ public class MainActivity extends Activity {
             (weatherHourly ? c : hb).setVisibility(View.INVISIBLE);
             frame.setOnClickListener(v -> toggleWeather(frame, c, hb));
         }
-        if (fill) {
+        if (fill && !custom) {
             // After layout: the two gaps show what is spare. Built at the compact sizes (g == 0) they give the card's
             // natural height; from then on the spare is the card's height minus that. Rebuild only when it really
             // changed, so the second layout settles and nothing loops.

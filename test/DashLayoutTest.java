@@ -66,6 +66,7 @@ public class DashLayoutTest {
         check(DashLayout.tier(DashLayout.VAC, 120, 150) == DashLayout.TIER_SMALL, "narrow is small");
         check(DashLayout.tier(DashLayout.AC, 400, 80) == DashLayout.TIER_SMALL, "short is small");
 
+        check(DashLayout.weatherTier(118) == DashLayout.TIER_SMALL && DashLayout.weatherTier(246) == DashLayout.TIER_MEDIUM && DashLayout.weatherTier(374) == DashLayout.TIER_LARGE, "weather tiers by height");
         System.out.println(fails == 0 ? "ALL PASSED" : fails + " FAILED");
         if (fails != 0) System.exit(1);
     }

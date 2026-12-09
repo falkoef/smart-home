@@ -891,6 +891,8 @@ public class ShotTest {
         org.junit.Assert.assertTrue("the dragged item moved: " + o, o.indexOf("w:clock") > o.indexOf("w:weather"));
     }
     String popupOpen;
+    @Test public void flowPopupWeatherTablet() throws Exception { popupOpen = "w:weather"; flow(TAB, 1920, 1040, "flow_popup_weather_tablet8", false, "w:weather=s", "w:ac=s"); }
+    @Test public void flowWeatherSizesTablet() throws Exception { flow(TAB, 1920, 1040, "flow_weather_m_tablet8", false, "w:weather=m", "w:clock=s", "w:ac=m", "t:vacuum=m"); }
     @Test public void flowPopupAcTablet() throws Exception { popupOpen = "w:ac"; flow(TAB, 1920, 1040, "flow_popup_ac_tablet8", false, "w:ac=s", "t:vacuum=s"); }
     @Test public void flowPopupVacuumTablet() throws Exception { popupOpen = "t:vacuum"; flow(TAB, 1920, 1040, "flow_popup_vacuum_tablet8", false, "w:ac=m", "t:vacuum=s"); }
     @Test public void flowPopupAcPhone() throws Exception { popupOpen = "w:ac"; flow(PH, 1176, 2550, "flow_popup_ac_phone", false, "w:ac=s", "t:vacuum=s"); }
