@@ -1565,6 +1565,10 @@ public class MainActivity extends Activity {
      * then the tablet goes off like at the start of the quiet hours.
      */
     private void nightMode() {
+        if (waitingForDevices()) {
+            showToast("המכשירים עדיין נטענים");
+            return;
+        }
         List<String> names = new ArrayList<>(), ids = new ArrayList<>();
         for (Model.Tile t : visibleTiles()) { names.add(nameOf(t)); ids.add(t.id()); }
         if (!store.nightTile.isEmpty() && !ids.contains(store.nightTile)) {
@@ -1819,7 +1823,7 @@ public class MainActivity extends Activity {
         MiotClient.Spec sp = vac.spec;
         if ((sp == null || sp.usable()) && !RELOGIN.equals(vac.error)) {
             LinearLayout row = new LinearLayout(this);
-            boolean live = !vac.busy && !editMode;
+            boolean live = !vac.busy && !editMode && !vacLoading;
             int phase = vac.phase();
             boolean canHalt = sp == null || sp.canHalt();
             if (phase == 1 && canHalt) {
@@ -1844,6 +1848,7 @@ public class MainActivity extends Activity {
             l1.setMarginEnd(dp(6));
             row.addView(c.go, l1);
             row.addView(c.home, new LinearLayout.LayoutParams(0, -2, 1));   // equal widths
+            if (vacLoading) Skeleton.pulse(row);   // start / continue depends on a status that is not known yet
             c.addView(row, new LinearLayout.LayoutParams(-1, -2));
         }
         c.setContentDescription("שואב" + (vac.battery >= 0 ? ", סוללה " + vac.battery + "%" : "") + ", " + line
@@ -2937,6 +2942,14 @@ public class MainActivity extends Activity {
         slp.setMarginEnd(dp(4));
         bar.addView(speed, slp);
         bar.addView(plus, new LinearLayout.LayoutParams(0, -1, 0.8f));
+        if (acLoading()) {   // mode and speed are data, not controls: they blink until the state is read (−/+ stay)
+            for (View cell : new View[]{mode, speed}) {
+                ViewGroup g = (ViewGroup) cell;
+                g.getChildAt(0).setVisibility(View.INVISIBLE);
+                TextView lb = (TextView) g.getChildAt(1);
+                Skeleton.blink(lb, pal, lb.getText().toString());
+            }
+        }
         return bar;
     }
 
@@ -3078,7 +3091,7 @@ public class MainActivity extends Activity {
 
         FrameLayout power = new FrameLayout(this);
         int pw = wide ? 52 : 46;
-        if (acPower) {
+        if (acPower && !acBlink) {
             GradientDrawable g = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, new int[]{0xFFC99A3C, 0xFF8A6420});
             g.setShape(GradientDrawable.OVAL);
             g.setStroke(dp(2.5f), 0xFFF3C35A);
@@ -3090,7 +3103,7 @@ public class MainActivity extends Activity {
             g.setStroke(dp(1.5f), pal.dark ? 0x66FFFFFF : 0x40000000);
             power.setBackground(g);
         }
-        power.addView(Views.icon(this, "power", 24, acPower || pal.dark ? Color.WHITE : 0xFF2A2F38),
+        power.addView(Views.icon(this, "power", 24, acPower && !acBlink || pal.dark ? Color.WHITE : 0xFF2A2F38),
                 new FrameLayout.LayoutParams(dp(24), dp(24), Gravity.CENTER));
         power.setContentDescription(acPower ? "כיבוי המזגן" : "הפעלת המזגן");
         power.setOnClickListener(v -> { if (!editMode) acChange(() -> acPower = !acPower, 0); });
@@ -3188,7 +3201,15 @@ public class MainActivity extends Activity {
             n++;
         }
         if (n > 0) c.addView(facts);
-        if (scalesPending) Skeleton.pulse(facts);
+        if (scalesPending) {   // the values may still use the wrong decimal scale: blink them, keep the labels
+            for (int i = 0; i < facts.getChildCount(); i++) {
+                View f = facts.getChildAt(i);
+                if (f instanceof ViewGroup && ((ViewGroup) f).getChildCount() == 2) {
+                    TextView val = (TextView) ((ViewGroup) f).getChildAt(1);
+                    Skeleton.blink(val, pal, val.getText().toString());
+                }
+            }
+        }
         if (!d.online) {
             TextView off = Views.text(this, "החיישן לא מחובר כרגע, מוצגת המדידה האחרונה", 12, pal.sub, false);
             off.setPadding(0, dp(6), 0, 0);
@@ -3478,9 +3499,9 @@ public class MainActivity extends Activity {
         TextView chip = Views.text(this, "", 12, pal.text, false);
         onChip = chip;
         updateOnChip();
-        if (waitingForDevices()) Skeleton.blink(chip, pal, "הכול כבוי");   // the count of lights on is not known yet
         chip.setPadding(dp(10), dp(2), dp(10), dp(2));
         chip.setBackground(Views.shape(0, pal.dark ? 0x73FFFFFF : 0x40000000, dp(1.5f), dp(12)));
+        if (waitingForDevices()) Skeleton.blink(chip, pal, "הכול כבוי");   // the count of lights on is not known yet
         head.addView(chip);
         c.addView(head);
 
@@ -3725,10 +3746,10 @@ public class MainActivity extends Activity {
             } catch (Exception e) {
                 ui.post(() -> {
                     loading = false;
-                    boolean wasWaiting = !devicesAnswered;
+                    boolean changed = !devicesAnswered || !detailsLoaded;
                     devicesAnswered = true;
                     detailsLoaded = true;
-                    if (wasWaiting && devices.isEmpty()) render();   // the placeholders must not blink forever
+                    if (changed && !editMode) render();   // the placeholders must not blink forever
                     setStatus(describe(e), true);
                 });
             }
