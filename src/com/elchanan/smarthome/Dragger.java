@@ -10,8 +10,9 @@ import android.view.View;
 import android.view.ViewConfiguration;
 
 /**
- * Edit-mode drag and drop between tiles (ids "t:...") or between widgets ("w:..."). A press that
- * moves past the touch slop starts the drag; a plain tap still reaches the view's click listener.
+ * Edit-mode drag and drop between tiles (ids "t:...") or between widgets ("w:..."). On a page that does not scroll a
+ * press that moves past the touch slop starts the drag; on a page that scrolls a swipe scrolls, and a long press starts
+ * the drag. A plain tap still reaches the view's click listener.
  * Dropping on another item of the same kind calls onDrop(dragged, target).
  */
 final class Dragger {
@@ -59,13 +60,42 @@ final class Dragger {
     }
 
     interface Editing { boolean on(); }
+
+    /** True when a ScrollView above the view can scroll (the phone, the custom layout): then a drag needs a long press. */
+    static boolean inScrollingPage(View v) {
+        for (android.view.ViewParent p = v.getParent(); p instanceof View; p = p.getParent()) {
+            if (p instanceof android.widget.ScrollView) {
+                View sv = (View) p;
+                if (sv.canScrollVertically(1) || sv.canScrollVertically(-1)) return true;
+            }
+        }
+        return false;
+    }
+
+    private static void begin(View view, String id) {
+        view.cancelLongPress();
+        view.setPressed(false);
+        pendingDrop = null;
+        activeSince = SystemClock.uptimeMillis();
+        boolean ok;
+        try {
+            ok = view.startDragAndDrop(ClipData.newPlainText("id", id), new View.DragShadowBuilder(view), id, 0);
+        } catch (RuntimeException ex) {
+            AppLog.e("drag", "startDragAndDrop failed for " + id, ex);
+            ok = false;
+        }
+        AppLog.i("drag", "start " + id + (ok ? "" : " (refused)"));
+        if (ok) view.setAlpha(0.35f);
+        else activeSince = 0;
+    }
     interface Drop { void drop(String dragged, String target); }
 
     static void attach(View v, String id, Editing editing, Drop onDrop) {
         v.setTag(TAG_KEY, id);
         final float[] down = new float[2];
-        final boolean[] started = {false};
+        final boolean[] started = {false}, scrolls = {false};
         final int slop = ViewConfiguration.get(v.getContext()).getScaledTouchSlop();
+        final Runnable[] hold = {null};
         v.setOnTouchListener((view, e) -> {
             if (!editing.on()) return false;
             switch (e.getActionMasked()) {
@@ -73,30 +103,40 @@ final class Dragger {
                     down[0] = e.getRawX();
                     down[1] = e.getRawY();
                     started[0] = false;
-                    if (view.getParent() != null) view.getParent().requestDisallowInterceptTouchEvent(true);
+                    scrolls[0] = inScrollingPage(view);
+                    if (hold[0] != null) view.removeCallbacks(hold[0]);
+                    hold[0] = null;
+                    if (!scrolls[0]) {
+                        if (view.getParent() != null) view.getParent().requestDisallowInterceptTouchEvent(true);
+                    } else {
+                        // the page scrolls: a swipe is for it; holding still starts the drag
+                        hold[0] = () -> {
+                            hold[0] = null;
+                            if (started[0] || !view.isAttachedToWindow()) return;
+                            if (view.getParent() != null) view.getParent().requestDisallowInterceptTouchEvent(true);
+                            started[0] = true;
+                            begin(view, id);
+                        };
+                        view.postDelayed(hold[0], ViewConfiguration.getLongPressTimeout());
+                    }
                     break;
                 case MotionEvent.ACTION_MOVE:
                     if (!started[0] && Math.hypot(e.getRawX() - down[0], e.getRawY() - down[1]) > slop) {
-                        started[0] = true;
-                        view.cancelLongPress();
-                        view.setPressed(false);
-                        pendingDrop = null;
-                        activeSince = SystemClock.uptimeMillis();
-                        boolean ok;
-                        try {
-                            ok = view.startDragAndDrop(ClipData.newPlainText("id", id), new View.DragShadowBuilder(view), id, 0);
-                        } catch (RuntimeException ex) {
-                            AppLog.e("drag", "startDragAndDrop failed for " + id, ex);
-                            ok = false;
+                        if (scrolls[0]) {   // moved before the long press: a scroll, not a drag
+                            if (hold[0] != null) view.removeCallbacks(hold[0]);
+                            hold[0] = null;
+                            break;
                         }
-                        AppLog.i("drag", "start " + id + (ok ? "" : " (refused)"));
-                        if (ok) view.setAlpha(0.35f);
-                        else activeSince = 0;
+                        started[0] = true;
+                        begin(view, id);
                         return true;
                     }
+                    if (started[0]) return true;
                     break;
                 case MotionEvent.ACTION_UP:
                 case MotionEvent.ACTION_CANCEL:
+                    if (hold[0] != null) view.removeCallbacks(hold[0]);
+                    hold[0] = null;
                     if (view.getParent() != null) view.getParent().requestDisallowInterceptTouchEvent(false);
                     if (started[0]) return true;
                     break;

@@ -1134,6 +1134,40 @@ public class ShotTest {
         }
     }
 
+    /** In edit mode a swipe on a card still scrolls the page (a drag there needs a long press). */
+    @Test public void editSwipeScrolls() throws Exception {
+        for (int mode = 0; mode < 3; mode++) {
+            String q = mode < 2 ? PH : TAB;
+            boolean flow = mode >= 1;
+            int w = q == TAB ? 1920 : 1176, h = q == TAB ? 1040 : 2550;
+            MainActivity a = sample(q);
+            UiStore st = (UiStore) get(a, "store");
+            if (flow) { st.flowOn = true; (q == TAB ? st.sizesWide : st.sizesPhone).put("w:ac", q == TAB ? "6x4" : "6x4"); }
+            java.lang.reflect.Method sm = MainActivity.class.getDeclaredMethod("showMain", boolean.class);
+            sm.setAccessible(true); sm.invoke(a, false);
+            java.lang.reflect.Method em = MainActivity.class.getDeclaredMethod("enterEdit"); em.setAccessible(true); em.invoke(a);
+            View decor = a.getWindow().getDecorView();
+            a.getWindowManager().addView(decor, a.getWindow().getAttributes());
+            settle(a, w, h);
+            View ac = findTag(decor, "resize:w:ac");
+            org.junit.Assert.assertNotNull("ac in mode " + mode, ac);
+            View card = (View) ac.getParent();
+            android.widget.ScrollView sv = null;
+            for (android.view.ViewParent p = card.getParent(); p instanceof View; p = p.getParent()) if (p instanceof android.widget.ScrollView) { sv = (android.widget.ScrollView) p; break; }
+            org.junit.Assert.assertNotNull("a scrolling page in mode " + mode, sv);
+            int[] loc = new int[2]; card.getLocationInWindow(loc);
+            float x = loc[0] + card.getWidth() / 2f, y = Math.min(h - 100, loc[1] + card.getHeight() / 2f);
+            int before = sv.getScrollY();
+            long t0 = android.os.SystemClock.uptimeMillis();
+            decor.dispatchTouchEvent(android.view.MotionEvent.obtain(t0, t0, android.view.MotionEvent.ACTION_DOWN, x, y, 0));
+            for (int i = 1; i <= 10; i++) decor.dispatchTouchEvent(android.view.MotionEvent.obtain(t0, t0 + i * 16, android.view.MotionEvent.ACTION_MOVE, x, y - i * 60, 0));
+            decor.dispatchTouchEvent(android.view.MotionEvent.obtain(t0, t0 + 200, android.view.MotionEvent.ACTION_UP, x, y - 600, 0));
+            org.junit.Assert.assertTrue("swipe on the air conditioner scrolls in mode " + mode + " (" + before + " -> " + sv.getScrollY() + ")", sv.getScrollY() > before + 100);
+            org.junit.Assert.assertFalse("no drag from a swipe", Dragger.busy());
+            a.getWindowManager().removeView(decor);
+        }
+    }
+
     static View findTag(View v, String tag) {
         if (tag.equals(v.getTag())) return v;
         if (v instanceof android.view.ViewGroup) for (int i = 0; i < ((android.view.ViewGroup) v).getChildCount(); i++) {
