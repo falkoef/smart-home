@@ -1171,9 +1171,23 @@ public class MainActivity extends Activity {
         return getResources().getDisplayMetrics().density;
     }
 
+    private boolean rendering;
+
     private void render() {
-        renderMain();
-        refreshPopup();
+        // A rebuild asked for while one runs (e.g. a removed view's cancel event) waits for the first to finish:
+        // a nested rebuild left a hole in the page being built and crashed the app.
+        if (rendering) {
+            AppLog.w("render", "asked during a rebuild, posted");
+            ui.post(this::render);
+            return;
+        }
+        rendering = true;
+        try {
+            renderMain();
+            refreshPopup();
+        } finally {
+            rendering = false;
+        }
     }
 
     private void renderMain() {
@@ -1204,7 +1218,7 @@ public class MainActivity extends Activity {
             store.save();
         }
 
-        Dragger.anyKind = store.flowOn;
+        Dragger.anyKind = true;   // the automatic layout moves to the custom one for a drop between groups (onDrop)
         updateHiddenBtn();
         if (store.flowOn) {
             buildFlow(tiles);
@@ -1588,7 +1602,25 @@ public class MainActivity extends Activity {
             }
             return;
         }
-        if (dragged.startsWith("t:") && target.startsWith("t:")) {
+        boolean tiles = dragged.startsWith("t:") && target.startsWith("t:");
+        boolean widgets = dragged.startsWith("w:") && target.startsWith("w:")
+                && store.widgetOrder.contains(dragged.substring(2)) && store.widgetOrder.contains(target.substring(2));
+        if (!tiles && !widgets) {
+            // between groups (or the air conditioner / quick actions, which have fixed places in the automatic layout):
+            // the dashboard moves to the custom layout, where everything is in one order, and the move is made there
+            if (!switchToFlow()) return;
+            List<String> order = new ArrayList<>(store.flowOrder);
+            if (Model.moveTo(order, new ArrayList<>(order), dragged, target)) {
+                store.flowOrder.clear();
+                store.flowOrder.addAll(order);
+            }
+            store.save();
+            showToast("הדשבורד עבר לפריסה מותאמת. \"איפוס\" מחזיר לאוטומטית");
+            editResize = true;
+            render();
+            return;
+        }
+        if (tiles) {
             List<String> ids = shownIds(shownTiles);
             List<String> order = new ArrayList<>(Model.mergeOrder(store.tileOrder, Model.knownIds(devices, store.tileOrder)));
             if (Model.moveTo(order, ids, dragged.substring(2), target.substring(2))) {
@@ -1597,7 +1629,7 @@ public class MainActivity extends Activity {
                 store.save();
                 render();
             }
-        } else if (dragged.startsWith("w:") && target.startsWith("w:")) {
+        } else {
             List<String> order = new ArrayList<>(store.widgetOrder);
             if (Model.moveTo(order, new ArrayList<>(order), dragged.substring(2), target.substring(2))) {
                 store.widgetOrder.clear();
@@ -1782,7 +1814,10 @@ public class MainActivity extends Activity {
     private void startWiggle(View v) {
         if (v instanceof ViewGroup) {
             ViewGroup g = (ViewGroup) v;
-            for (int i = 0; i < g.getChildCount(); i++) startWiggle(g.getChildAt(i));
+            for (int i = 0; i < g.getChildCount(); i++) {
+                View ch = g.getChildAt(i);
+                if (ch != null) startWiggle(ch);
+            }
         }
         if (v.getTag() instanceof TileView || "widget".equals(v.getTag())) {
             ObjectAnimator a = ObjectAnimator.ofFloat(v, View.ROTATION, -0.9f, 0.9f);
@@ -2438,9 +2473,55 @@ public class MainActivity extends Activity {
         return lp;
     }
 
-    /** A card of the automatic layout in edit mode, in a frame with the edit buttons. */
+    /**
+     * A card's frame that, in edit mode, takes the whole gesture unless it starts on an edit button: a card full of
+     * buttons (air conditioner, quick actions, vacuum) is dragged from anywhere on it. A tap goes on to the card.
+     */
+    static final class EditFrame extends FrameLayout {
+        final Dragger.Editing editing;
+
+        EditFrame(android.content.Context c, Dragger.Editing editing) {
+            super(c);
+            this.editing = editing;
+        }
+
+        @Override
+        public boolean onInterceptTouchEvent(MotionEvent ev) {
+            if (ev.getActionMasked() == MotionEvent.ACTION_DOWN && editing.on() && !onEditButton(ev.getX(), ev.getY())) return true;
+            return super.onInterceptTouchEvent(ev);
+        }
+
+        @Override
+        public boolean onTouchEvent(MotionEvent ev) {
+            boolean r = super.onTouchEvent(ev);
+            if (editing.on() && ev.getActionMasked() == MotionEvent.ACTION_UP && !r && getChildCount() > 0) {
+                getChildAt(0).performClick();   // a tap in edit mode still reaches the card (a tile opens its editor)
+                return true;
+            }
+            return r || (editing.on() && ev.getActionMasked() == MotionEvent.ACTION_DOWN);   // keep the gesture
+        }
+
+        private boolean onEditButton(float x, float y) {
+            for (int i = 0; i < getChildCount(); i++) {
+                View c = getChildAt(i);
+                Object t = c.getTag();
+                if (c.getVisibility() == VISIBLE && t instanceof String && (((String) t).startsWith("hide:") || ((String) t).startsWith("resize:")
+                        || ((String) t).startsWith("expand:")) && x >= c.getLeft() && x < c.getRight() && y >= c.getTop() && y < c.getBottom()) return true;
+            }
+            return false;
+        }
+    }
+
+    /** An edit frame that drags as `id`. */
+    private EditFrame editFrame(String id) {
+        EditFrame f = new EditFrame(this, () -> editMode);
+        Dragger.attach(f, id, () -> editMode, this::onDrop);
+        return f;
+    }
+
+    /** A card of the automatic layout in edit mode, in a frame with the edit buttons; the frame drags the card. */
     private FrameLayout autoEditFrame(View card, String id, boolean canHide) {
-        FrameLayout f = new FrameLayout(this);
+        FrameLayout f = editFrame(id);
         f.addView(card, new FrameLayout.LayoutParams(-1, -1));
         addEditButtons(f, id, canHide);
         return f;
@@ -2484,6 +2565,7 @@ public class MainActivity extends Activity {
 
     /** Hides a tile ("t:...") or a widget ("w:...") from the dashboard. */
     private void hideItem(String id) {
+        AppLog.i("edit", "hide " + id);
         if (id.startsWith("t:")) store.hiddenTiles.add(id.substring(2));
         else store.hiddenWidgets.add(id.substring(2));
         store.save();
@@ -2500,11 +2582,13 @@ public class MainActivity extends Activity {
         store.flowOrder.clear();
         store.flowOrder.addAll(flowAvailable(shownTiles));
         store.flowOn = true;
+        AppLog.i("edit", "switched to the custom layout");
         return true;
     }
 
     /** Sets the size of one item ("" = automatic, "WxH" = free) in the current screen class. */
     private void setSize(String id, String size) {
+        AppLog.i("edit", "size " + id + " -> " + (size.isEmpty() ? "auto" : size));
         if (!store.flowOn && !switchToFlow()) return;
         Map<String, String> m = wide() ? store.sizesWide : store.sizesPhone;
         if (size.isEmpty()) m.remove(id); else m.put(id, size);
@@ -2556,20 +2640,30 @@ public class MainActivity extends Activity {
                     return true;
                 }
                 case MotionEvent.ACTION_UP:
-                    v.getParent().requestDisallowInterceptTouchEvent(false);
-                    if (cur[0] != startSpan[0] || cur[1] != startSpan[1]) setSize(id, DashLayout.sizeOf(cur));
-                    else if (Math.hypot(e.getRawX() - down[0], e.getRawY() - down[1]) < dp(8)) {
+                    if (v.getParent() != null) v.getParent().requestDisallowInterceptTouchEvent(false);
+                    // the page is rebuilt after this touch has been dispatched, never inside it
+                    if (cur[0] != startSpan[0] || cur[1] != startSpan[1]) {
+                        String size = DashLayout.sizeOf(cur);
+                        ui.post(() -> setSize(id, size));
+                    } else if (Math.hypot(e.getRawX() - down[0], e.getRawY() - down[1]) < dp(8)) {
                         // a tap, not a drag: back to the automatic size (nothing to do when it already is)
                         Map<String, String> sm = wide ? store.sizesWide : store.sizesPhone;
                         if (sm.containsKey(id)) {
                             showToast("הגודל חזר לאוטומטי");
-                            setSize(id, DashLayout.AUTO);
+                            ui.post(() -> setSize(id, DashLayout.AUTO));
                         } else showToast("גוררים את הפינה כדי לשנות גודל");
                     }
                     return true;
                 case MotionEvent.ACTION_CANCEL:
-                    v.getParent().requestDisallowInterceptTouchEvent(false);
-                    render();
+                    // the gesture was taken away (often because the page is being rebuilt): put the cell back, no rebuild
+                    if (v.getParent() != null) v.getParent().requestDisallowInterceptTouchEvent(false);
+                    if (cur[0] != startSpan[0] || cur[1] != startSpan[1]) {
+                        cur[0] = startSpan[0];
+                        cur[1] = startSpan[1];
+                        cell.setLayoutParams(new FlowGrid.LP(startSpan[0], startSpan[1]));
+                        grid.requestLayout();
+                    }
+                    label.setVisibility(View.GONE);
                     return true;
                 default:
                     return true;
@@ -2618,7 +2712,7 @@ public class MainActivity extends Activity {
             if (v != null) {
                 if ((flowExpand && !editMode) || (editMode && store.flowOn)) {
                     // The expand button is always in the top right corner, a little outside the card.
-                    FrameLayout cellFrame = new FrameLayout(this);
+                    FrameLayout cellFrame = editMode ? editFrame(id) : new FrameLayout(this);
                     cellFrame.setClipChildren(false);
                     cellFrame.addView(v, new FrameLayout.LayoutParams(-1, -1));
                     if (editMode && !id.equals(DashLayout.ID_QUICK)) {
@@ -2782,6 +2876,7 @@ public class MainActivity extends Activity {
         GlassSheet sh = new GlassSheet(this, pal, root, "איפוס פריסה");
         sh.text("הגדלים והסדר שהגדרתם יאופסו, והדשבורד יחזור לפריסה האוטומטית. פריטים מוסתרים יישארו מוסתרים.");
         sh.row("איפוס", "", true, () -> {
+            AppLog.i("edit", "reset to the automatic layout");
             store.resetFlow();
             store.tileOrder.clear();
             store.save();
@@ -2828,7 +2923,7 @@ public class MainActivity extends Activity {
 
     /** A widget card in its frame: long press, drag and, in edit mode, the hide / size chips. */
     private FrameLayout widgetWrap(String id, View card, boolean fill, boolean centered) {
-        FrameLayout wrap = new FrameLayout(this);
+        FrameLayout wrap = editFrame("w:" + id);
         wrap.setTag("widget");
         wrap.addView(card, new FrameLayout.LayoutParams(-1, fill ? -1 : -2));
         if (centered && card instanceof LinearLayout) ((LinearLayout) card).setGravity(Gravity.CENTER_VERTICAL);
@@ -3817,7 +3912,7 @@ public class MainActivity extends Activity {
 
     /** The air conditioner card in its frame: long press and, in edit mode, the hide / size chips. */
     private FrameLayout acWrap(View card) {
-        FrameLayout wrap = new FrameLayout(this);
+        FrameLayout wrap = editFrame(DashLayout.ID_AC);
         wrap.addView(card, new FrameLayout.LayoutParams(-1, -2));
         card.setOnLongClickListener(v -> {
             if (!editMode) enterEdit();

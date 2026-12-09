@@ -921,6 +921,7 @@ public class ShotTest {
         h.dispatchTouchEvent(MotionEvent.obtain(t1, t1, MotionEvent.ACTION_DOWN, 1000, 500, 0));
         h.dispatchTouchEvent(MotionEvent.obtain(t1, t1 + 20, MotionEvent.ACTION_MOVE, 1000 - 2 * 140, 500 + 130, 0));
         h.dispatchTouchEvent(MotionEvent.obtain(t1, t1 + 40, MotionEvent.ACTION_UP, 1000 - 2 * 140, 500 + 130, 0));
+        ShadowLooper.idleMainLooper();   // the size is saved after the touch, not inside it
         String got = st.sizesWide.get(T1);
         org.junit.Assert.assertNotNull("a size was stored", got);
         int[] g = DashLayout.parse(got);
@@ -1025,7 +1026,7 @@ public class ShotTest {
             View decor = a.getWindow().getDecorView();
             a.getWindowManager().addView(decor, a.getWindow().getAttributes());   // attached, like on the device (drag focus needs a ViewRootImpl)
             settle(a, w, h);
-            List<String> ids = new ArrayList<>(Arrays.asList("w:clock", "w:weather", "w:ac", T1));
+            List<String> ids = new ArrayList<>(Arrays.asList("w:clock", "w:weather", "w:ac", "q:quick", T1));
             int moved = 0;
             for (String x : ids) for (String y : ids) {
                 if (x.equals(y)) continue;
@@ -1052,6 +1053,96 @@ public class ShotTest {
             a.getWindowManager().removeView(decor);
         }
     }
+    /**
+     * The crash from the device log: releasing the size corner rebuilt the page inside the touch, the removed handle got
+     * a cancel that rebuilt it again, and the outer rebuild met a hole. Now the size is saved after the touch.
+     */
+    @Test public void resizeReleaseNoNestedRebuild() throws Exception {
+        for (String q : new String[]{TAB, PH}) {
+            MainActivity a = sample(q);
+            UiStore st = (UiStore) get(a, "store");
+            st.flowOn = true;
+            java.lang.reflect.Method sm = MainActivity.class.getDeclaredMethod("showMain", boolean.class);
+            sm.setAccessible(true); sm.invoke(a, false);
+            java.lang.reflect.Method em = MainActivity.class.getDeclaredMethod("enterEdit"); em.setAccessible(true); em.invoke(a);
+            int w = q == TAB ? 1920 : 1176, h = q == TAB ? 1040 : 2550;
+            View decor = a.getWindow().getDecorView();
+            a.getWindowManager().addView(decor, a.getWindow().getAttributes());
+            settle(a, w, h);
+            View handle = findTag(decor, "resize:w:clock");
+            org.junit.Assert.assertNotNull("size handle " + q, handle);
+            int[] loc = new int[2]; handle.getLocationInWindow(loc);
+            float x = loc[0] + handle.getWidth() / 2f, y = loc[1] + handle.getHeight() / 2f;
+            View cellBefore = ((java.util.Map<String, View>) get(a, "flowCells")).get("w:clock");
+            long t0 = android.os.SystemClock.uptimeMillis();
+            decor.dispatchTouchEvent(android.view.MotionEvent.obtain(t0, t0, android.view.MotionEvent.ACTION_DOWN, x, y, 0));
+            float dx = -(q == TAB ? 400 : 500);   // to the left: wider
+            decor.dispatchTouchEvent(android.view.MotionEvent.obtain(t0, t0 + 50, android.view.MotionEvent.ACTION_MOVE, x + dx / 2, y + 150, 0));
+            decor.dispatchTouchEvent(android.view.MotionEvent.obtain(t0, t0 + 100, android.view.MotionEvent.ACTION_MOVE, x + dx, y + 300, 0));
+            decor.dispatchTouchEvent(android.view.MotionEvent.obtain(t0, t0 + 150, android.view.MotionEvent.ACTION_UP, x + dx, y + 300, 0));
+            org.junit.Assert.assertSame("no rebuild inside the touch " + q, cellBefore, ((java.util.Map<String, View>) get(a, "flowCells")).get("w:clock"));
+            settle(a, w, h);
+            String size = (q == TAB ? st.sizesWide : st.sizesPhone).get("w:clock");
+            org.junit.Assert.assertNotNull("size saved after the touch " + q, size);
+            // a cancel (the gesture taken away) puts the cell back and saves nothing
+            handle = findTag(decor, "resize:w:clock");
+            handle.getLocationInWindow(loc);
+            x = loc[0] + handle.getWidth() / 2f; y = loc[1] + handle.getHeight() / 2f;
+            t0 = android.os.SystemClock.uptimeMillis();
+            decor.dispatchTouchEvent(android.view.MotionEvent.obtain(t0, t0, android.view.MotionEvent.ACTION_DOWN, x, y, 0));
+            decor.dispatchTouchEvent(android.view.MotionEvent.obtain(t0, t0 + 50, android.view.MotionEvent.ACTION_MOVE, x + 300, y - 200, 0));
+            decor.dispatchTouchEvent(android.view.MotionEvent.obtain(t0, t0 + 100, android.view.MotionEvent.ACTION_CANCEL, x + 300, y - 200, 0));
+            settle(a, w, h);
+            org.junit.Assert.assertEquals("cancel saves nothing " + q, size, (q == TAB ? st.sizesWide : st.sizesPhone).get("w:clock"));
+            a.getWindowManager().removeView(decor);
+        }
+    }
+
+    /** In the automatic layout the air conditioner and the quick actions move too (to the custom layout). */
+    @Test public void autoDragAcAndQuick() throws Exception {
+        for (String[] mv : new String[][]{{"w:ac", "w:clock"}, {"q:quick", "w:weather"}}) {
+            MainActivity a = sample(TAB);
+            UiStore st = (UiStore) get(a, "store");
+            st.resetFlow();
+            java.lang.reflect.Method sm = MainActivity.class.getDeclaredMethod("showMain", boolean.class);
+            sm.setAccessible(true); sm.invoke(a, false);
+            java.lang.reflect.Method em = MainActivity.class.getDeclaredMethod("enterEdit"); em.setAccessible(true); em.invoke(a);
+            settle(a, 1920, 1040);
+            java.lang.reflect.Method od = MainActivity.class.getDeclaredMethod("onDrop", String.class, String.class); od.setAccessible(true);
+            od.invoke(a, mv[0], mv[1]);
+            settle(a, 1920, 1040);
+            org.junit.Assert.assertTrue("custom layout after moving " + mv[0], st.flowOn);
+            org.junit.Assert.assertTrue(mv[0] + " before " + mv[1] + ": " + st.flowOrder, st.flowOrder.indexOf(mv[0]) >= 0 && st.flowOrder.indexOf(mv[0]) < st.flowOrder.indexOf(mv[1]));
+        }
+        // the card's frame takes a press on its buttons (a drag from anywhere), not one on an edit button
+        MainActivity a = sample(TAB);
+        java.lang.reflect.Method sm = MainActivity.class.getDeclaredMethod("showMain", boolean.class);
+        sm.setAccessible(true); sm.invoke(a, false);
+        java.lang.reflect.Method em = MainActivity.class.getDeclaredMethod("enterEdit"); em.setAccessible(true); em.invoke(a);
+        settle(a, 1920, 1040);
+        View root = (View) get(a, "root");
+        for (String id : new String[]{"w:ac", "q:quick"}) {
+            View hide = findTag(root, "resize:" + id);
+            org.junit.Assert.assertNotNull("edit button of " + id, hide);
+            android.view.ViewGroup f = (android.view.ViewGroup) hide.getParent();
+            org.junit.Assert.assertTrue(id + " in an edit frame", f instanceof MainActivity.EditFrame);
+            long t0 = android.os.SystemClock.uptimeMillis();
+            org.junit.Assert.assertTrue(id + ": a press on the card is the frame's",
+                    f.onInterceptTouchEvent(android.view.MotionEvent.obtain(t0, t0, android.view.MotionEvent.ACTION_DOWN, f.getWidth() / 2f, f.getHeight() / 2f, 0)));
+            org.junit.Assert.assertFalse(id + ": a press on the size button is the button's",
+                    f.onInterceptTouchEvent(android.view.MotionEvent.obtain(t0, t0, android.view.MotionEvent.ACTION_DOWN, hide.getLeft() + 5, hide.getTop() + 5, 0)));
+        }
+    }
+
+    static View findTag(View v, String tag) {
+        if (tag.equals(v.getTag())) return v;
+        if (v instanceof android.view.ViewGroup) for (int i = 0; i < ((android.view.ViewGroup) v).getChildCount(); i++) {
+            View r = findTag(((android.view.ViewGroup) v).getChildAt(i), tag);
+            if (r != null) return r;
+        }
+        return null;
+    }
+
     static View findDrag(View v, String id) {
         if (id.equals(v.getTag(DRAG_KEY))) return v;
         if (v instanceof android.view.ViewGroup) for (int i = 0; i < ((android.view.ViewGroup) v).getChildCount(); i++) {
