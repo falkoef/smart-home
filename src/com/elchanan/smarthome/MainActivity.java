@@ -1248,6 +1248,7 @@ public class MainActivity extends Activity {
             tileW = (Math.round(getResources().getConfiguration().screenWidthDp * density())
                     - dp(28 + 340 + 14) - grid.gap * (cols - 1)) / Math.max(1, cols);
             if (tileW > 0 && tileW < dp(190) && !shortScreen()) grid.minRow = Math.max(grid.minRow, dp(146)); // stacked tiles need more height
+            if (editMode) grid.minRow = dp(84);   // the edit header takes height: the tiles shrink (row mode) rather than scroll
             tilesBig = tilesAvailH > 0 && Model.rowHeight(tilesAvailH, rows, grid.gap, grid.minRow, grid.maxRow) >= dp(196);
             buildTiles(grid, tiles);
             ts.addView(grid);
@@ -1467,10 +1468,18 @@ public class MainActivity extends Activity {
                     name.setTextSize(TypedValue.COMPLEX_UNIT_SP, nameSp);
                     name.setMaxLines(hd < 150 ? 1 : 2);
                     // a row too short for two lines: the name alone (on / off still shows in the card's colour)
-                    status.setVisibility(row && hd < 72 ? GONE : VISIBLE);
+                    // a row too short for two lines, or a short stacked tile in edit mode: the name alone
+                    status.setVisibility(row && hd < 72 || !row && editing && hd < 100 ? GONE : VISIBLE);
                     status.setTextSize(TypedValue.COMPLEX_UNIT_SP, clamp(nameSp * 0.7f, 12, 16));
                     // edit mode: a name long enough to reach the size button (bottom left) stops before it
-                    if (texts != null) {
+                    if (texts != null && row && editing && pad + name.getPaint().getFontSpacing() <= h - EDIT_CLEAR_DP * d) {
+                        // a row in edit mode: the name and state go to the free top-left corner, above the size button,
+                        // so they keep the full width beside the icon; the state goes if the two lines do not fit there
+                        ((LinearLayout.LayoutParams) texts.getLayoutParams()).gravity = Gravity.TOP;
+                        texts.setPadding(0, 0, 0, 0);
+                        float lines = name.getPaint().getFontSpacing() + (status.getVisibility() == VISIBLE ? status.getPaint().getFontSpacing() : 0);
+                        if (pad + lines > h - EDIT_CLEAR_DP * d) status.setVisibility(GONE);
+                    } else if (texts != null) {
                         float room = w - 2 * pad - (row ? ic + clear + 10 * d : 0);
                         float need = Math.max(name.getPaint().measureText(name.getText().toString()), status.getPaint().measureText(status.getText().toString()));
                         texts.setPadding(clear > 0 && need > room - clear ? clear : 0, 0, 0, 0);
@@ -2071,10 +2080,11 @@ public class MainActivity extends Activity {
                 lastH = h;
                 float d = getResources().getDisplayMetrics().density;
                 float hd = h / d, wd = w / d;
-                float padDp = clamp(hd * 0.10f, 12, 22);
+                boolean low = hd < 110;   // a short tile (the automatic layout in edit mode): tighter, so the buttons stay in
+                float padDp = low ? 8 : clamp(hd * 0.10f, 12, 22);
                 int pad = Math.round(padDp * d);
                 setPadding(pad, pad, pad, pad);
-                int ic = Math.round(clamp(Math.min(hd * 0.32f, wd * 0.22f), 30, 80) * d);
+                int ic = Math.round(clamp(Math.min(hd * 0.32f, wd * 0.22f), low ? 26 : 30, 80) * d);
                 icon.getLayoutParams().width = ic;
                 icon.getLayoutParams().height = ic;
                 float nameSp = clamp(Math.min(hd * 0.13f, wd * 0.10f), 14, 22);
@@ -2139,13 +2149,15 @@ public class MainActivity extends Activity {
                         if (need <= room) { labels = true; break; }
                     }
                     int gi = Math.round(clamp(hd * 0.14f, 17, 26) * d);
+                    // a short tile: the labels only if a line fits under the icons too (the head row is the icon high)
+                    if (low && !stacked && hd - 2 * padDp - ic / d - 4 - gi / d - 6 < btnSp * 1.35f) labels = false;
                     for (LinearLayout b : btns) {
                         b.getChildAt(0).getLayoutParams().width = gi;
                         b.getChildAt(0).getLayoutParams().height = gi;
                         TextView t = (TextView) b.getChildAt(1);
                         t.setVisibility(labels ? VISIBLE : GONE);
                         t.setTextSize(TypedValue.COMPLEX_UNIT_SP, btnSp);
-                        int vp = Math.round((labels ? 5 : 9) * d);
+                        int vp = Math.round((labels ? (low ? 3 : 5) : low ? 4 : 9) * d);
                         b.setPadding(b.getPaddingLeft(), vp, b.getPaddingRight(), vp);
                     }
                 }
@@ -3775,13 +3787,14 @@ public class MainActivity extends Activity {
         LinearLayout.LayoutParams pwLp = new LinearLayout.LayoutParams(dp(pw), dp(pw));
         pwLp.gravity = Gravity.TOP;
         pwLp.topMargin = dp(4);
-        if (editMode) pwLp.rightMargin = dp(EDIT_CLEAR_DP - 16);   // clear of the hide button in the corner
+        if (editMode) pwLp.rightMargin = dp(EDIT_CLEAR_DP - 12);   // clear of the hide button in the corner
         top.addView(power, pwLp);
         card.addView(top, new LinearLayout.LayoutParams(-1, -2));
 
         View bar = acControlBar(tight);
         LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(-1, -2);
         blp.topMargin = dp(shortScreen() ? 4 : 8);
+        if (editMode) blp.leftMargin = dp(EDIT_BTN_DP + EDIT_INSET_DP + 2) - card.getPaddingLeft();   // clear of the size button (bottom left)
         card.addView(bar, blp);
         if (acError != null) {
             TextView err = Views.text(this, acError, 12, 0xFFE5534B, false);
@@ -3824,7 +3837,7 @@ public class MainActivity extends Activity {
         card.setGravity(Gravity.CENTER_VERTICAL);
         card.setLayoutDirection(View.LAYOUT_DIRECTION_LTR);
         // edit mode: the − / + buttons keep clear of the size button (bottom left), the power button of the hide button
-        card.setPadding(dp(editMode ? EDIT_CLEAR_DP : 12), dp(8), dp(editMode ? EDIT_CLEAR_DP - 6 : 10), dp(8));
+        card.setPadding(dp(editMode ? EDIT_CLEAR_DP : 12), dp(8), dp(editMode ? EDIT_CLEAR_DP : 10), dp(8));
         boolean blink = acLoading();
         int fg = pal.dark ? Color.WHITE : 0xFF2A2F38;
         if (medium) {
@@ -4378,6 +4391,7 @@ public class MainActivity extends Activity {
         LinearLayout.LayoutParams hlp = new LinearLayout.LayoutParams(-1, dp(shortScreen() ? 34 : 42));
         hlp.topMargin = dp(shortScreen() ? 6 : 8);
         View holiday = holidayPill();
+        if (editMode && cellW == 0) hlp.leftMargin = dp(EDIT_BTN_DP + EDIT_INSET_DP + 2) - c.getPaddingLeft();   // clear of the size button (bottom left)
         c.addView(holiday, hlp);
         if (cellW > 0 && cellH > 0) fitQuick(c, head, chip, row, pills, holiday, cellW, cellH);
         return c;

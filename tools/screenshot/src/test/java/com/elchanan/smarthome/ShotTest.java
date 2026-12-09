@@ -1074,6 +1074,14 @@ public class ShotTest {
             sm.setAccessible(true); sm.invoke(a, false);
             java.lang.reflect.Method em = MainActivity.class.getDeclaredMethod("enterEdit"); em.setAccessible(true); em.invoke(a);
             settle(a, tab ? 1920 : 1176, tab ? 1040 : 2550);
+            if (tab) {   // the automatic layout does not scroll on the tablet, in edit mode too
+                List<View> all = new ArrayList<>();
+                allViews((View) get(a, "root"), all);
+                for (View v : all) if (v instanceof TileGrid && v.getParent() instanceof android.widget.ScrollView) {
+                    View sv = (View) v.getParent();
+                    if (v.getHeight() > sv.getHeight() + 2) problems.add("tablet auto+" + extra + " edit: the tiles scroll (" + v.getHeight() + " > " + sv.getHeight() + ")");
+                }
+            }
             List<View> btns = new ArrayList<>();
             buttons((View) get(a, "root"), btns);
             Set<View> cells = new LinkedHashSet<>();
@@ -1108,7 +1116,7 @@ public class ShotTest {
         return true;
     }
 
-    static List<View> bgs = new ArrayList<>();
+    static List<View> bgs = new ArrayList<>(), bgs3 = new ArrayList<>();
     static View cellRoot;
     static int depth(View v) {
         int n = 0;
@@ -1122,12 +1130,18 @@ public class ShotTest {
         if (v instanceof android.view.ViewGroup && !(v instanceof Skeleton)) {
             android.view.ViewGroup g = (android.view.ViewGroup) v;
             if (v.getBackground() != null && depth(v) > 3) bgs.add(v);   // a chip or a button: its box must be inside too
+            if (v.getBackground() != null && (depth(v) >= 3 || depth(v) == 2 && v.isClickable())) bgs3.add(v);   // ... and not under an edit button
             for (int i = 0; i < g.getChildCount(); i++) leaves(g.getChildAt(i), out);
             return;
         }
         if (v.getClass() == View.class || v.getWidth() == 0 || v.getHeight() == 0) return;
         if (v instanceof android.widget.TextView && ((android.widget.TextView) v).getText().length() == 0) return;
         out.add(v);
+    }
+
+    static void allViews(View v, List<View> out) {
+        out.add(v);
+        if (v instanceof android.view.ViewGroup) for (int i = 0; i < ((android.view.ViewGroup) v).getChildCount(); i++) allViews(((android.view.ViewGroup) v).getChildAt(i), out);
     }
 
     static void buttons(View v, List<View> out) {
@@ -1171,7 +1185,7 @@ public class ShotTest {
     static void checkCell(View cell, String where, List<String> problems) {
         android.graphics.Rect cr = winRect(cell);
         List<View> ls = new ArrayList<>(), bs = new ArrayList<>();
-        bgs.clear();
+        bgs.clear(); bgs3.clear();
         cellRoot = cell;
         leaves(cell, ls);
         for (View g : bgs) {
@@ -1181,6 +1195,15 @@ public class ShotTest {
         }
         buttons(cell, bs);
         int tol = 2;
+        for (View g : bgs3) {   // a chip or a pill must not sit under an edit button either, not only its text
+            if (!shown(g)) continue;
+            android.graphics.Rect r = winRect(g);
+            if (r.width() * (long) r.height() > cr.width() * (long) cr.height() / 2) continue;
+            for (View b : bs) {
+                android.graphics.Rect x = new android.graphics.Rect(r);
+                if (x.intersect(winRect(b)) && x.width() > 4 && x.height() > 4) problems.add(where + g.getClass().getSimpleName() + " box under the button " + b.getTag() + " box " + r.toShortString() + " btn " + winRect(b).toShortString());
+            }
+        }
         for (View b : bs) {
             android.graphics.Rect br = winRect(b);
             if (br.left < cr.left - tol || br.top < cr.top - tol || br.right > cr.right + tol || br.bottom > cr.bottom + tol) {
