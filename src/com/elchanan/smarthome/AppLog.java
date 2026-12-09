@@ -53,9 +53,10 @@ final class AppLog {
         write("E", tag, msg, t);
     }
 
+    private static final Pattern URL = Pattern.compile("(?i)(https?://[^/\\s\"'?#]+)[^\\s\"'<>]*");
     private static final Pattern[] SECRETS = {
             // key=value in URLs, JSON and headers: tokens, signatures, keys, secrets, codes, passwords
-            Pattern.compile("(?i)(\\b(?:access_?token|refresh_?token|id_?token|token|sign|signature|secret|client_secret|api_?key|apikey|key|password|passwd|pin)\"?\\s*[=:]\\s*\"?)[^\\s&\"',;}]+"),
+            Pattern.compile("(?i)(\\b(?:access_?token|refresh_?token|id_?token|token|sign|signature|secret|client_secret|api_?key|apikey|key|password|passwd|pin|lat|lon|lng|latitude|longitude|client_?id)\"?\\s*[=:]\\s*\"?)[^\\s&\"',;}]+"),
             Pattern.compile("(?i)(bearer\\s+)[^\\s\"',;]+"),
             Pattern.compile("[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}"),   // e-mail
             Pattern.compile("\\b[0-9a-fA-F]{24,}\\b"),                            // long hex: ids, hashes, keys
@@ -65,6 +66,8 @@ final class AppLog {
     /** The line without anything that looks like a credential or a personal address. */
     static String scrub(String s) {
         if (s == null) return "";
+        // a link keeps only its scheme and host: queries carry places and keys, and a shared album link is the album
+        s = URL.matcher(s).replaceAll("$1/…");
         s = SECRETS[0].matcher(s).replaceAll("$1***");
         s = SECRETS[1].matcher(s).replaceAll("$1***");
         s = SECRETS[2].matcher(s).replaceAll("***@***");
@@ -115,7 +118,8 @@ final class AppLog {
         }
         try (FileOutputStream o = new FileOutputStream(f, true)) {
             o.write(text.getBytes(StandardCharsets.UTF_8));
-            o.getFD().sync();
+            // no sync: written bytes survive the process dying; only the crash line forces them out (power cut)
+            if (text.contains(" " + CRASH + " [")) o.getFD().sync();
         }
     }
 

@@ -23,6 +23,12 @@ public class AppLogTest {
         String plain = "count: 3, code: 1004, at com.elchanan.smarthome.Dragger.finish(Dragger.java:82)";
         check(AppLog.scrub(plain).equals(plain), "scrub keeps a stack line: " + AppLog.scrub(plain));
         check(AppLog.scrub("{\"refresh_token\":\"1//0gAbC\"}").contains("***"), "scrub json token");
+        String u = AppLog.scrub("GET https://api.met.no/weatherapi/locationforecast/2.0/compact?lat=32.08&lon=34.88 failed");
+        check(u.contains("https://api.met.no/…") && !u.contains("32.08") && !u.contains("34.88") && u.endsWith(" failed"), "url cut to host: " + u);
+        String al = AppLog.scrub("album https://photos.app.goo.gl/AbC123xyz");
+        check(!al.contains("AbC123xyz") && al.contains("photos.app.goo.gl"), "shared album link: " + al);
+        String loc = AppLog.scrub("place lat=32.0853, lon: 34.7818 client_id=abcd1234");
+        check(!loc.contains("32.0853") && !loc.contains("34.7818") && !loc.contains("abcd1234"), "coordinates and client id: " + loc);
 
         // lines and the tail
         AppLog.i("test", "hello");
