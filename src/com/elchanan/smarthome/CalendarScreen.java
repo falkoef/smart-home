@@ -173,19 +173,20 @@ final class CalendarScreen {
         head.addView(t, new LinearLayout.LayoutParams(0, -2, 1));
         LinearLayout.LayoutParams famLp = new LinearLayout.LayoutParams(-2, bh);
         head.addView(pill(a, pal, "family", "אירועים משפחתיים", false, wide, x -> host.openFamily()), famLp);
-        LinearLayout.LayoutParams listLp = new LinearLayout.LayoutParams(-2, bh);
-        listLp.setMarginStart(dp(a, 6));
-        head.addView(pill(a, pal, "list", "רשימת אירועים", listOpen, wide, x -> host.toggleList()), listLp);
         LinearLayout views = head;
         if (!wide) {
             views = new LinearLayout(a);
             views.setGravity(Gravity.CENTER_VERTICAL);
         }
+        // "רשימה" is a view like the others, first child = rightmost (next to "יומי") in RTL; selecting it again keeps it open.
+        LinearLayout.LayoutParams listLp = wide ? new LinearLayout.LayoutParams(-2, bh) : new LinearLayout.LayoutParams(0, nhOf(a, wide), 1);
+        if (wide) listLp.setMarginStart(dp(a, 6));
+        views.addView(button(a, pal, "רשימה", listOpen, wide, x -> { if (!listOpen) host.toggleList(); }), listLp);
         for (int v = 0; v < 3; v++) {
             final int vv = v;
             LinearLayout.LayoutParams lp = wide ? new LinearLayout.LayoutParams(-2, bh) : new LinearLayout.LayoutParams(0, nhOf(a, wide), 1);
             if (wide) lp.setMarginStart(dp(a, 6));
-            else if (v > 0) lp.setMarginStart(dp(a, 6));
+            else lp.setMarginStart(dp(a, 6));
             views.addView(button(a, pal, VIEWS[v], v == view && !listOpen, wide, x -> host.setView(vv)), lp);
         }
         content.addView(head, new LinearLayout.LayoutParams(-1, -2));
