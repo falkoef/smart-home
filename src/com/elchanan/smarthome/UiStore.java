@@ -218,6 +218,52 @@ final class UiStore {
         }
     }
 
+    /** Everything the edit mode can change in the layout, as text, for "cancel". */
+    String layoutSnapshot() {
+        try {
+            JSONObject snap = new JSONObject();
+            snap.put("flowOn", flowOn);
+            snap.put("flowOrder", new JSONArray(flowOrder));
+            snap.put("wide", new JSONObject(sizesWide));
+            snap.put("phone", new JSONObject(sizesPhone));
+            snap.put("hiddenTiles", new JSONArray(new ArrayList<>(hiddenTiles)));
+            snap.put("hiddenWidgets", new JSONArray(new ArrayList<>(hiddenWidgets)));
+            snap.put("tileOrder", new JSONArray(tileOrder));
+            snap.put("widgetOrder", new JSONArray(widgetOrder));
+            return snap.toString();
+        } catch (Exception e) {
+            return "";
+        }
+    }
+
+    void restoreLayout(String raw) {
+        if (raw == null || raw.isEmpty()) return;
+        try {
+            JSONObject o = new JSONObject(raw);
+            flowOn = o.optBoolean("flowOn");
+            flowOrder.clear();
+            strings(o.optJSONArray("flowOrder"), flowOrder);
+            sizesWide.clear();
+            sizesPhone.clear();
+            sizes(o.optJSONObject("wide"), sizesWide);
+            sizes(o.optJSONObject("phone"), sizesPhone);
+            hiddenTiles.clear();
+            List<String> l = new ArrayList<>();
+            strings(o.optJSONArray("hiddenTiles"), l);
+            hiddenTiles.addAll(l);
+            hiddenWidgets.clear();
+            l = new ArrayList<>();
+            strings(o.optJSONArray("hiddenWidgets"), l);
+            hiddenWidgets.addAll(l);
+            tileOrder.clear();
+            strings(o.optJSONArray("tileOrder"), tileOrder);
+            widgetOrder.clear();
+            strings(o.optJSONArray("widgetOrder"), widgetOrder);
+        } catch (Exception ignored) {
+            // keep what is there
+        }
+    }
+
     /** Back to the automatic layout: the custom order and sizes are dropped. */
     void resetFlow() {
         flowOn = false;

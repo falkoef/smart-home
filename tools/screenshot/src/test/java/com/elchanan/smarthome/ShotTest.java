@@ -805,10 +805,55 @@ public class ShotTest {
         snap((View) get(a, "root"), w, h * 2, name.replace("offline", "night_picker"));
     }
 
+    /** Custom layout: sizes as "id=s|m|l" (the same for the tablet and the phone); null = the automatic layout. */
+    String[] flowSizes;
+    String[] flowOrder;
+    static final String T1 = "t:1/switch_1";
+    void flow(String q, int w, int h, String name, boolean edit, String... sizes) throws Exception {
+        flowSizes = sizes;
+        editShot = edit;
+        run(q, w, h, name);
+    }
+    static final String TAB = "iw-w960dp-h520dp-land-xhdpi", PH = "iw-w392dp-h850dp-port-xxhdpi";
+    @Test public void flowDefaultTablet() throws Exception { flow(TAB, 1920, 1040, "flow_default_tablet8", false); }
+    @Test public void flowSmallTablet() throws Exception { flow(TAB, 1920, 1040, "flow_small_tablet8", false, "w:ac=s", "t:vacuum=s", "w:weather=s", "w:clock=s", "q:quick=s", "w:sensor:s1=s"); }
+    @Test public void flowMediumTablet() throws Exception { flow(TAB, 1920, 1040, "flow_medium_tablet8", false, "w:ac=m", "t:vacuum=m", "q:quick=m", T1 + "=l"); }
+    @Test public void flowLargeTablet() throws Exception { flow(TAB, 1920, 1040, "flow_large_tablet8", false, "w:ac=l", "t:vacuum=l", "w:weather=l", T1 + "=l"); }
+    @Test public void flowEditTablet() throws Exception { flow(TAB, 1920, 1040, "flow_edit_tablet8", true, "w:ac=m", "t:vacuum=s"); }
+    @Test public void flowDefaultPhone() throws Exception { flow(PH, 1176, 2550, "flow_default_phone", false); }
+    @Test public void flowSizesPhone() throws Exception { flow(PH, 1176, 2550, "flow_sizes_phone", false, "w:ac=s", "t:vacuum=m", "w:weather=s", T1 + "=l"); }
+    @Test public void flowEditPhone() throws Exception { flow(PH, 1176, 2550, "flow_edit_phone", true, "w:ac=m", "t:vacuum=s"); }
+    String popupOpen;
+    @Test public void flowPopupAcTablet() throws Exception { popupOpen = "w:ac"; flow(TAB, 1920, 1040, "flow_popup_ac_tablet8", false, "w:ac=s", "t:vacuum=s"); }
+    @Test public void flowPopupVacuumTablet() throws Exception { popupOpen = "t:vacuum"; flow(TAB, 1920, 1040, "flow_popup_vacuum_tablet8", false, "w:ac=m", "t:vacuum=s"); }
+    @Test public void flowPopupAcPhone() throws Exception { popupOpen = "w:ac"; flow(PH, 1176, 2550, "flow_popup_ac_phone", false, "w:ac=s", "t:vacuum=s"); }
+    @Test public void flowSkeletonTablet() throws Exception {
+        skeletonShot = true;
+        flowOrder = new String[]{"w:clock", "w:weather", "w:sensor:s1", "w:ac", "t:vacuum", T1, "t:2/switch_1", "t:3/switch_1", "t:4/switch_1", "t:5/switch_1", "q:quick"};
+        flow(TAB, 1920, 1040, "flow_skeleton_tablet8", false, "w:ac=m", "t:vacuum=s", T1 + "=l");
+    }
+
     void run(String q, int w, int h, String name) throws Exception {
         MainActivity a = sample(q);
         java.lang.reflect.Method sm = MainActivity.class.getDeclaredMethod("showMain", boolean.class);
-        sm.setAccessible(true); sm.invoke(a, false);
+        sm.setAccessible(true);
+        if (flowSizes != null) {
+            UiStore fs = (UiStore) get(a, "store");
+            fs.flowOn = true;
+            if (flowOrder != null) fs.flowOrder.addAll(Arrays.asList(flowOrder));
+            for (String kv : flowSizes) {
+                int i = kv.lastIndexOf('=');
+                fs.sizesWide.put(kv.substring(0, i), kv.substring(i + 1));
+                fs.sizesPhone.put(kv.substring(0, i), kv.substring(i + 1));
+            }
+        }
+        sm.invoke(a, false);
+        if (popupOpen != null) {
+            ShadowLooper.idleMainLooper();
+            java.util.Map<String, View> cells = (java.util.Map<String, View>) get(a, "flowCells");
+            java.lang.reflect.Method pm = MainActivity.class.getDeclaredMethod("openPopup", String.class, View.class);
+            pm.setAccessible(true); pm.invoke(a, popupOpen, cells.get(popupOpen));
+        }
         if (vacBlack) { ((UiStore) get(a, "store")).override(Model.VACUUM_TILE).icon = Model.VACUUM_BLACK; sm.invoke(a, false); }
         if (themeShot != null) { ((UiStore) get(a, "store")).theme = themeShot; set(a, "pal", Palette.of(themeShot)); sm.invoke(a, false); }
         if (editShot) { java.lang.reflect.Method em = MainActivity.class.getDeclaredMethod("enterEdit"); em.setAccessible(true); em.invoke(a); }

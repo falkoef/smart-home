@@ -54,7 +54,7 @@ final class DashLayout {
             /* CLOCK   */ {{3, 1}, {3, 1}, {4, 2}},
             /* WEATHER */ {{3, 1}, {3, 2}, {3, 3}},
             /* SENSOR  */ {{2, 1}, {3, 1}, {3, 2}},
-            /* QUICK   */ {{3, 1}, {3, 1}, {6, 1}},
+            /* QUICK   */ {{3, 1}, {3, 2}, {6, 2}},
     };
     private static final int[][][] PHONE = {
             /* TILE    */ {{2, 1}, {3, 1}, {3, 2}},
@@ -63,7 +63,7 @@ final class DashLayout {
             /* CLOCK   */ {{3, 1}, {6, 1}, {6, 2}},
             /* WEATHER */ {{6, 1}, {6, 2}, {6, 3}},
             /* SENSOR  */ {{3, 1}, {6, 1}, {6, 2}},
-            /* QUICK   */ {{3, 1}, {6, 1}, {6, 1}},
+            /* QUICK   */ {{3, 1}, {6, 2}, {6, 2}},
     };
 
     private static int sizeIndex(String size) {
@@ -184,9 +184,10 @@ final class DashLayout {
     static final int TIER_SMALL = 0, TIER_MEDIUM = 1, TIER_LARGE = 2;
 
     /** Content tier of the air conditioner / vacuum card from the area it really gets, in dp. */
-    static int tier(float wDp, float hDp) {
+    static int tier(int kind, float wDp, float hDp) {
+        float mediumW = kind == AC ? 270 : 180;
         if (hDp >= 190 && wDp >= 300) return TIER_LARGE;
-        if (hDp >= 110 && wDp >= 160) return TIER_MEDIUM;
+        if (hDp >= 110 && wDp >= mediumW) return TIER_MEDIUM;
         return TIER_SMALL;
     }
 }

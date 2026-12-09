@@ -62,6 +62,26 @@ final class Skeleton extends View {
         });
     }
 
+    /** A gentle sway of a view (the vacuum while it cleans). Stops when the view leaves the window; off when animations are off. */
+    static void wobble(View v) {
+        final ObjectAnimator[] a = new ObjectAnimator[1];
+        v.addOnAttachStateChangeListener(new View.OnAttachStateChangeListener() {
+            @Override public void onViewAttachedToWindow(View x) {
+                if (android.os.Build.VERSION.SDK_INT >= 26 && !android.animation.ValueAnimator.areAnimatorsEnabled()) return;
+                a[0] = ObjectAnimator.ofFloat(x, ROTATION, -7f, 7f);
+                a[0].setDuration(1100);
+                a[0].setRepeatCount(ObjectAnimator.INFINITE);
+                a[0].setRepeatMode(ObjectAnimator.REVERSE);
+                a[0].setInterpolator(new AccelerateDecelerateInterpolator());
+                a[0].start();
+            }
+            @Override public void onViewDetachedFromWindow(View x) {
+                if (a[0] != null) a[0].cancel();
+                x.setRotation(0f);
+            }
+        });
+    }
+
     /** A text whose value is not known yet: a pulsing bar of the size the text would have ({@code sample}). */
     static void blink(android.widget.TextView t, Palette pal, String sample) {
         float d = t.getResources().getDisplayMetrics().density;

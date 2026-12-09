@@ -14,6 +14,9 @@ import android.view.ViewConfiguration;
 final class Dragger {
     private Dragger() {}
 
+    /** The custom layout lets any item be dropped on any other (tiles, widgets, the air conditioner, quick actions). */
+    static boolean anyKind;
+
     interface Editing { boolean on(); }
     interface Drop { void drop(String dragged, String target); }
 
@@ -54,7 +57,7 @@ final class Dragger {
             Object local = e.getLocalState();
             if (!(local instanceof String)) return false;
             String dragged = (String) local;
-            boolean sameKind = dragged.regionMatches(0, id, 0, 2);
+            boolean sameKind = anyKind || dragged.regionMatches(0, id, 0, 2);
             switch (e.getAction()) {
                 case DragEvent.ACTION_DRAG_STARTED:
                     return sameKind;

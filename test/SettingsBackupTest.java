@@ -39,6 +39,7 @@ public class SettingsBackupTest {
 
     public static void main(String[] args) throws Exception {
         // payload: only the whitelist, nothing excluded, the secrets of "smarthome" are not even a concept here
+        check(SettingsBackup.INCLUDED.contains("flow"), "the custom dashboard layout is backed up");
         String payload = SettingsBackup.build(UI, 1, 123, "2026-12-08T10:00:00");
         JSONObject p = new JSONObject(payload);
         check(SettingsBackup.KIND.equals(p.getString("kind")) && p.getInt("v") == 1 && p.getInt("app") == 123, "header");

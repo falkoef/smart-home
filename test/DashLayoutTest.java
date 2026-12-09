@@ -59,10 +59,12 @@ public class DashLayoutTest {
         check(init.equals(Arrays.asList("w:clock", "w:weather", "w:ac", "t:x", "t:y", "q:quick")), "initial order " + init);
 
         // tiers
-        check(DashLayout.tier(400, 220) == DashLayout.TIER_LARGE, "large");
-        check(DashLayout.tier(400, 150) == DashLayout.TIER_MEDIUM, "medium");
-        check(DashLayout.tier(120, 150) == DashLayout.TIER_SMALL, "narrow is small");
-        check(DashLayout.tier(400, 80) == DashLayout.TIER_SMALL, "short is small");
+        check(DashLayout.tier(DashLayout.AC, 400, 220) == DashLayout.TIER_LARGE, "large");
+        check(DashLayout.tier(DashLayout.AC, 300, 118) == DashLayout.TIER_MEDIUM, "medium");
+        check(DashLayout.tier(DashLayout.AC, 224, 118) == DashLayout.TIER_SMALL, "an air conditioner 3 columns wide is small");
+        check(DashLayout.tier(DashLayout.VAC, 224, 118) == DashLayout.TIER_MEDIUM, "a vacuum 3 columns wide is medium");
+        check(DashLayout.tier(DashLayout.VAC, 120, 150) == DashLayout.TIER_SMALL, "narrow is small");
+        check(DashLayout.tier(DashLayout.AC, 400, 80) == DashLayout.TIER_SMALL, "short is small");
 
         System.out.println(fails == 0 ? "ALL PASSED" : fails + " FAILED");
         if (fails != 0) System.exit(1);

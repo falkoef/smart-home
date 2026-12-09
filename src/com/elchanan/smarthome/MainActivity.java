@@ -651,7 +651,9 @@ public class MainActivity extends Activity {
 
     @Override
     public void onBackPressed() {
-        if (holidaySheet != null && holidaySheet.isShowing()) {
+        if (popupScrim != null) {
+            closePopup(true);
+        } else if (holidaySheet != null && holidaySheet.isShowing()) {
             holidaySheet.dismiss();
         } else if (schoolSheet != null && schoolSheet.isShowing()) {
             schoolSheet.dismiss();
@@ -1043,6 +1045,17 @@ public class MainActivity extends Activity {
         LinearLayout.LayoutParams glp = new LinearLayout.LayoutParams(dp(52), dp(52));
         glp.setMarginStart(dp(10));
         bar.addView(gear, glp);
+        TextView cancelBtn = headerPill("ביטול");
+        cancelBtn.setOnClickListener(v -> cancelEdit());
+        TextView resetBtn = headerPill("איפוס");
+        resetBtn.setOnClickListener(v -> resetLayout());
+        hiddenBtn = headerPill("מוסתרים");
+        hiddenBtn.setOnClickListener(v -> showHiddenItems());
+        for (TextView pill : new TextView[]{cancelBtn, resetBtn, hiddenBtn}) {
+            LinearLayout.LayoutParams plp = new LinearLayout.LayoutParams(-2, dp(52));
+            plp.setMarginStart(dp(10));
+            bar.addView(pill, plp);
+        }
         LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(-1, -2);
         blp.bottomMargin = dp(4);
         page.addView(bar, blp);
@@ -1135,6 +1148,11 @@ public class MainActivity extends Activity {
     }
 
     private void render() {
+        renderMain();
+        refreshPopup();
+    }
+
+    private void renderMain() {
         if (content == null || !onMain) return;
         stopWiggle();
         content.removeAllViews();
@@ -1155,6 +1173,14 @@ public class MainActivity extends Activity {
         if (vac.shown() && !store.tileOrder.contains(Model.VACUUM_TILE)) {   // a new vacuum goes after the lights
             store.tileOrder.add(Model.VACUUM_TILE);
             store.save();
+        }
+
+        Dragger.anyKind = store.flowOn;
+        updateHiddenBtn();
+        if (store.flowOn) {
+            buildFlow(tiles);
+            if (editMode) startWiggle(content);
+            return;
         }
 
         if (wide()) {
@@ -1342,7 +1368,6 @@ public class MainActivity extends Activity {
         TileCard card;
         ImageView icon;
         TextView status;
-        TextView hideBtn;
         Model.Tile tile;
         boolean big;
     }
@@ -1404,17 +1429,12 @@ public class MainActivity extends Activity {
         top.addView(h.icon);
         top.addView(new View(this), new LinearLayout.LayoutParams(0, 1, 1));
         if (editMode) {
-            h.hideBtn = Views.text(this, "הסתר", 13, 0xFFFFFFFF, true);
-            h.hideBtn.setGravity(Gravity.CENTER);
-            h.hideBtn.setPadding(dp(10), dp(5), dp(10), dp(5));
-            h.hideBtn.setBackground(Views.shape(0xCC000000, 0, 0, dp(14)));
-            h.hideBtn.setOnClickListener(v -> {
+            top.addView(editChips("t:" + t.id(), () -> {
                 store.hiddenTiles.add(t.id());
                 store.save();
                 editResize = true;
                 render();
-            });
-            top.addView(h.hideBtn);
+            }));
         }
         card.addView(top, new LinearLayout.LayoutParams(-1, -2));
         card.addView(new View(this), new LinearLayout.LayoutParams(1, 0, 1));
@@ -1474,6 +1494,16 @@ public class MainActivity extends Activity {
 
     /** A tile or widget was dropped on another one of the same kind. */
     private void onDrop(String dragged, String target) {
+        if (store.flowOn) {
+            List<String> order = new ArrayList<>(DashLayout.arrange(store.flowOrder, flowShown));
+            if (Model.moveTo(order, new ArrayList<>(flowShown), dragged, target)) {
+                store.flowOrder.clear();
+                store.flowOrder.addAll(order);
+                store.save();
+                render();
+            }
+            return;
+        }
         if (dragged.startsWith("t:") && target.startsWith("t:")) {
             List<String> ids = shownIds(shownTiles);
             List<String> order = new ArrayList<>(Model.mergeOrder(store.tileOrder, Model.knownIds(devices, store.tileOrder)));
@@ -1632,11 +1662,18 @@ public class MainActivity extends Activity {
     // ---------------- edit mode ----------------
 
     private FrameLayout cornerGear;
+    /** The layout when edit mode was entered, for "cancel". */
+    private String editSnapshot;
+    private List<String> flowShown = new ArrayList<>();
+    private int flowAvailH;
+    private TextView hiddenBtn;
     private TextView cornerVer;
 
     private void enterEdit() {
-        if (schoolOpen || calendarOpen) return;   // the school menu has its own edit mode
+        if (schoolOpen || calendarOpen) return;
+        closePopup(false);   // the school menu has its own edit mode
         editMode = true;
+        editSnapshot = store.layoutSnapshot();
         editResize = true;   // the header takes height from the tiles; no drag can be running yet
         if (headerBar != null) headerBar.setVisibility(View.VISIBLE);
         if (status != null) status.setVisibility(View.GONE);
@@ -1765,7 +1802,14 @@ public class MainActivity extends Activity {
      * draggable among the switches, hidden like them. Inside: icon, name and state, battery, and two equal buttons.
      */
     private View vacuumTile() {
+        return vacuumTile(-1);
+    }
+
+    /** @param tier -1 or large: the full tile; medium / small (custom layout): start / stop and an expand button only */
+    private View vacuumTile(int tier) {
+        boolean compact = tier == DashLayout.TIER_MEDIUM || tier == DashLayout.TIER_SMALL;
         VacuumCard c = new VacuumCard(this);
+        c.tiny = tier == DashLayout.TIER_SMALL;
         c.setBackground(Glass.card(pal, dp(tilesBig ? 22 : 16), density()));
         LinearLayout head = new LinearLayout(this);
         head.setGravity(Gravity.CENTER_VERTICAL);
@@ -1796,18 +1840,14 @@ public class MainActivity extends Activity {
         if (vacLoading) Skeleton.blink(c.status, pal, "בטעינה");
         head.addView(names, new LinearLayout.LayoutParams(0, -2, 1));
         if (editMode) {
-            TextView hide = Views.text(this, "הסתר", 13, 0xFFFFFFFF, true);
-            hide.setGravity(Gravity.CENTER);
-            hide.setPadding(dp(10), dp(5), dp(10), dp(5));
-            hide.setBackground(Views.shape(0xCC000000, 0, 0, dp(14)));
-            hide.setOnClickListener(v -> {
+            View chips = editChips("t:" + Model.VACUUM_TILE, () -> {
                 store.hiddenTiles.add(Model.VACUUM_TILE);
                 store.save();
                 editResize = true;
                 render();
             });
-            head.addView(hide);
-            c.side = hide;
+            head.addView(chips);
+            c.side = chips;
         } else {
             boolean low = vac.battery >= 0 && vac.battery <= 20;
             c.battery = Views.text(this, vac.battery >= 0 ? vac.battery + "%" : "—", 22, low ? 0xFFE5534B : pal.text, true);
@@ -1844,10 +1884,18 @@ public class MainActivity extends Activity {
                 c.go.setOnClickListener(v -> { if (phase == 1 && canHalt) vac.halt(); else vac.start(); });
                 c.home.setOnClickListener(v -> vac.dock());
             }
+            if (phase == 1) Skeleton.wobble(c.icon);   // cleaning: the robot sways
             LinearLayout.LayoutParams l1 = new LinearLayout.LayoutParams(0, -2, 1);
             l1.setMarginEnd(dp(6));
             row.addView(c.go, l1);
-            row.addView(c.home, new LinearLayout.LayoutParams(0, -2, 1));   // equal widths
+            if (compact && !editMode) {
+                // "back to the station" is in the expanded card
+                View ex = expandButton("t:" + Model.VACUUM_TILE);
+                row.addView(ex, new LinearLayout.LayoutParams(dp(40), dp(40)));
+                c.home = null;
+            } else {
+                row.addView(c.home, new LinearLayout.LayoutParams(0, -2, 1));   // equal widths
+            }
             if (vacLoading) Skeleton.pulse(row);   // start / continue depends on a status that is not known yet
             c.addView(row, new LinearLayout.LayoutParams(-1, -2));
         }
@@ -1941,6 +1989,8 @@ public class MainActivity extends Activity {
         View headGap, side;
         boolean hasError;
         LinearLayout go, home;
+        /** A small cell of the custom layout: no names, just the icon, the battery and the buttons. */
+        boolean tiny;
         private int lastW, lastH;
 
         VacuumCard(android.content.Context c) {
@@ -1989,6 +2039,10 @@ public class MainActivity extends Activity {
                     head.addView(names, 2, new LinearLayout.LayoutParams(0, -2, 1));
                     headGap.setVisibility(GONE);
                 }
+                if (tiny) {
+                    names.setVisibility(GONE);
+                    headGap.setVisibility(VISIBLE);
+                }
                 // stacked over the buttons there is room for one line: the error if there is one, else the name
                 boolean oneLine = stacked && go != null;
                 name.setVisibility(oneLine && hasError ? GONE : VISIBLE);
@@ -1998,16 +2052,17 @@ public class MainActivity extends Activity {
                     float btnDp = (wd - 2 * padDp - 6) / 2;
                     // the largest size (15sp down to 10sp) at which both labels fit their button; none: icons only
                     float btnSp = clamp(hd * 0.10f, 12, 15), room = (btnDp - 16) * d;
-                    android.graphics.Paint pt = new android.graphics.Paint(((TextView) home.getChildAt(1)).getPaint());
+                    LinearLayout[] btns = home == null ? new LinearLayout[]{go} : new LinearLayout[]{go, home};
+                    android.graphics.Paint pt = new android.graphics.Paint(((TextView) go.getChildAt(1)).getPaint());
                     boolean labels = false;
                     for (; btnSp >= 10; btnSp -= 0.5f) {
                         pt.setTextSize(btnSp * getResources().getDisplayMetrics().scaledDensity);
                         float need = 0;
-                        for (LinearLayout b : new LinearLayout[]{go, home}) need = Math.max(need, pt.measureText(((TextView) b.getChildAt(1)).getText().toString()));
+                        for (LinearLayout b : btns) need = Math.max(need, pt.measureText(((TextView) b.getChildAt(1)).getText().toString()));
                         if (need <= room) { labels = true; break; }
                     }
                     int gi = Math.round(clamp(hd * 0.14f, 17, 26) * d);
-                    for (LinearLayout b : new LinearLayout[]{go, home}) {
+                    for (LinearLayout b : btns) {
                         b.getChildAt(0).getLayoutParams().width = gi;
                         b.getChildAt(0).getLayoutParams().height = gi;
                         TextView t = (TextView) b.getChildAt(1);
@@ -2121,6 +2176,380 @@ public class MainActivity extends Activity {
         });
     }
 
+    // ---------------- expanded device card (popup above the dashboard) ----------------
+
+    private FrameLayout popupScrim, popupHolder;
+    private String popupId;
+
+    private boolean animationsOn() {
+        return android.os.Build.VERSION.SDK_INT < 26 || android.animation.ValueAnimator.areAnimatorsEnabled();
+    }
+
+    /** The full card of the air conditioner or the vacuum, in a panel; opens from the small card and closes back into it. */
+    private void openPopup(String id, View source) {
+        if (popupScrim != null || root == null) return;
+        popupId = id;
+        FrameLayout scrim = new FrameLayout(this);
+        scrim.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+        scrim.setBackgroundColor(pal.dark ? 0xB3000000 : 0x80000000);
+        scrim.setClickable(true);
+        scrim.setOnClickListener(v -> closePopup(true));
+        FrameLayout panel = new FrameLayout(this);
+        panel.setBackground(Views.shape(pal.dark ? 0xF5241E18 : 0xFAFFF9F0, pal.stroke, dp(1.5f), dp(26)));
+        panel.setPadding(dp(8), dp(8), dp(8), dp(8));
+        panel.setClickable(true);   // taps on the panel must not reach the scrim
+        popupHolder = panel;
+        panel.addView(popupCard(id));
+        int w = Math.min(dp(getResources().getConfiguration().screenWidthDp - 40), dp(DashLayout.ID_AC.equals(id) ? 580 : 400));
+        FrameLayout.LayoutParams plp = new FrameLayout.LayoutParams(w, -2, Gravity.CENTER);
+        scrim.addView(panel, plp);
+        TextView close = Views.text(this, "✕", 18, pal.text, true);
+        close.setGravity(Gravity.CENTER);
+        close.setBackground(Views.shape(pal.dark ? 0x33FFFFFF : 0x22000000, 0, 0, dp(20)));
+        close.setContentDescription("סגירה");
+        close.setOnClickListener(v -> closePopup(true));
+        FrameLayout.LayoutParams clp = new FrameLayout.LayoutParams(dp(40), dp(40), Gravity.TOP | Gravity.START);
+        clp.setMargins(dp(16), dp(16), dp(16), dp(16));
+        scrim.addView(close, clp);
+        popupScrim = scrim;
+        root.addView(scrim, new FrameLayout.LayoutParams(-1, -1));
+        long dur = animationsOn() ? 300 : 0;
+        scrim.setAlpha(0f);
+        scrim.animate().alpha(1f).setDuration(dur).start();
+        panel.getViewTreeObserver().addOnPreDrawListener(new android.view.ViewTreeObserver.OnPreDrawListener() {
+            @Override public boolean onPreDraw() {
+                panel.getViewTreeObserver().removeOnPreDrawListener(this);
+                setFromSource(panel, source);
+                panel.animate().scaleX(1f).scaleY(1f).translationX(0).translationY(0).alpha(1f).setDuration(dur)
+                        .setInterpolator(new android.view.animation.DecelerateInterpolator(1.6f)).start();
+                return true;
+            }
+        });
+    }
+
+    /** Puts the panel where the small card is (scaled to its size), the start of the opening / the end of the closing. */
+    private void setFromSource(View panel, View source) {
+        panel.setPivotX(0);
+        panel.setPivotY(0);
+        if (source != null && source.isAttachedToWindow() && panel.getWidth() > 0 && panel.getHeight() > 0) {
+            int[] a = new int[2], b = new int[2];
+            source.getLocationInWindow(a);
+            panel.getLocationInWindow(b);
+            panel.setScaleX(source.getWidth() / (float) panel.getWidth());
+            panel.setScaleY(source.getHeight() / (float) panel.getHeight());
+            panel.setTranslationX(a[0] - b[0] + panel.getTranslationX());
+            panel.setTranslationY(a[1] - b[1] + panel.getTranslationY());
+            panel.setAlpha(0.2f);
+        } else {
+            panel.setPivotX(panel.getWidth() / 2f);
+            panel.setPivotY(panel.getHeight() / 2f);
+            panel.setScaleX(0.85f);
+            panel.setScaleY(0.85f);
+            panel.setAlpha(0f);
+        }
+    }
+
+    private void closePopup(boolean animate) {
+        final FrameLayout scrim = popupScrim;
+        if (scrim == null) return;
+        final FrameLayout panel = popupHolder;
+        final String id = popupId;
+        popupScrim = null;
+        popupHolder = null;
+        popupId = null;
+        Runnable remove = () -> {
+            if (scrim.getParent() instanceof ViewGroup) ((ViewGroup) scrim.getParent()).removeView(scrim);
+        };
+        if (!animate || !animationsOn() || panel == null) {
+            remove.run();
+            return;
+        }
+        View source = flowCells.get(id);
+        scrim.setClickable(false);
+        scrim.animate().alpha(0f).setDuration(260).start();
+        if (source != null && source.isAttachedToWindow() && panel.getWidth() > 0) {
+            int[] a = new int[2], b = new int[2];
+            source.getLocationInWindow(a);
+            panel.getLocationInWindow(b);
+            panel.setPivotX(0);
+            panel.setPivotY(0);
+            panel.animate().scaleX(source.getWidth() / (float) panel.getWidth()).scaleY(source.getHeight() / (float) panel.getHeight())
+                    .translationX(a[0] - b[0] + panel.getTranslationX()).translationY(a[1] - b[1] + panel.getTranslationY())
+                    .alpha(0.2f).setDuration(260).setInterpolator(new android.view.animation.AccelerateDecelerateInterpolator())
+                    .withEndAction(remove).start();
+        } else {
+            panel.animate().scaleX(0.85f).scaleY(0.85f).alpha(0f).setDuration(220).withEndAction(remove).start();
+        }
+    }
+
+    /** The full card for the popup. Built like the dashboard's own, so it is refreshed in place on every render. */
+    private View popupCard(String id) {
+        if (DashLayout.ID_AC.equals(id)) return acWidget(true, DashLayout.TIER_LARGE);
+        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(-1, dp(210));
+        View v = vacuumTile(DashLayout.TIER_LARGE);
+        v.setLayoutParams(lp);
+        return v;
+    }
+
+    /** render() rebuilds the dashboard under the popup; the popup keeps its place and gets fresh content. */
+    private void refreshPopup() {
+        if (popupScrim == null || popupHolder == null || popupId == null) return;
+        if (editMode) {
+            closePopup(false);
+            return;
+        }
+        popupHolder.removeAllViews();
+        popupHolder.addView(popupCard(popupId));
+    }
+
+    // ---------------- custom layout (sizes) ----------------
+
+    /** The chips of an item in edit mode: hide (when `hide` is not null) and size, stacked. */
+    private View editChips(String id, Runnable hide) {
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        if (hide != null) {
+            TextView h = chip("הסתר");
+            h.setOnClickListener(v -> hide.run());
+            box.addView(h);
+        }
+        Map<String, String> sizes = wide() ? store.sizesWide : store.sizesPhone;
+        TextView sz = chip(store.flowOn ? DashLayout.sizeLabel(sizes.get(id)) : "גודל");
+        sz.setContentDescription("גודל, לחיצה מחליפה בין אוטומטי, קטן, בינוני וגדול");
+        sz.setOnClickListener(v -> onSizeChip(id));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, -2);
+        if (hide != null) lp.topMargin = dp(4);
+        box.addView(sz, lp);
+        return box;
+    }
+
+    private TextView headerPill(String text) {
+        TextView t = Views.text(this, text, 14, pal.text, true);
+        t.setGravity(Gravity.CENTER);
+        t.setPadding(dp(14), 0, dp(14), 0);
+        t.setBackground(Glass.card(pal, dp(26), density()));
+        return t;
+    }
+
+    private TextView chip(String text) {
+        TextView t = Views.text(this, text, 12, 0xFFFFFFFF, true);
+        t.setGravity(Gravity.CENTER);
+        t.setPadding(dp(9), dp(4), dp(9), dp(4));
+        t.setBackground(Views.shape(0xCC000000, 0, 0, dp(14)));
+        return t;
+    }
+
+    /** The ids the custom layout can show now, in the default order (before the user's order is applied). */
+    private List<String> flowAvailable(List<Model.Tile> tiles) {
+        List<String> widgets = new ArrayList<>();
+        for (String id : store.widgetOrder) {
+            if (store.hiddenWidgets.contains(id)) continue;
+            if (UiStore.W_CLOCK.equals(id) || UiStore.W_WEATHER.equals(id)) widgets.add("w:" + id);
+            else if (id.startsWith(UiStore.SENSOR_PREFIX) && (sensorDevice(id) != null || waitingForDevices())) widgets.add("w:" + id);
+        }
+        boolean ac = (acAvailable() || acExpected()) && !store.hiddenWidgets.contains(UiStore.W_AC);
+        List<String> tileIds = new ArrayList<>();
+        for (String id : shownIds(tiles)) tileIds.add("t:" + id);
+        return DashLayout.initialOrder(widgets, ac, tileIds);
+    }
+
+    /** The size chip was tapped: the first one switches the dashboard from the automatic layout to the custom one. */
+    private void onSizeChip(String id) {
+        boolean wide = wide();
+        if (!store.flowOn) {
+            store.flowOrder.clear();
+            store.flowOrder.addAll(flowAvailable(shownTiles));
+            store.flowOn = true;
+        }
+        Map<String, String> m = wide ? store.sizesWide : store.sizesPhone;
+        String next = DashLayout.nextSize(DashLayout.kindOf(id), wide, m.get(id));
+        if (next.isEmpty()) m.remove(id); else m.put(id, next);
+        // Everything back to automatic and nobody moved: that is the automatic layout again.
+        if (store.sizesWide.isEmpty() && store.sizesPhone.isEmpty() && store.flowOrder.equals(flowAvailable(shownTiles))) store.resetFlow();
+        store.save();
+        editResize = true;
+        render();
+    }
+
+    private void buildFlow(List<Model.Tile> tiles) {
+        boolean wide = wide();
+        List<String> avail = flowAvailable(tiles);
+        if (tiles.isEmpty() && client != null && !devicesAnswered && !editMode) {
+            // Cold start: a placeholder for every saved device tile, in its saved size, so nothing moves when they arrive.
+            for (String id : store.flowOrder) {
+                if (id.startsWith("t:") && !id.equals("t:" + Model.VACUUM_TILE) && !store.hiddenTiles.contains(id.substring(2)) && !avail.contains(id)) avail.add(id);
+            }
+        }
+        List<String> order = DashLayout.arrange(store.flowOrder, avail);
+        flowShown = order;
+        Map<String, String> sizes = wide ? store.sizesWide : store.sizesPhone;
+        java.util.Map<String, Model.Tile> byId = new java.util.HashMap<>();
+        for (Model.Tile t : tiles) byId.put(t.id(), t);
+
+        FlowGrid grid = new FlowGrid(this);
+        grid.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+        grid.gridCols = DashLayout.cols(wide);
+        grid.availHeight = flowAvailH;
+        grid.setPadding(0, 0, 0, dp(12));
+        tilesBig = true;
+        // Sizes of the cells in dp, so a device card can pick its content before it is built.
+        int[][] spans = new int[order.size()][];
+        for (int i = 0; i < spans.length; i++) spans[i] = DashLayout.span(DashLayout.kindOf(order.get(i)), sizes.get(order.get(i)), wide);
+        int rows = DashLayout.pack(spans, grid.gridCols)[spans.length][1];
+        float d = density();
+        float gapDp = grid.gap / d;
+        float rowDp = Model.rowHeight(flowAvailH, rows, grid.gap, grid.minRow, grid.maxRow) / d;
+        float unitDp = ((getResources().getConfiguration().screenWidthDp - 28) - gapDp * (grid.gridCols - 1)) / grid.gridCols;
+        flowCells.clear();
+        for (int i = 0; i < order.size(); i++) {
+            String id = order.get(i);
+            int kind = DashLayout.kindOf(id);
+            int[] sp = spans[i];
+            float[] cell = {sp[0] * unitDp + (sp[0] - 1) * gapDp, sp[1] * rowDp + (sp[1] - 1) * gapDp};
+            View v = flowItem(id, kind, sp, cell, byId);
+            if (v != null) {
+                grid.addView(v, new FlowGrid.LP(sp[0], sp[1]));
+                flowCells.put(id, v);
+            }
+        }
+        if (grid.getChildCount() == 0) {
+            TextView empty = Views.text(this, "אין פריטים להצגה. אפשר להחזיר פריטים מוסתרים בעריכה.", 15, pal.sub, false);
+            empty.setPadding(dp(8), dp(24), dp(8), dp(8));
+            grid.addView(empty, new FlowGrid.LP(grid.gridCols, 1));
+        }
+        ScrollView sv = new ScrollView(this);
+        sv.setVerticalScrollBarEnabled(false);
+        sv.addView(grid);
+        sv.setOnScrollChangeListener((v, x, y, ox, oy) -> flowScrollY = y);
+        // The visible height decides fill or scroll. It does not depend on the grid, so this settles after one render.
+        sv.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
+            int h = b - t;
+            if (h > 0 && h != flowAvailH) {
+                flowAvailH = h;
+                v.post(this::render);
+            }
+        });
+        final int keep = flowScrollY;
+        sv.post(() -> sv.scrollTo(0, keep));
+        content.addView(sv, new LinearLayout.LayoutParams(-1, -1));
+    }
+
+    private int flowScrollY;
+    /** The cells of the custom layout by item id (the popup's source and the expand buttons look them up). */
+    private final Map<String, View> flowCells = new java.util.HashMap<>();
+    private boolean wxNoStrip, sensorNoFacts;
+
+    private View flowItem(String id, int kind, int[] sp, float[] cell, Map<String, Model.Tile> byId) {
+        boolean wide = wide();
+        switch (kind) {
+            case DashLayout.QUICK: {
+                View c = exitCard(sp[1] < 2);
+                if (c instanceof LinearLayout) ((LinearLayout) c).setGravity(Gravity.CENTER_VERTICAL);
+                c.setOnLongClickListener(v -> {
+                    if (!editMode) enterEdit();
+                    return true;
+                });
+                Dragger.attach(c, DashLayout.ID_QUICK, () -> editMode, this::onDrop);
+                if (editMode) c.setForeground(Views.shape(0, pal.dark ? 0x99FFFFFF : 0x80000000, dp(2), dp(20)));
+                return c;
+            }
+            case DashLayout.AC: {
+                View v = acWidget(wide, DashLayout.tier(DashLayout.AC, cell[0], cell[1]));
+                if (v instanceof FrameLayout && ((FrameLayout) v).getChildCount() > 0) {
+                    View card = ((FrameLayout) v).getChildAt(0);
+                    card.setLayoutParams(new FrameLayout.LayoutParams(-1, -1));
+                    if (card instanceof LinearLayout) ((LinearLayout) card).setGravity(Gravity.CENTER_VERTICAL);
+                    Dragger.attach(card, DashLayout.ID_AC, () -> editMode, this::onDrop);
+                }
+                return v;
+            }
+            case DashLayout.VAC:
+                return vacuumTile(DashLayout.tier(DashLayout.VAC, cell[0], cell[1]));
+            case DashLayout.CLOCK:
+                return widgetWrap(UiStore.W_CLOCK, clockWidget(), true, true);
+            case DashLayout.WEATHER:
+                wxNoStrip = cell[1] < 170;   // no room for the forecast chips
+                View wx = weatherWidget(true);
+                wxNoStrip = false;
+                return widgetWrap(UiStore.W_WEATHER, wx, true, false);
+            case DashLayout.SENSOR: {
+                String wid = id.substring(2);
+                Device sd = sensorDevice(wid);
+                if (sd == null && !waitingForDevices()) return null;
+                sensorNoFacts = cell[1] < 150;
+                View sv = sd == null ? new Skeleton(this, pal, Skeleton.SENSOR) : sensorWidget(sd);
+                sensorNoFacts = false;
+                return widgetWrap(wid, sv, true, true);
+            }
+            default: {
+                Model.Tile t = byId.get(id.substring(2));
+                return t != null ? tileView(t) : new Skeleton(this, pal, Skeleton.TILE);
+            }
+        }
+    }
+
+    // ---- hidden items, reset and cancel (edit mode header) ----
+
+    /** Hidden items that exist now: {id, label}; ids are "t:..." (tiles) or "w:..." (widgets). */
+    private List<String[]> hiddenItems() {
+        List<String[]> out = new ArrayList<>();
+        for (String id : store.widgetOrder) {
+            if (!store.hiddenWidgets.contains(id)) continue;
+            Device sd = id.startsWith(UiStore.SENSOR_PREFIX) ? sensorDevice(id) : null;
+            String label = UiStore.W_CLOCK.equals(id) ? "שעון" : UiStore.W_WEATHER.equals(id) ? "מזג אוויר" : sd != null ? "חיישן · " + sd.name : null;
+            if (label != null) out.add(new String[]{"w:" + id, label});
+        }
+        if (store.hiddenWidgets.contains(UiStore.W_AC) && acAvailable()) out.add(new String[]{"w:" + UiStore.W_AC, "מזגן"});
+        if (store.hiddenTiles.contains(Model.VACUUM_TILE) && vac.shown()) out.add(new String[]{"t:" + Model.VACUUM_TILE, "שואב"});
+        for (Model.Tile t : allTiles()) if (store.hiddenTiles.contains(t.id())) out.add(new String[]{"t:" + t.id(), nameOf(t)});
+        return out;
+    }
+
+    private void updateHiddenBtn() {
+        if (hiddenBtn == null) return;
+        int n = hiddenItems().size();
+        hiddenBtn.setText("מוסתרים (" + n + ")");
+        hiddenBtn.setVisibility(n > 0 ? View.VISIBLE : View.GONE);
+    }
+
+    private void showHiddenItems() {
+        List<String[]> items = hiddenItems();
+        if (items.isEmpty()) return;
+        GlassSheet sh = new GlassSheet(this, pal, root, "פריטים מוסתרים");
+        sh.note("הקישו על פריט כדי להחזיר אותו לדשבורד");
+        for (String[] it : items) {
+            sh.row(it[1], "", false, () -> {
+                if (it[0].startsWith("t:")) store.hiddenTiles.remove(it[0].substring(2)); else store.hiddenWidgets.remove(it[0].substring(2));
+                store.save();
+                sh.dismiss();
+                editResize = true;
+                render();
+            });
+        }
+        sh.show();
+    }
+
+    private void cancelEdit() {
+        store.restoreLayout(editSnapshot);
+        store.save();
+        exitEdit();
+    }
+
+    private void resetLayout() {
+        GlassSheet sh = new GlassSheet(this, pal, root, "איפוס פריסה");
+        sh.text("הגדלים והסדר שהגדרתם יאופסו, והדשבורד יחזור לפריסה האוטומטית. פריטים מוסתרים יישארו מוסתרים.");
+        sh.row("איפוס", "", true, () -> {
+            store.resetFlow();
+            store.tileOrder.clear();
+            store.save();
+            sh.dismiss();
+            editResize = true;
+            render();
+        });
+        sh.row("ביטול", "", false, sh::dismiss);
+        sh.show();
+    }
+
     // ---------------- widgets ----------------
 
     /** Clock and weather in the user's order; on a tablet the "leaving home" card sits at the bottom. */
@@ -2145,38 +2574,41 @@ public class MainActivity extends Activity {
                 if (sd == null && !waitingForDevices()) continue;
                 card = sd == null ? new Skeleton(this, pal, Skeleton.SENSOR) : sensorWidget(sd);
             } else continue;
-            FrameLayout wrap = new FrameLayout(this);
-            wrap.setTag("widget");
             // The weather card fills what the wide column has left, so nothing below it is a blank gap.
             boolean fill = wideColumn && UiStore.W_WEATHER.equals(id);
-            wrap.addView(card, new FrameLayout.LayoutParams(-1, fill ? -1 : -2));
-            View.OnLongClickListener lc = v -> {
-                if (!editMode) enterEdit();
-                return true;
-            };
-            wrap.setOnLongClickListener(lc);
-            card.setOnLongClickListener(lc);
-            Dragger.attach(card, "w:" + id, () -> editMode, this::onDrop);
-            if (editMode) {
-                wrap.setForeground(Views.shape(0, pal.dark ? 0x99FFFFFF : 0x80000000, dp(2), dp(20)));
-                TextView hide = Views.text(this, "הסתר", 13, 0xFFFFFFFF, true);
-                hide.setGravity(Gravity.CENTER);
-                hide.setPadding(dp(12), dp(6), dp(12), dp(6));
-                hide.setBackground(Views.shape(0xCC000000, 0, 0, dp(14)));
-                hide.setOnClickListener(v -> {
-                    store.hiddenWidgets.add(id);
-                    store.save();
-                    editResize = true;
-                    render();
-                });
-                FrameLayout.LayoutParams hp = new FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.START);
-                hp.setMargins(dp(8), dp(8), dp(8), dp(8));
-                wrap.addView(hide, hp);
-            }
+            FrameLayout wrap = widgetWrap(id, card, fill, false);
             LinearLayout.LayoutParams lp = fill ? new LinearLayout.LayoutParams(-1, -2, 1) : new LinearLayout.LayoutParams(-1, -2);
             if (parent.getChildCount() > 0) lp.topMargin = dp(shortScreen() ? 8 : 12);
             parent.addView(wrap, lp);
         }
+    }
+
+    /** A widget card in its frame: long press, drag and, in edit mode, the hide / size chips. */
+    private FrameLayout widgetWrap(String id, View card, boolean fill, boolean centered) {
+        FrameLayout wrap = new FrameLayout(this);
+        wrap.setTag("widget");
+        wrap.addView(card, new FrameLayout.LayoutParams(-1, fill ? -1 : -2));
+        if (centered && card instanceof LinearLayout) ((LinearLayout) card).setGravity(Gravity.CENTER_VERTICAL);
+        View.OnLongClickListener lc = v -> {
+            if (!editMode) enterEdit();
+            return true;
+        };
+        wrap.setOnLongClickListener(lc);
+        card.setOnLongClickListener(lc);
+        Dragger.attach(card, "w:" + id, () -> editMode, this::onDrop);
+        if (editMode) {
+            wrap.setForeground(Views.shape(0, pal.dark ? 0x99FFFFFF : 0x80000000, dp(2), dp(20)));
+            View hide = editChips("w:" + id, () -> {
+                store.hiddenWidgets.add(id);
+                store.save();
+                editResize = true;
+                render();
+            });
+            FrameLayout.LayoutParams hp = new FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.START);
+            hp.setMargins(dp(8), dp(8), dp(8), dp(8));
+            wrap.addView(hide, hp);
+        }
+        return wrap;
     }
 
     // ---------------- holiday mode ----------------
@@ -3010,6 +3442,12 @@ public class MainActivity extends Activity {
      * modes along the bottom (left to right: cool, heat, dry, fan). −/+ next to the temperature change it.
      */
     private View acWidget(boolean wide) {
+        return acWidget(wide, -1);
+    }
+
+    /** @param tier -1 or large: the full card; medium / small: the compact card with an expand button (custom layout) */
+    private View acWidget(boolean wide, int tier) {
+        if (tier == DashLayout.TIER_MEDIUM || tier == DashLayout.TIER_SMALL) return acWrap(acCompactCard(tier));
         Device d = acRemoteDevice(devices);
         boolean tight = shortScreen();
         LinearLayout card = glassCard();
@@ -3137,6 +3575,11 @@ public class MainActivity extends Activity {
             Skeleton.pulse(power);
         }
 
+        return acWrap(card);
+    }
+
+    /** The air conditioner card in its frame: long press and, in edit mode, the hide / size chips. */
+    private FrameLayout acWrap(View card) {
         FrameLayout wrap = new FrameLayout(this);
         wrap.addView(card, new FrameLayout.LayoutParams(-1, -2));
         card.setOnLongClickListener(v -> {
@@ -3145,11 +3588,7 @@ public class MainActivity extends Activity {
         });
         if (editMode) {
             wrap.setForeground(Views.shape(0, pal.dark ? 0x99FFFFFF : 0x80000000, dp(2), dp(20)));
-            TextView hide = Views.text(this, "הסתר", 13, 0xFFFFFFFF, true);
-            hide.setGravity(Gravity.CENTER);
-            hide.setPadding(dp(12), dp(6), dp(12), dp(6));
-            hide.setBackground(Views.shape(0xCC000000, 0, 0, dp(14)));
-            hide.setOnClickListener(v -> {
+            View hide = editChips(DashLayout.ID_AC, () -> {
                 store.hiddenWidgets.add(UiStore.W_AC);
                 store.save();
                 editResize = true;
@@ -3160,6 +3599,122 @@ public class MainActivity extends Activity {
             wrap.addView(hide, hp);
         }
         return wrap;
+    }
+
+    /**
+     * The air conditioner in a small cell: the unit with its vapour, the power button and an expand button that opens the
+     * full card; a medium cell adds the temperature and its − / + buttons.
+     */
+    private View acCompactCard(int tier) {
+        boolean medium = tier == DashLayout.TIER_MEDIUM;
+        LinearLayout card = glassCard();
+        card.setOrientation(LinearLayout.HORIZONTAL);
+        card.setGravity(Gravity.CENTER_VERTICAL);
+        card.setLayoutDirection(View.LAYOUT_DIRECTION_LTR);
+        card.setPadding(dp(12), dp(8), dp(10), dp(8));
+        boolean blink = acLoading();
+        int fg = pal.dark ? Color.WHITE : 0xFF2A2F38;
+        if (medium) {
+            LinearLayout temps = column();
+            temps.setGravity(Gravity.CENTER_HORIZONTAL);
+            LinearLayout line = new LinearLayout(this);
+            line.setGravity(Gravity.CENTER);
+            line.setLayoutDirection(View.LAYOUT_DIRECTION_LTR);
+            TextView temp = Views.text(this, String.valueOf(acTemp), 34, pal.text, true);
+            temp.setIncludeFontPadding(false);
+            temp.setTextDirection(View.TEXT_DIRECTION_LTR);
+            shadow(temp);
+            TextView deg = Views.text(this, "°", 18, pal.text, true);
+            deg.setIncludeFontPadding(false);
+            line.addView(temp);
+            line.addView(deg, new LinearLayout.LayoutParams(-2, -2));
+            if (blink) {
+                Skeleton.blink(temp, pal, "24");
+                deg.setVisibility(View.INVISIBLE);
+            }
+            temps.addView(line, new LinearLayout.LayoutParams(-2, -2));
+            LinearLayout btns = new LinearLayout(this);
+            View minus = acRoundButton("−", fg), plus = acRoundButton("+", fg);
+            minus.setContentDescription("הורדת טמפרטורה, עכשיו " + acTemp + " מעלות");
+            minus.setOnClickListener(v -> acStepTemp(-1));
+            plus.setContentDescription("העלאת טמפרטורה, עכשיו " + acTemp + " מעלות");
+            plus.setOnClickListener(v -> acStepTemp(1));
+            btns.addView(minus, new LinearLayout.LayoutParams(dp(38), dp(34)));
+            LinearLayout.LayoutParams pl = new LinearLayout.LayoutParams(dp(38), dp(34));
+            pl.setMarginStart(dp(6));
+            btns.addView(plus, pl);
+            LinearLayout.LayoutParams bl = new LinearLayout.LayoutParams(-2, -2);
+            bl.topMargin = dp(4);
+            temps.addView(btns, bl);
+            temps.setAlpha(acPower || !acKnown ? 1f : 0.55f);
+            card.addView(temps, new LinearLayout.LayoutParams(-2, -2));
+        }
+        LinearLayout mid = column();
+        mid.setGravity(Gravity.CENTER_HORIZONTAL);
+        mid.setPadding(dp(4), 0, dp(4), 0);
+        mid.addView(Views.icon3d(this, "ac_unit", 10), new LinearLayout.LayoutParams(-1, dp(medium ? 44 : 50)));
+        AirflowView air = new AirflowView(this);
+        air.set(acKnown && acPower && acError == null, acMode, acWind, pal.dark);
+        air.setContentDescription(!acKnown ? "טוען…" : !acPower ? "המזגן כבוי"
+                : "מצב " + Model.acModeName(acMode) + ", מהירות " + Model.acWindName(acWind));
+        LinearLayout.LayoutParams alp = new LinearLayout.LayoutParams(dp(110), dp(34));
+        alp.gravity = Gravity.CENTER_HORIZONTAL;
+        alp.topMargin = -dp(10);
+        mid.addView(air, alp);
+        LinearLayout.LayoutParams midLp = new LinearLayout.LayoutParams(0, -2, 1);
+        card.addView(mid, midLp);
+
+        FrameLayout power = acPowerButton(blink);
+        LinearLayout.LayoutParams pwLp = new LinearLayout.LayoutParams(dp(46), dp(46));
+        card.addView(power, pwLp);
+        if (!editMode) {
+            View ex = expandButton(DashLayout.ID_AC);
+            LinearLayout.LayoutParams exLp = new LinearLayout.LayoutParams(dp(34), dp(34));
+            exLp.setMarginStart(dp(8));
+            card.addView(ex, exLp);
+        }
+        if (blink) Skeleton.pulse(power);
+        return card;
+    }
+
+    private View acRoundButton(String glyph, int fg) {
+        TextView g = Views.text(this, glyph, 24, fg, false);
+        g.setGravity(Gravity.CENTER);
+        g.setIncludeFontPadding(false);
+        g.setTextDirection(View.TEXT_DIRECTION_LTR);
+        g.setBackground(Views.shape(pal.dark ? 0x22FFFFFF : 0x14000000, 0, 0, dp(17)));
+        return g;
+    }
+
+    private FrameLayout acPowerButton(boolean blink) {
+        FrameLayout power = new FrameLayout(this);
+        if (acPower && !blink) {
+            GradientDrawable g = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, new int[]{0xFFC99A3C, 0xFF8A6420});
+            g.setShape(GradientDrawable.OVAL);
+            g.setStroke(dp(2.5f), 0xFFF3C35A);
+            power.setBackground(g);
+        } else {
+            GradientDrawable g = new GradientDrawable();
+            g.setShape(GradientDrawable.OVAL);
+            g.setColor(pal.dark ? 0x22FFFFFF : 0x14000000);
+            g.setStroke(dp(1.5f), pal.dark ? 0x66FFFFFF : 0x40000000);
+            power.setBackground(g);
+        }
+        power.addView(Views.icon(this, "power", 24, acPower && !blink || pal.dark ? Color.WHITE : 0xFF2A2F38),
+                new FrameLayout.LayoutParams(dp(24), dp(24), Gravity.CENTER));
+        power.setContentDescription(acPower ? "כיבוי המזגן" : "הפעלת המזגן");
+        power.setOnClickListener(v -> { if (!editMode) acChange(() -> acPower = !acPower, 0); });
+        return power;
+    }
+
+    /** The expand button of a compact device card: opens the full card as a popup above the dashboard. */
+    private View expandButton(String id) {
+        FrameLayout b = new FrameLayout(this);
+        b.setBackground(Views.shape(pal.dark ? 0x22FFFFFF : 0x14000000, pal.dark ? 0x55FFFFFF : 0x33000000, dp(1), dp(17)));
+        b.addView(Views.icon(this, "expand", 18, pal.dark ? Color.WHITE : 0xFF2A2F38), new FrameLayout.LayoutParams(dp(18), dp(18), Gravity.CENTER));
+        b.setContentDescription("הרחבה, פתיחת הכרטיס המלא");
+        b.setOnClickListener(v -> { if (!editMode) openPopup(id, flowCells.get(id)); });
+        return b;
     }
 
     private Device sensorDevice(String widgetId) {
@@ -3200,7 +3755,7 @@ public class MainActivity extends Activity {
                     new LinearLayout.LayoutParams(0, -2, 1));
             n++;
         }
-        if (n > 0) c.addView(facts);
+        if (n > 0 && !sensorNoFacts) c.addView(facts);
         if (scalesPending) {   // the values may still use the wrong decimal scale: blink them, keep the labels
             for (int i = 0; i < facts.getChildCount(); i++) {
                 View f = facts.getChildAt(i);
@@ -3329,7 +3884,7 @@ public class MainActivity extends Activity {
         View gap2 = new View(this);
         c.addView(gap2, new LinearLayout.LayoutParams(1, 0, 1));
 
-        if (w.days.length > 0) {
+        if (w.days.length > 0 && !wxNoStrip) {
             LinearLayout strip = new LinearLayout(this);
             strip.setBaselineAligned(false);
             strip.setPadding(0, dp(sh ? 4 : 8), 0, 0);
@@ -3489,6 +4044,11 @@ public class MainActivity extends Activity {
 
     /** "Quick actions": how many are on, and the red "turn everything off" pill. */
     private View exitCard() {
+        return exitCard(false);
+    }
+
+    /** @param compact only the title and the night / saver buttons (a card one row high in the custom layout) */
+    private View exitCard(boolean compact) {
         LinearLayout c = glassCard();
         if (shortScreen()) c.setPadding(dp(16), dp(8), dp(16), dp(8));
         LinearLayout head = new LinearLayout(this);
@@ -3503,6 +4063,11 @@ public class MainActivity extends Activity {
         chip.setBackground(Views.shape(0, pal.dark ? 0x73FFFFFF : 0x40000000, dp(1.5f), dp(12)));
         if (waitingForDevices()) Skeleton.blink(chip, pal, "הכול כבוי");   // the count of lights on is not known yet
         head.addView(chip);
+        if (editMode) {
+            LinearLayout.LayoutParams ecp = new LinearLayout.LayoutParams(-2, -2);
+            ecp.setMarginStart(dp(8));
+            head.addView(editChips(DashLayout.ID_QUICK, null), ecp);
+        }
         c.addView(head);
 
         LinearLayout row = new LinearLayout(this);
@@ -3526,6 +4091,7 @@ public class MainActivity extends Activity {
         slp.setMarginStart(dp(10));
         row.addView(saverBtn, slp);
         c.addView(row, rowLp);
+        if (compact) return c;
         LinearLayout.LayoutParams plp = new LinearLayout.LayoutParams(-1, dp(shortScreen() ? 34 : 42));
         plp.topMargin = dp(shortScreen() ? 6 : 8);
         LinearLayout pills = new LinearLayout(this);
