@@ -63,8 +63,8 @@ public class DashLayoutTest {
         check(Arrays.equals(DashLayout.span(DashLayout.TILE, "5x2", true), new int[]{5, 2}), "free span");
         check(Arrays.equals(DashLayout.span(DashLayout.TILE, "9x2", false), new int[]{6, 2}), "free span clamped to the grid");
         check(Arrays.equals(DashLayout.span(DashLayout.WEATHER, "1x1", true), DashLayout.minSpan(DashLayout.WEATHER, true)), "free span raised to the minimum");
-        check(Arrays.equals(DashLayout.resize(new int[]{3, 1}, -5, 9, DashLayout.TILE, true), new int[]{2, 6}), "resize clamps");
-        check(Arrays.equals(DashLayout.minSpan(DashLayout.TILE, false), new int[]{2, 1}), "phone tile minimum");
+        check(Arrays.equals(DashLayout.resize(new int[]{3, 1}, -5, 9, DashLayout.TILE, true), new int[]{1, 6}), "resize clamps");
+        check(Arrays.equals(DashLayout.minSpan(DashLayout.TILE, false), new int[]{1, 1}) && Arrays.equals(DashLayout.span(DashLayout.TILE, "1x1", true), new int[]{1, 1}), "tiles go down to 1x1");
         check(Arrays.equals(DashLayout.resize(new int[]{3, 1}, 20, 0, DashLayout.TILE, false), new int[]{6, 1}), "resize clamps to phone columns");
         check("4x2".equals(DashLayout.sizeOf(new int[]{4, 2})) && "4×2".equals(DashLayout.sizeLabel("4x2")), "size text");
 

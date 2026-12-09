@@ -825,6 +825,9 @@ public class ShotTest {
     @Test public void flowSizesPhone() throws Exception { flow(PH, 1176, 2550, "flow_sizes_phone", false, "w:ac=s", "t:vacuum=m", "w:weather=s", T1 + "=l"); }
     @Test public void flowFreeTablet() throws Exception { flow(TAB, 1920, 1040, "flow_free_tablet8", false, "w:weather=5x3", "w:ac=4x1", "t:vacuum=3x2", "w:clock=3x1", "q:quick=7x1", T1 + "=2x2"); }
     @Test public void flowFreePhone() throws Exception { flow(PH, 1176, 2550, "flow_free_phone", false, "w:weather=6x2", "w:ac=3x2", "t:vacuum=3x1", "w:clock=6x1", "q:quick=6x1", T1 + "=3x3"); }
+    @Test public void flowTiny1x1Tablet() throws Exception { flow(TAB, 1920, 1040, "flow_1x1_tablet8", false, T1 + "=1x1", "t:2/switch_1=1x1", "t:3/switch_1=1x1", "t:4/switch_1=2x1", "t:5/switch_1=1x2"); }
+    @Test public void flowTiny1x1Phone() throws Exception { flow(PH, 1176, 2550, "flow_1x1_phone", false, T1 + "=1x1", "t:2/switch_1=1x1", "t:3/switch_1=1x1", "t:4/switch_1=2x1"); }
+    @Test public void flowEdit1x1Tablet() throws Exception { flow(TAB, 1920, 1040, "flow_edit_1x1_tablet8", true, T1 + "=1x1", "t:2/switch_1=1x1", "t:3/switch_1=2x1", "w:ac=4x1"); }
     @Test public void flowEditFreeTablet() throws Exception { flow(TAB, 1920, 1040, "flow_edit_free_tablet8", true, "w:weather=4x3", "w:ac=3x1"); }
     @Test public void flowEditPhone() throws Exception { flow(PH, 1176, 2550, "flow_edit_phone", true, "w:ac=m", "t:vacuum=s"); }
     /** The size chip in the automatic layout switches to the custom one; "cancel" restores the automatic one; "reset" drops the custom one. */
