@@ -485,6 +485,7 @@ final class PhotoFrame {
         if (failed && System.currentTimeMillis() - tried < ALBUM_RETRY_MS) return false;
         if (albumLink(prefs).isEmpty()) return false;
         if (!prefs.getBoolean(PREF_VIDEO_SWEEP, false)) return true; // once after the update, see syncAlbum
+        if (!new File(c.getFilesDir(), DATES).isFile()) return true; // once after the update that added photo dates
         String[] names = dir(c).list((d, n) -> n.endsWith(".jpg"));
         List<String> onDisk = names == null ? new ArrayList<String>() : Arrays.asList(names);
         synchronized (PhotoFrame.class) {
@@ -684,6 +685,7 @@ final class PhotoFrame {
                 JSONArray it = items.getJSONArray(i);
                 a.items.add(new SharedAlbum.Item(it.getString(0), it.getString(1), 0, 0, it.optLong(2, 0)));
             }
+            if (items.length() > 0 && items.getJSONArray(0).length() < 3) return null; // cache of an older version: no dates
             return a.items.isEmpty() ? null : a;
         } catch (Exception e) {
             return null;
