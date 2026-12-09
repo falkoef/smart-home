@@ -849,6 +849,47 @@ public class ShotTest {
         UiStore re2 = new UiStore(a);
         org.junit.Assert.assertTrue(re2.flowOn && re2.flowOrder.contains("w:clock") && "l".equals(re2.sizesPhone.get("w:clock")));
     }
+    boolean hiddenShot;
+    @Test public void flowEditHiddenPhone() throws Exception { hiddenShot = true; flow(PH, 1176, 2550, "flow_edit_hidden_phone", true, "w:ac=m"); }
+    @Test public void editHiddenPhone() throws Exception { hiddenShot = true; editShot = true; run(PH, 1176, 2550, "edit_hidden_phone"); }
+    /** An open popup does not survive a rebuilt root, and expand works again afterwards. */
+    @Test public void popupAfterRootRebuilt() throws Exception {
+        MainActivity a = sample(TAB);
+        UiStore st = (UiStore) get(a, "store");
+        st.flowOn = true; st.sizesWide.put("w:ac", "s");
+        java.lang.reflect.Method sm = MainActivity.class.getDeclaredMethod("showMain", boolean.class);
+        sm.setAccessible(true); sm.invoke(a, false);
+        ShadowLooper.idleMainLooper();
+        java.lang.reflect.Method pm = MainActivity.class.getDeclaredMethod("openPopup", String.class, View.class);
+        pm.setAccessible(true);
+        java.util.Map<String, View> cells = (java.util.Map<String, View>) get(a, "flowCells");
+        pm.invoke(a, "w:ac", cells.get("w:ac"));
+        org.junit.Assert.assertNotNull(get(a, "popupScrim"));
+        sm.invoke(a, false);   // leaving to settings and back builds a new root
+        org.junit.Assert.assertNull("the old popup is forgotten", get(a, "popupScrim"));
+        ShadowLooper.idleMainLooper();
+        cells = (java.util.Map<String, View>) get(a, "flowCells");
+        pm.invoke(a, "w:ac", cells.get("w:ac"));
+        org.junit.Assert.assertNotNull("expand opens again", get(a, "popupScrim"));
+        java.lang.reflect.Method cp = MainActivity.class.getDeclaredMethod("closePopup", boolean.class);
+        cp.setAccessible(true); cp.invoke(a, false);
+        org.junit.Assert.assertNull(get(a, "popupScrim"));
+    }
+    @Test public void flowDragKeepsHiddenPlaces() throws Exception {
+        MainActivity a = sample(TAB);
+        UiStore st = (UiStore) get(a, "store");
+        st.flowOn = true;
+        st.flowOrder.addAll(Arrays.asList("w:clock", "w:weather", "w:ac", "t:vacuum", T1, "t:2/switch_1", "t:3/switch_1", "q:quick"));
+        st.hiddenTiles.add("2/switch_1");   // hidden: not on screen, but its place is kept
+        java.lang.reflect.Method sm = MainActivity.class.getDeclaredMethod("showMain", boolean.class);
+        sm.setAccessible(true); sm.invoke(a, false);
+        ShadowLooper.idleMainLooper();
+        java.lang.reflect.Method dm = MainActivity.class.getDeclaredMethod("onDrop", String.class, String.class);
+        dm.setAccessible(true); dm.invoke(a, "w:clock", "t:3/switch_1");
+        List<String> o = st.flowOrder;
+        org.junit.Assert.assertTrue("the hidden tile keeps its slot: " + o, o.indexOf("t:2/switch_1") > o.indexOf(T1) && o.indexOf("t:2/switch_1") < o.indexOf("q:quick"));
+        org.junit.Assert.assertTrue("the dragged item moved: " + o, o.indexOf("w:clock") > o.indexOf("w:weather"));
+    }
     String popupOpen;
     @Test public void flowPopupAcTablet() throws Exception { popupOpen = "w:ac"; flow(TAB, 1920, 1040, "flow_popup_ac_tablet8", false, "w:ac=s", "t:vacuum=s"); }
     @Test public void flowPopupVacuumTablet() throws Exception { popupOpen = "t:vacuum"; flow(TAB, 1920, 1040, "flow_popup_vacuum_tablet8", false, "w:ac=m", "t:vacuum=s"); }
@@ -863,6 +904,7 @@ public class ShotTest {
         MainActivity a = sample(q);
         java.lang.reflect.Method sm = MainActivity.class.getDeclaredMethod("showMain", boolean.class);
         sm.setAccessible(true);
+        if (hiddenShot) ((UiStore) get(a, "store")).hiddenTiles.add("2/switch_1");
         if (flowSizes != null) {
             UiStore fs = (UiStore) get(a, "store");
             fs.flowOn = true;

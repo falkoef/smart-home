@@ -546,6 +546,7 @@ public class MainActivity extends Activity {
         if (!resumed) return;
         if (lockAtEnd) lockAfterGoodnight = true;
         if (goodnight != null) return;
+        closePopup(false);
         final GoodnightView g = new GoodnightView(this);
         goodnight = g;
         // The timer, not the view's drawing, ends the scene: a view that stops being drawn must never stay over the dashboard.
@@ -604,6 +605,7 @@ public class MainActivity extends Activity {
 
     private void showSaver() {
         if (saver != null) return;
+        closePopup(false);
         List<java.io.File> photos = PhotoFrame.photos(this);
         if (photos.isEmpty()) return;
         java.io.File last = lastSaverPhoto == null ? null : new java.io.File(PhotoFrame.dir(this), lastSaverPhoto);
@@ -880,6 +882,9 @@ public class MainActivity extends Activity {
 
     private FrameLayout newRoot(Palette bgFrom) {
         holidaySheet = null;   // the old root, and the popup in it, are gone
+        popupScrim = null;
+        popupHolder = null;
+        popupId = null;
         FrameLayout r = new FrameLayout(this);
         r.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
         Glass.Background g = new Glass.Background(getResources(), pal);
@@ -1051,14 +1056,31 @@ public class MainActivity extends Activity {
         resetBtn.setOnClickListener(v -> resetLayout());
         hiddenBtn = headerPill("מוסתרים");
         hiddenBtn.setOnClickListener(v -> showHiddenItems());
+        // A tablet has room for all in one row; a phone puts cancel / reset / hidden in a second row.
+        LinearLayout bar2 = wide() ? bar : new LinearLayout(this);
+        bar2.setGravity(Gravity.CENTER_VERTICAL);
         for (TextView pill : new TextView[]{cancelBtn, resetBtn, hiddenBtn}) {
-            LinearLayout.LayoutParams plp = new LinearLayout.LayoutParams(-2, dp(52));
-            plp.setMarginStart(dp(10));
-            bar.addView(pill, plp);
+            LinearLayout.LayoutParams plp = new LinearLayout.LayoutParams(-2, dp(wide() ? 52 : 44));
+            plp.setMarginStart(wide() ? dp(10) : 0);
+            plp.setMarginEnd(wide() ? 0 : dp(10));
+            bar2.addView(pill, plp);
         }
         LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(-1, -2);
         blp.bottomMargin = dp(4);
-        page.addView(bar, blp);
+        if (bar2 == bar) {
+            page.addView(bar, blp);
+        } else {
+            bar.setVisibility(View.VISIBLE);
+            LinearLayout wrap = new LinearLayout(this);
+            wrap.setOrientation(LinearLayout.VERTICAL);
+            wrap.setVisibility(View.GONE);
+            wrap.addView(bar, new LinearLayout.LayoutParams(-1, -2));
+            LinearLayout.LayoutParams l2 = new LinearLayout.LayoutParams(-1, -2);
+            l2.topMargin = dp(8);
+            wrap.addView(bar2, l2);
+            headerBar = wrap;
+            page.addView(wrap, blp);
+        }
         // Long-press on the background or the status line also opens edit mode, so settings stay
         // reachable even when no tile or widget is on screen (e.g. the connection is broken).
         View.OnLongClickListener editLc = v -> {
@@ -1495,7 +1517,9 @@ public class MainActivity extends Activity {
     /** A tile or widget was dropped on another one of the same kind. */
     private void onDrop(String dragged, String target) {
         if (store.flowOn) {
-            List<String> order = new ArrayList<>(DashLayout.arrange(store.flowOrder, flowShown));
+            // The saved list (hidden and not yet loaded items keep their places) plus whatever is shown and not saved yet.
+            List<String> order = new ArrayList<>(store.flowOrder);
+            for (String id : flowShown) if (!order.contains(id)) order.add(id);
             if (Model.moveTo(order, new ArrayList<>(flowShown), dragged, target)) {
                 store.flowOrder.clear();
                 store.flowOrder.addAll(order);
@@ -2284,7 +2308,7 @@ public class MainActivity extends Activity {
 
     /** The full card for the popup. Built like the dashboard's own, so it is refreshed in place on every render. */
     private View popupCard(String id) {
-        if (DashLayout.ID_AC.equals(id)) return acWidget(true, DashLayout.TIER_LARGE);
+        if (DashLayout.ID_AC.equals(id)) return acWidget(wide(), DashLayout.TIER_LARGE);
         FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(-1, dp(210));
         View v = vacuumTile(DashLayout.TIER_LARGE);
         v.setLayoutParams(lp);
@@ -2356,6 +2380,10 @@ public class MainActivity extends Activity {
     /** The size chip was tapped: the first one switches the dashboard from the automatic layout to the custom one. */
     private void onSizeChip(String id) {
         boolean wide = wide();
+        if (!store.flowOn && client != null && !devicesAnswered) {
+            showToast("ממתינים לרשימת המכשירים, אפשר לשנות גודל בעוד רגע");
+            return;
+        }
         if (!store.flowOn) {
             store.flowOrder.clear();
             store.flowOrder.addAll(flowAvailable(shownTiles));
