@@ -1411,7 +1411,7 @@ public class MainActivity extends Activity {
     private static final class TileCard extends LinearLayout {
         ImageView icon;
         TextView name, status;
-        LinearLayout top;
+        LinearLayout top, texts;
         View topSpacer, midSpacer;
         boolean editing;
         private int lastW, lastH;
@@ -1433,24 +1433,48 @@ public class MainActivity extends Activity {
                 int pad = Math.round((narrow ? 5 : clamp(hd * 0.10f, 12, 22)) * d);
                 setPadding(pad, pad, pad, pad);
                 // one column: the icon fills the square (smaller in edit mode, between the two corner buttons)
-                int ic = Math.round((narrow ? Math.max(20, Math.min(wd, hd) - (editing ? 30 : 10)) : clamp(Math.min(hd * 0.42f, wd * 0.42f), 36, 104)) * d);
+                int ic = Math.round((narrow ? Math.max(20, Math.min(wd, hd) - (editing ? 30 : 10))
+                        : hd < 100 && wd >= hd * 1.5f ? clamp(hd - 2 * (pad / d) - 4, 28, 56)
+                        : clamp(Math.min(hd * 0.42f, wd * 0.42f), 36, 104)) * d);
                 int vis = narrow ? GONE : VISIBLE;
                 name.setVisibility(vis);
                 status.setVisibility(vis);
                 if (midSpacer != null) midSpacer.setVisibility(vis);
                 if (topSpacer != null) topSpacer.setVisibility(vis);
-                if (top != null) top.setGravity(narrow ? Gravity.CENTER : Gravity.TOP);
-                // edit mode: the icon keeps clear of the hide button in the top right corner (RTL: start = right)
-                if (top != null) top.setPaddingRelative(editing && !narrow ? Math.max(0, Math.round(EDIT_CLEAR_DP * d) - pad) : 0, 0, 0, 0);
+                // short and wide (one row): icon beside the name and state instead of above them
+                boolean row = !narrow && hd < 100 && wd >= hd * 1.5f;
+                setOrientation(row ? HORIZONTAL : VERTICAL);
+                if (top != null) {
+                    top.setGravity(narrow || row ? Gravity.CENTER : Gravity.TOP);
+                    top.setLayoutParams(row ? new LinearLayout.LayoutParams(-2, -1) : new LinearLayout.LayoutParams(-1, -2));
+                }
+                if (texts != null) {
+                    LinearLayout.LayoutParams tl = row ? new LinearLayout.LayoutParams(0, -2, 1) : new LinearLayout.LayoutParams(-1, -2);
+                    if (row) { tl.gravity = Gravity.CENTER_VERTICAL; tl.setMarginStart(Math.round(10 * d)); }
+                    texts.setLayoutParams(tl);
+                }
+                if (row && midSpacer != null) midSpacer.setVisibility(GONE);
+                if (row && topSpacer != null) topSpacer.setVisibility(GONE);
+                // edit mode: the icon keeps clear of the hide button in the top right corner
+                int clear = editing && !narrow ? Math.max(0, Math.round(EDIT_CLEAR_DP * d) - pad) : 0;
+                if (top != null) top.setPadding(0, 0, clear, 0);
                 setGravity(narrow ? Gravity.CENTER_VERTICAL : Gravity.NO_GRAVITY);
                 ViewGroup.LayoutParams lp = icon.getLayoutParams();
                 lp.width = ic;
                 lp.height = ic;
                 if (!narrow) {
-                    float nameSp = clamp(hd * 0.14f, 15, 24);
+                    float nameSp = hd < 100 ? 15 : clamp(hd * 0.14f, 15, 24);
                     name.setTextSize(TypedValue.COMPLEX_UNIT_SP, nameSp);
                     name.setMaxLines(hd < 150 ? 1 : 2);
+                    // a row too short for two lines: the name alone (on / off still shows in the card's colour)
+                    status.setVisibility(row && hd < 72 ? GONE : VISIBLE);
                     status.setTextSize(TypedValue.COMPLEX_UNIT_SP, clamp(nameSp * 0.7f, 12, 16));
+                    // edit mode: a name long enough to reach the size button (bottom left) stops before it
+                    if (texts != null) {
+                        float room = w - 2 * pad - (row ? ic + clear + 10 * d : 0);
+                        float need = Math.max(name.getPaint().measureText(name.getText().toString()), status.getPaint().measureText(status.getText().toString()));
+                        texts.setPadding(clear > 0 && need > room - clear ? clear : 0, 0, 0, 0);
+                    }
                 }
             }
             super.onMeasure(wSpec, hSpec);
@@ -1489,13 +1513,16 @@ public class MainActivity extends Activity {
         shadow(name);
         card.name = name;
         card.setContentDescription(nameOf(t));
-        card.addView(name, new LinearLayout.LayoutParams(-1, -2));
+        LinearLayout texts = column();
+        card.texts = texts;
+        texts.addView(name, new LinearLayout.LayoutParams(-1, -2));
+        card.addView(texts, new LinearLayout.LayoutParams(-1, -2));
         h.status = Views.text(this, "", 12, pal.sub, false);
         h.status.setSingleLine(true);
         h.status.setTextAlignment(View.TEXT_ALIGNMENT_VIEW_START);
         shadow(h.status);
         card.status = h.status;
-        card.addView(h.status, new LinearLayout.LayoutParams(-1, -2));
+        texts.addView(h.status, new LinearLayout.LayoutParams(-1, -2));
 
         h.big = tilesBig;
 
@@ -1933,6 +1960,7 @@ public class MainActivity extends Activity {
                 row.addView(c.home, new LinearLayout.LayoutParams(0, -2, 1));   // equal widths
             }
             if (vacLoading) Skeleton.pulse(row);   // start / continue depends on a status that is not known yet
+            if (editMode) row.setPadding(dp(EDIT_CLEAR_DP - 14), 0, 0, 0);   // clear of the size button (bottom left)
             c.addView(row, new LinearLayout.LayoutParams(-1, -2));
         }
         c.setContentDescription("שואב" + (vac.battery >= 0 ? ", סוללה " + vac.battery + "%" : "") + ", " + line
@@ -2052,10 +2080,21 @@ public class MainActivity extends Activity {
                 float nameSp = clamp(Math.min(hd * 0.13f, wd * 0.10f), 14, 22);
                 name.setTextSize(TypedValue.COMPLEX_UNIT_SP, nameSp);
                 status.setTextSize(TypedValue.COMPLEX_UNIT_SP, clamp(nameSp * 0.75f, 12, 16));
-                if (battery != null) battery.setTextSize(TypedValue.COMPLEX_UNIT_SP, clamp(Math.min(hd * 0.19f, wd * 0.13f), 20, 34));
+                if (battery != null) {
+                    // the battery shrinks to fit beside the icon in a narrow cell, and goes when even 14sp does not fit
+                    float bsp = clamp(Math.min(hd * 0.19f, wd * 0.13f), 20, 34);
+                    float room = (wd - 2 * padDp - extraPadDp - 8) * d - ic;
+                    android.graphics.Paint bp = new android.graphics.Paint(battery.getPaint());
+                    for (; bsp >= 14; bsp -= 1) {
+                        bp.setTextSize(bsp * getResources().getDisplayMetrics().scaledDensity);
+                        if (bp.measureText(battery.getText().toString()) <= room) break;
+                    }
+                    battery.setTextSize(TypedValue.COMPLEX_UNIT_SP, Math.max(14, bsp));
+                    battery.setVisibility(bsp >= 14 ? VISIBLE : GONE);
+                }
                 // A narrow cell: the name and status get a row of their own under the icon (like a switch tile)
                 float sideDp = 0;
-                if (side != null) {
+                if (side != null && side.getVisibility() != GONE) {
                     side.measure(MeasureSpec.UNSPECIFIED, MeasureSpec.UNSPECIFIED);
                     sideDp = side.getMeasuredWidth() / d;
                 }
@@ -2076,17 +2115,18 @@ public class MainActivity extends Activity {
                     head.addView(names, head.indexOfChild(headGap) + 1, new LinearLayout.LayoutParams(0, -2, 1));
                     headGap.setVisibility(GONE);
                 }
-                if (tiny) {
-                    names.setVisibility(GONE);
-                    headGap.setVisibility(VISIBLE);
-                }
+                // stacked, but no height for a line between the icon and the buttons: the name goes (an error stays)
+                boolean noRoom = stacked && go != null && hd - 2 * padDp - ic / d - 52 < 26;
+                names.setVisibility(tiny || (noRoom && !hasError) ? GONE : VISIBLE);
+                if (tiny) headGap.setVisibility(VISIBLE);
                 // stacked over the buttons there is room for one line: the error if there is one, else the name
                 boolean oneLine = stacked && go != null;
                 name.setVisibility(oneLine && hasError ? GONE : VISIBLE);
                 status.setVisibility(oneLine && !hasError ? GONE : VISIBLE);
                 status.setMaxLines(oneLine ? 1 : hasError ? 3 : 1);
                 if (go != null) {
-                    float btnDp = (wd - 2 * padDp - 6) / 2;
+                    float rowPad = go.getParent() instanceof View ? ((View) go.getParent()).getPaddingLeft() / d : 0;   // edit mode
+                    float btnDp = (wd - 2 * padDp - 6 - rowPad) / (home == null ? 1 : 2);
                     // the largest size (15sp down to 10sp) at which both labels fit their button; none: icons only
                     float btnSp = clamp(hd * 0.10f, 12, 15), room = (btnDp - 16) * d;
                     LinearLayout[] btns = home == null ? new LinearLayout[]{go} : new LinearLayout[]{go, home};
@@ -2324,6 +2364,7 @@ public class MainActivity extends Activity {
         if (DashLayout.ID_AC.equals(id)) return acWidget(wide(), DashLayout.TIER_LARGE);
         if ("w:weather".equals(id)) {
             wxCellW = 420;
+            wxCellH = 400;
             View wv = weatherWidget(true, DashLayout.TIER_LARGE);
             wv.setLayoutParams(new FrameLayout.LayoutParams(-1, dp(400)));
             return wv;
@@ -2622,7 +2663,7 @@ public class MainActivity extends Activity {
         boolean wide = wide();
         switch (kind) {
             case DashLayout.QUICK: {
-                View c = exitCard(sp[1] < 2);
+                View c = exitCard(cell[0], cell[1]);
                 if (c instanceof LinearLayout) ((LinearLayout) c).setGravity(Gravity.CENTER_VERTICAL);
                 c.setOnLongClickListener(v -> {
                     if (!editMode) enterEdit();
@@ -2650,10 +2691,11 @@ public class MainActivity extends Activity {
                 return vacuumTile(vt);
             }
             case DashLayout.CLOCK:
-                return widgetWrap(UiStore.W_CLOCK, clockWidget(), true, true);
+                return widgetWrap(UiStore.W_CLOCK, clockWidget(cell[0], cell[1]), true, true);
             case DashLayout.WEATHER:
                 int wt = DashLayout.weatherTier(cell[0], cell[1]);
                 wxCellW = cell[0];
+                wxCellH = cell[1];
                 flowExpand = wt != DashLayout.TIER_LARGE && weather != null;
                 View wx = weatherWidget(true, wt);
                 return widgetWrap(UiStore.W_WEATHER, wx, true, false);
@@ -3733,6 +3775,7 @@ public class MainActivity extends Activity {
         LinearLayout.LayoutParams pwLp = new LinearLayout.LayoutParams(dp(pw), dp(pw));
         pwLp.gravity = Gravity.TOP;
         pwLp.topMargin = dp(4);
+        if (editMode) pwLp.rightMargin = dp(EDIT_CLEAR_DP - 16);   // clear of the hide button in the corner
         top.addView(power, pwLp);
         card.addView(top, new LinearLayout.LayoutParams(-1, -2));
 
@@ -3780,7 +3823,8 @@ public class MainActivity extends Activity {
         card.setOrientation(LinearLayout.HORIZONTAL);
         card.setGravity(Gravity.CENTER_VERTICAL);
         card.setLayoutDirection(View.LAYOUT_DIRECTION_LTR);
-        card.setPadding(dp(12), dp(8), dp(10), dp(8));
+        // edit mode: the − / + buttons keep clear of the size button (bottom left), the power button of the hide button
+        card.setPadding(dp(editMode ? EDIT_CLEAR_DP : 12), dp(8), dp(editMode ? EDIT_CLEAR_DP - 6 : 10), dp(8));
         boolean blink = acLoading();
         int fg = pal.dark ? Color.WHITE : 0xFF2A2F38;
         if (medium) {
@@ -3946,11 +3990,27 @@ public class MainActivity extends Activity {
     }
 
     private View clockWidget() {
+        return clockWidget(0, 0);
+    }
+
+    /** @param cellW cell of the custom layout in dp (0 = the automatic layout): the time grows with the cell */
+    private View clockWidget(float cellW, float cellH) {
         LinearLayout c = glassCard();
         c.setGravity(Gravity.CENTER_HORIZONTAL);
         c.setPadding(dp(16), dp(shortScreen() ? 6 : 14), dp(16), dp(shortScreen() ? 6 : 14));
         RollClock time = new RollClock(this);
-        time.setTextSp(shortScreen() ? 40 : 58);
+        float timeSp = shortScreen() ? 40 : 58;
+        boolean showDate = true;
+        if (cellW > 0 && cellH > 0) {
+            // "19:02" is about 2.8 em wide and 1.2 em tall; in edit mode it stays between the two corner buttons
+            float availW = cellW - 2 * (editMode ? EDIT_CLEAR_DP : 16), availH = cellH - 2 * 10;
+            float scale = getResources().getConfiguration().fontScale;
+            showDate = availH >= 64;
+            float byH = (availH - (showDate ? 24 : 0)) / 1.2f, byW = availW / 2.8f;
+            timeSp = Math.max(20, Math.min(110, Math.min(byH, byW))) / Math.max(1f, scale);
+            c.setPadding(dp(8), dp(8), dp(8), dp(8));
+        }
+        time.setTextSp(timeSp);
         time.setColor(pal.text);
         time.setTypeface(android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL));
         if (pal.dark) time.setShadow(dp(2), dp(1), pal.shadow);
@@ -3963,8 +4023,12 @@ public class MainActivity extends Activity {
         date.setTextColor(pal.sub);
         date.setGravity(Gravity.CENTER);
         date.setPadding(0, dp(shortScreen() ? 0 : 4), 0, 0);
+        date.setSingleLine(true);
+        date.setEllipsize(android.text.TextUtils.TruncateAt.END);
         shadow(date);
         c.addView(date, new LinearLayout.LayoutParams(-1, -2));
+        if (!showDate) date.setVisibility(View.GONE);
+        if (cellW > 0 && editMode) date.setPadding(dp(EDIT_CLEAR_DP - 8), 0, dp(EDIT_CLEAR_DP - 8), 0);
         return c;
     }
 
@@ -3977,12 +4041,13 @@ public class MainActivity extends Activity {
     }
 
     /** @param tier -1 or large: everything; medium: no humidity / air quality; small: the temperature only (custom layout) */
-    private float wxCellW;
+    private float wxCellW, wxCellH;
 
     private View weatherWidget(boolean fill, int tier) {
         final boolean custom = tier >= 0;
         final float cellW = custom ? wxCellW : 1000;
-        final boolean showFacts = !custom || tier == DashLayout.TIER_LARGE;
+        // the automatic layout's edit mode on the short tablet: the header bar takes height, so the facts row goes
+        final boolean showFacts = custom ? tier == DashLayout.TIER_LARGE : !(editMode && shortScreen());
         final boolean showStrip = !custom || tier >= DashLayout.TIER_MEDIUM;
         final boolean showTitle = !custom || tier >= DashLayout.TIER_MEDIUM || DashLayout.weatherTitleFits(cellW);
         LinearLayout c = glassCard();
@@ -4014,10 +4079,18 @@ public class MainActivity extends Activity {
 
         // How much of the spare height to spend on the content: 0 = the compact sizes, 1 = full size.
         // Measured from the last layout (see below); about 150dp of spare grows everything fully, the rest stays as gaps.
-        int spare = custom ? (tier == DashLayout.TIER_LARGE ? dp(150) : tier == DashLayout.TIER_MEDIUM ? dp(60) : 0) : fill && wxBaseH > 0 ? wxBuiltSpare : 0;
+        int spare = custom ? 0 : fill && wxBaseH > 0 ? wxBuiltSpare : 0;
         boolean sh = shortScreen();
         // The compact sizes on a short screen are smaller, so full growth needs more spare height (about 185dp).
         float g = Math.max(0f, Math.min(1f, spare / (float) dp(sh ? 185 : 150)));
+        if (custom && tier != DashLayout.TIER_SMALL && wxCellH > 0) {
+            // A cell of the custom layout: grow the content with the cell's height, so no empty band is left in the middle.
+            // Content heights in dp at the compact (g = 0) and full (g = 1) sizes, measured from the layout.
+            float h0 = sh ? 150 : 180, h1 = 235;
+            if (tier == DashLayout.TIER_LARGE) { h0 += sh ? 62 : 70; h1 += 85; }
+            if (editMode) { h0 += 8; h1 += 8; }
+            g = Math.max(0f, Math.min(1f, (wxCellH - h0) / (h1 - h0)));
+        }
 
         // One header row: the title (and the condition under it) on the right, the icon and the temperature on the
         // left, level with the city name. That frees the height the "school menu" button needs under the clock.
@@ -4069,6 +4142,8 @@ public class MainActivity extends Activity {
             LinearLayout strip = new LinearLayout(this);
             strip.setBaselineAligned(false);
             strip.setPadding(0, dp(sh ? 4 : 8), 0, 0);
+            // edit mode: the last day keeps clear of the size button in the bottom left corner (RTL: end = left)
+            if (editMode) strip.setPadding(dp(EDIT_CLEAR_DP - 16), dp(sh ? 4 : 8), 0, 0);
             int nDays = custom ? Math.min(w.days.length, DashLayout.weatherDays(cellW)) : w.days.length;
             for (int i = 0; i < nDays; i++) {
                 Weather.Day d = w.days[i];
@@ -4082,6 +4157,18 @@ public class MainActivity extends Activity {
                 if (Weather.isRain(d.code)) chipFrame.addView(new RainView(this, 7, 0.55f), new FrameLayout.LayoutParams(-1, -1));
                 chipFrame.addView(col, new FrameLayout.LayoutParams(-1, -2));
                 TextView dl = centered(Views.text(this, i == 0 ? "היום" : dayLetter(d.date), lerp(sh ? 12 : 13, 15, g), pal.text, true));
+                if (custom) {
+                    // a narrow chip: "היום" shrinks to its width instead of being cut
+                    float chipW = (cellW - 32 - (editMode ? EDIT_CLEAR_DP - 16 : 0) - 5 * (nDays - 1)) / nDays - 8;
+                    float dsp = lerp(sh ? 12 : 13, 15, g);
+                    android.graphics.Paint dp0 = new android.graphics.Paint(dl.getPaint());
+                    for (; dsp > 10; dsp -= 0.5f) {
+                        dp0.setTextSize(dsp * getResources().getDisplayMetrics().scaledDensity);
+                        if (dp0.measureText("היום") <= dp(chipW)) break;
+                    }
+                    dl.setTextSize(TypedValue.COMPLEX_UNIT_SP, dsp);
+                    dl.setSingleLine(true);
+                }
                 shadow(dl);
                 col.addView(dl);
                 int icSize = lerp(sh ? 22 : 30, 46, g);
@@ -4231,6 +4318,15 @@ public class MainActivity extends Activity {
 
     /** @param compact only the title and the night / saver buttons (a card one row high in the custom layout) */
     private View exitCard(boolean compact) {
+        return exitCard(compact, 0, 0);
+    }
+
+    /** The quick actions in a cell of the custom layout (dp): the rows that fit, stretched to fill the card. */
+    private View exitCard(float cellW, float cellH) {
+        return exitCard(false, cellW, cellH);
+    }
+
+    private View exitCard(boolean compact, float cellW, float cellH) {
         LinearLayout c = glassCard();
         if (shortScreen()) c.setPadding(dp(16), dp(8), dp(16), dp(8));
         LinearLayout head = new LinearLayout(this);
@@ -4246,6 +4342,8 @@ public class MainActivity extends Activity {
         if (waitingForDevices()) Skeleton.blink(chip, pal, "הכול כבוי");   // the count of lights on is not known yet
         head.addView(chip);
         c.addView(head);
+        t.setSingleLine(true);
+        t.setEllipsize(android.text.TextUtils.TruncateAt.END);
 
         LinearLayout row = new LinearLayout(this);
         int h = dp(shortScreen() ? 44 : 52);
@@ -4279,8 +4377,65 @@ public class MainActivity extends Activity {
         c.addView(pills, plp);
         LinearLayout.LayoutParams hlp = new LinearLayout.LayoutParams(-1, dp(shortScreen() ? 34 : 42));
         hlp.topMargin = dp(shortScreen() ? 6 : 8);
-        c.addView(holidayPill(), hlp);
+        View holiday = holidayPill();
+        c.addView(holiday, hlp);
+        if (cellW > 0 && cellH > 0) fitQuick(c, head, chip, row, pills, holiday, cellW, cellH);
         return c;
+    }
+
+    /**
+     * Fits the quick-actions card to its cell (dp): the main buttons always, then the title, the school / calendar row
+     * and the holiday row while they fit; the rows that stay share the height, so the card has no empty band. In edit
+     * mode the bottom keeps room for the size button.
+     */
+    private void fitQuick(LinearLayout c, View head, View chip, LinearLayout row, View pills, View holiday, float w, float h) {
+        int padH = 14, padTop = 10, padBottom = editMode ? EDIT_CLEAR_DP : 10, gap = 8;
+        c.setPadding(dp(padH), dp(padTop), dp(padH), dp(padBottom));
+        float avail = h - padTop - padBottom;
+        final float mainMin = 36, headH = 22, pillMin = 30;
+        float left = avail - mainMin;
+        boolean showHead = left >= gap + headH;
+        if (showHead) left -= gap + headH;
+        boolean showPills = left >= gap + pillMin;
+        if (showPills) left -= gap + pillMin;
+        boolean showHoliday = left >= gap + pillMin;
+        if (showHoliday) left -= gap + pillMin;
+        head.setVisibility(showHead ? View.VISIBLE : View.GONE);
+        chip.setVisibility(w >= 230 ? View.VISIBLE : View.GONE);
+        pills.setVisibility(showPills ? View.VISIBLE : View.GONE);
+        holiday.setVisibility(showHoliday ? View.VISIBLE : View.GONE);
+        // what is left grows the rows (the main buttons most), up to a comfortable height
+        float mainH = Math.min(64, mainMin + left * 0.6f);
+        int nSmall = (showPills ? 1 : 0) + (showHoliday ? 1 : 0);
+        float smallH = nSmall == 0 ? 0 : Math.min(44, pillMin + (left - (mainH - mainMin)) / nSmall);
+        LinearLayout.LayoutParams rl = (LinearLayout.LayoutParams) row.getLayoutParams();
+        rl.height = dp(mainH);
+        rl.topMargin = showHead ? dp(gap) : 0;
+        if (showPills) { LinearLayout.LayoutParams pl = (LinearLayout.LayoutParams) pills.getLayoutParams(); pl.height = dp(smallH); pl.topMargin = dp(gap); }
+        if (showHoliday) { LinearLayout.LayoutParams hl = (LinearLayout.LayoutParams) holiday.getLayoutParams(); hl.height = dp(smallH); hl.topMargin = dp(gap); }
+        // labels of the main buttons: the largest size that fits beside the icon, else the icon alone
+        float pillW = (w - 2 * padH - 10) / 2f;
+        for (int i = 0; i < row.getChildCount(); i++) {
+            if (!(row.getChildAt(i) instanceof LinearLayout)) continue;
+            LinearLayout p = (LinearLayout) row.getChildAt(i);
+            if (p.getChildCount() < 2 || !(p.getChildAt(1) instanceof TextView)) continue;
+            TextView label = (TextView) p.getChildAt(1);
+            label.setSingleLine(true);
+            float sp = 17;
+            android.graphics.Paint pt = new android.graphics.Paint(label.getPaint());
+            for (; sp >= 12; sp -= 0.5f) {
+                pt.setTextSize(sp * getResources().getDisplayMetrics().scaledDensity);
+                if (pt.measureText(label.getText().toString()) <= dp(pillW - 22 - 8 - 16)) break;
+            }
+            label.setTextSize(TypedValue.COMPLEX_UNIT_SP, Math.max(12, sp));
+            label.setVisibility(sp >= 12 ? View.VISIBLE : View.GONE);
+        }
+        // the narrow school / calendar pills keep a short label
+        if (showPills && pills instanceof LinearLayout && (w - 2 * padH - 8) / 2f < 150) {
+            View sp0 = ((LinearLayout) pills).getChildAt(0);
+            if (sp0 instanceof LinearLayout && ((LinearLayout) sp0).getChildAt(1) instanceof TextView) ((TextView) ((LinearLayout) sp0).getChildAt(1)).setText("תפריט");
+        }
+        c.setGravity(Gravity.CENTER_VERTICAL);
     }
 
     /** A quick-action pill: icon and label centred together. */

@@ -1062,6 +1062,30 @@ public class ShotTest {
                 }
             }
         }
+        // the automatic layout in edit mode: every card with its buttons
+        for (String q : new String[]{TAB, PH}) for (int extra = 0; extra <= 4; extra += 4) {
+            boolean tab = q == TAB;
+            extraSwitches = extra;
+            MainActivity a = sample(q);
+            extraSwitches = 0;
+            UiStore st0 = (UiStore) get(a, "store");
+            st0.resetFlow();   // the loop above saved a custom layout; this part is about the automatic one
+            java.lang.reflect.Method sm = MainActivity.class.getDeclaredMethod("showMain", boolean.class);
+            sm.setAccessible(true); sm.invoke(a, false);
+            java.lang.reflect.Method em = MainActivity.class.getDeclaredMethod("enterEdit"); em.setAccessible(true); em.invoke(a);
+            settle(a, tab ? 1920 : 1176, tab ? 1040 : 2550);
+            List<View> btns = new ArrayList<>();
+            buttons((View) get(a, "root"), btns);
+            Set<View> cells = new LinkedHashSet<>();
+            for (View b : btns) cells.add((View) b.getParent());
+            org.junit.Assert.assertTrue("edit buttons in the automatic layout", cells.size() >= 6);
+            for (View c : cells) {
+                Object t = btns.get(0).getTag();
+                String id = "";
+                for (View b : btns) if (b.getParent() == c) id = String.valueOf(b.getTag()).replaceFirst("^(hide|resize):", "");
+                checkCell(c, (tab ? "tablet " : "phone ") + "auto+" + extra + " edit " + id + ": ", problems);
+            }
+        }
         for (String p : problems) System.out.println("FIT " + p);
         if (System.getenv("SIZES_REPORT") == null) org.junit.Assert.assertTrue(problems.size() + " problems, first: " + (problems.isEmpty() ? "" : problems.get(0)), problems.isEmpty());
     }
@@ -1084,12 +1108,20 @@ public class ShotTest {
         return true;
     }
 
+    static List<View> bgs = new ArrayList<>();
+    static View cellRoot;
+    static int depth(View v) {
+        int n = 0;
+        for (View p = v; p != null && p != cellRoot; p = p.getParent() instanceof View ? (View) p.getParent() : null) n++;
+        return n;
+    }
     static void leaves(View v, List<View> out) {
         if (v.getVisibility() != View.VISIBLE) return;
         Object t = v.getTag();
         if (t instanceof String && (((String) t).startsWith("hide:") || ((String) t).startsWith("resize:") || ((String) t).startsWith("expand:"))) return;
         if (v instanceof android.view.ViewGroup && !(v instanceof Skeleton)) {
             android.view.ViewGroup g = (android.view.ViewGroup) v;
+            if (v.getBackground() != null && depth(v) > 3) bgs.add(v);   // a chip or a button: its box must be inside too
             for (int i = 0; i < g.getChildCount(); i++) leaves(g.getChildAt(i), out);
             return;
         }
@@ -1117,6 +1149,11 @@ public class ShotTest {
             int x0 = r.left + tv.getCompoundPaddingLeft() - tv.getScrollX(), y0 = r.top + tv.getExtendedPaddingTop() + Math.max(0, dy);
             return new android.graphics.Rect(x0 + Math.round(left), y0, x0 + Math.round(right), y0 + Math.min(lay.getHeight(), availH));
         }
+        if (l instanceof RollClock) {   // draws its time centred in its box
+            l.measure(View.MeasureSpec.UNSPECIFIED, View.MeasureSpec.UNSPECIFIED);
+            int nw = Math.min(r.width(), l.getMeasuredWidth()), cx = r.centerX();
+            return new android.graphics.Rect(cx - nw / 2, r.top, cx + nw / 2, r.bottom);
+        }
         if (l instanceof android.widget.ImageView && ((android.widget.ImageView) l).getDrawable() != null) {
             android.widget.ImageView iv = (android.widget.ImageView) l;
             android.graphics.drawable.Drawable d = iv.getDrawable();
@@ -1134,7 +1171,14 @@ public class ShotTest {
     static void checkCell(View cell, String where, List<String> problems) {
         android.graphics.Rect cr = winRect(cell);
         List<View> ls = new ArrayList<>(), bs = new ArrayList<>();
+        bgs.clear();
+        cellRoot = cell;
         leaves(cell, ls);
+        for (View g : bgs) {
+            if (!shown(g)) continue;
+            android.graphics.Rect r = winRect(g);
+            if (r.left < cr.left - 2 || r.top < cr.top - 2 || r.right > cr.right + 2 || r.bottom > cr.bottom + 2) problems.add(where + g.getClass().getSimpleName() + " box sticks out of the card " + r.toShortString() + " in " + cr.toShortString());
+        }
         buttons(cell, bs);
         int tol = 2;
         for (View b : bs) {
@@ -1146,6 +1190,10 @@ public class ShotTest {
         for (View l : ls) {
             if (!shown(l)) continue;
             android.graphics.Rect r = winRect(l);
+            // the rain and the air conditioner's airflow are animated decoration, drawn under everything
+            if (l instanceof RainView || l instanceof AirflowView) continue;
+            // a 1x1 switch in edit mode is only its icon, with the two buttons in its corners
+            if (where.contains(" 1x1 edit t:") && l instanceof android.widget.ImageView) continue;
             // a layer over the whole card (rain, airflow, a scrim) is decoration, not content
             if (!(l instanceof android.widget.TextView) && r.width() * (long) r.height() > cr.width() * (long) cr.height() / 2) continue;
             String name = l.getClass().getSimpleName() + (l instanceof android.widget.TextView ? " \"" + ((android.widget.TextView) l).getText() + "\"" : "");
@@ -1177,6 +1225,19 @@ public class ShotTest {
                 }
             }
         }
+    }
+
+    /** Development helper: FLOW_SIZES="id=WxH,..." FLOW_ALL=WxH FLOW_PHONE=1 FLOW_EDIT=1 FLOW_NAME=name. Skipped without FLOW_NAME. */
+    @Test public void flowEnvShot() throws Exception {
+        String name = System.getenv("FLOW_NAME");
+        if (name == null) return;
+        List<String> sz = new ArrayList<>();
+        String all = System.getenv("FLOW_ALL");
+        if (all != null) for (String id : new String[]{"w:clock", "w:weather", "w:ac", "t:vacuum", T1, "t:2/switch_1", "t:3/switch_1", "q:quick"}) sz.add(id + "=" + all);
+        String list = System.getenv("FLOW_SIZES");
+        if (list != null) sz.addAll(Arrays.asList(list.split(",")));
+        boolean phone = System.getenv("FLOW_PHONE") != null;
+        flow(phone ? PH : TAB, phone ? 1176 : 1920, phone ? 2550 : 1040, name, System.getenv("FLOW_EDIT") != null, sz.toArray(new String[0]));
     }
     String popupOpen;
     @Test public void flowPopupWeatherTablet() throws Exception { popupOpen = "w:weather"; flow(TAB, 1920, 1040, "flow_popup_weather_tablet8", false, "w:weather=s", "w:ac=s"); }

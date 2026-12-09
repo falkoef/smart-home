@@ -228,7 +228,7 @@ final class DashLayout {
 
     /** Weather content from the cell height in dp: small = the temperature, medium = + the days, large = + humidity and air quality. */
     static int weatherTier(float hDp) {
-        return hDp < 150 ? TIER_SMALL : hDp < 300 ? TIER_MEDIUM : TIER_LARGE;
+        return hDp < 185 ? TIER_SMALL : hDp < 300 ? TIER_MEDIUM : TIER_LARGE;   // the days need about 185dp with the head
     }
 
     /** Weather content from the width and the height together (free sizes make narrow-tall and wide-short cells). */
