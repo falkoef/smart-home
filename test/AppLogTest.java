@@ -59,7 +59,7 @@ public class AppLogTest {
         AppLog.clear();
         check(AppLog.read().isEmpty(), "cleared");
 
-        System.out.println(fails == 0 ? "AppLogTest: ALL PASSED" : "AppLogTest: " + fails + " FAILED");
+        System.out.println(fails == 0 ? "ALL PASSED" : fails + " FAILED");
         if (fails > 0) System.exit(1);
     }
 }
