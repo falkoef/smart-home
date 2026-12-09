@@ -1031,6 +1031,153 @@ public class ShotTest {
         return null;
     }
     static final int DRAG_KEY = Dragger.TAG_KEY;
+
+    /**
+     * Every free size (all items of the custom layout at W x H at once), tablet and phone, in view and edit mode:
+     * nothing sticks out of its card, no text is cut, and content stays clear of the corner buttons.
+     * SIZES_REPORT=1 prints every problem instead of failing on the first size.
+     */
+    @Test public void flowEverySizeFits() throws Exception {
+        List<String> problems = new ArrayList<>();
+        for (String q : new String[]{TAB, PH}) {
+            boolean tab = q == TAB;
+            int cols = tab ? 12 : 6, w = tab ? 1920 : 1176, h = tab ? 1040 : 2550;
+            for (int sw = 1; sw <= cols; sw++) for (int sh = 1; sh <= 6; sh++) if (System.getenv("ONE") == null || System.getenv("ONE").equals(sw + "x" + sh)) for (int edit = 0; edit < 2; edit++) {
+                MainActivity a = sample(q);
+                UiStore st = (UiStore) get(a, "store");
+                st.flowOn = true;
+                for (String id : new String[]{"w:clock", "w:weather", "w:ac", "t:vacuum", T1, "t:2/switch_1", "q:quick"}) {
+                    (tab ? st.sizesWide : st.sizesPhone).put(id, sw + "x" + sh);
+                }
+                st.overrides.get("2/switch_1").name = "תאורה מרפסת אחורית";   // a long name
+                java.lang.reflect.Method sm = MainActivity.class.getDeclaredMethod("showMain", boolean.class);
+                sm.setAccessible(true); sm.invoke(a, false);
+                if (edit == 1) { java.lang.reflect.Method em = MainActivity.class.getDeclaredMethod("enterEdit"); em.setAccessible(true); em.invoke(a); }
+                settle(a, w, h);
+                java.util.Map<String, View> cells = (java.util.Map<String, View>) get(a, "flowCells");
+                for (java.util.Map.Entry<String, View> c : cells.entrySet()) {
+                    String where = (tab ? "tablet " : "phone ") + sw + "x" + sh + (edit == 1 ? " edit " : " view ") + c.getKey() + ": ";
+                    tabletShot = tab;
+                    checkCell(c.getValue(), where, problems);
+                }
+            }
+        }
+        for (String p : problems) System.out.println("FIT " + p);
+        if (System.getenv("SIZES_REPORT") == null) org.junit.Assert.assertTrue(problems.size() + " problems, first: " + (problems.isEmpty() ? "" : problems.get(0)), problems.isEmpty());
+    }
+
+    /** Position from the layout itself (the test's views are not attached to a window, so getLocationInWindow is 0). */
+    static android.graphics.Rect winRect(View v) {
+        float x = 0, y = 0;
+        for (View p = v; p != null; p = p.getParent() instanceof View ? (View) p.getParent() : null) {
+            x += p.getLeft() + p.getTranslationX();
+            y += p.getTop() + p.getTranslationY();
+            if (p != v) { x -= p.getScrollX(); y -= p.getScrollY(); }
+        }
+        return new android.graphics.Rect(Math.round(x), Math.round(y), Math.round(x) + v.getWidth(), Math.round(y) + v.getHeight());
+    }
+
+    static boolean shown(View v) {
+        for (View x = v; x != null; x = x.getParent() instanceof View ? (View) x.getParent() : null) {
+            if (x.getVisibility() != View.VISIBLE || x.getAlpha() == 0f) return false;
+        }
+        return true;
+    }
+
+    static void leaves(View v, List<View> out) {
+        if (v.getVisibility() != View.VISIBLE) return;
+        Object t = v.getTag();
+        if (t instanceof String && (((String) t).startsWith("hide:") || ((String) t).startsWith("resize:") || ((String) t).startsWith("expand:"))) return;
+        if (v instanceof android.view.ViewGroup && !(v instanceof Skeleton)) {
+            android.view.ViewGroup g = (android.view.ViewGroup) v;
+            for (int i = 0; i < g.getChildCount(); i++) leaves(g.getChildAt(i), out);
+            return;
+        }
+        if (v.getClass() == View.class || v.getWidth() == 0 || v.getHeight() == 0) return;
+        if (v instanceof android.widget.TextView && ((android.widget.TextView) v).getText().length() == 0) return;
+        out.add(v);
+    }
+
+    static void buttons(View v, List<View> out) {
+        Object t = v.getTag();
+        if (t instanceof String && (((String) t).startsWith("hide:") || ((String) t).startsWith("resize:") || ((String) t).startsWith("expand:")) && v.getVisibility() == View.VISIBLE) out.add(v);
+        if (v instanceof android.view.ViewGroup) for (int i = 0; i < ((android.view.ViewGroup) v).getChildCount(); i++) buttons(((android.view.ViewGroup) v).getChildAt(i), out);
+    }
+
+    /** Where a view actually draws: the text's lines or the image's drawable, not the whole box. */
+    static android.graphics.Rect inkRect(View l, android.graphics.Rect r) {
+        if (l instanceof android.widget.TextView && ((android.widget.TextView) l).getLayout() != null) {
+            android.widget.TextView tv = (android.widget.TextView) l;
+            android.text.Layout lay = tv.getLayout();
+            int availH = tv.getHeight() - tv.getExtendedPaddingTop() - tv.getExtendedPaddingBottom();
+            int vg = tv.getGravity() & android.view.Gravity.VERTICAL_GRAVITY_MASK;
+            int dy = vg == android.view.Gravity.CENTER_VERTICAL ? (availH - lay.getHeight()) / 2 : vg == android.view.Gravity.BOTTOM ? availH - lay.getHeight() : 0;
+            float left = Float.MAX_VALUE, right = -Float.MAX_VALUE;
+            for (int i = 0; i < lay.getLineCount(); i++) { left = Math.min(left, lay.getLineLeft(i)); right = Math.max(right, lay.getLineRight(i)); }
+            int x0 = r.left + tv.getCompoundPaddingLeft() - tv.getScrollX(), y0 = r.top + tv.getExtendedPaddingTop() + Math.max(0, dy);
+            return new android.graphics.Rect(x0 + Math.round(left), y0, x0 + Math.round(right), y0 + Math.min(lay.getHeight(), availH));
+        }
+        if (l instanceof android.widget.ImageView && ((android.widget.ImageView) l).getDrawable() != null) {
+            android.widget.ImageView iv = (android.widget.ImageView) l;
+            android.graphics.drawable.Drawable d = iv.getDrawable();
+            android.graphics.RectF f = new android.graphics.RectF(0, 0, d.getIntrinsicWidth() > 0 ? d.getIntrinsicWidth() : iv.getWidth(), d.getIntrinsicHeight() > 0 ? d.getIntrinsicHeight() : iv.getHeight());
+            if (iv.getImageMatrix() != null) iv.getImageMatrix().mapRect(f);
+            android.graphics.Rect out = new android.graphics.Rect(r.left + iv.getPaddingLeft() + Math.round(f.left), r.top + iv.getPaddingTop() + Math.round(f.top),
+                    r.left + iv.getPaddingLeft() + Math.round(f.right), r.top + iv.getPaddingTop() + Math.round(f.bottom));
+            out.intersect(r);
+            return out;
+        }
+        return r;
+    }
+
+    static boolean tabletShot;   // on the tablet the expand button sits a little outside the corner, by design
+    static void checkCell(View cell, String where, List<String> problems) {
+        android.graphics.Rect cr = winRect(cell);
+        List<View> ls = new ArrayList<>(), bs = new ArrayList<>();
+        leaves(cell, ls);
+        buttons(cell, bs);
+        int tol = 2;
+        for (View b : bs) {
+            android.graphics.Rect br = winRect(b);
+            if (br.left < cr.left - tol || br.top < cr.top - tol || br.right > cr.right + tol || br.bottom > cr.bottom + tol) {
+                if (!String.valueOf(b.getTag()).startsWith("expand:") || !tabletShot) problems.add(where + "button " + b.getTag() + " outside the card");
+            }
+        }
+        for (View l : ls) {
+            if (!shown(l)) continue;
+            android.graphics.Rect r = winRect(l);
+            // a layer over the whole card (rain, airflow, a scrim) is decoration, not content
+            if (!(l instanceof android.widget.TextView) && r.width() * (long) r.height() > cr.width() * (long) cr.height() / 2) continue;
+            String name = l.getClass().getSimpleName() + (l instanceof android.widget.TextView ? " \"" + ((android.widget.TextView) l).getText() + "\"" : "");
+            if (r.left < cr.left - tol || r.top < cr.top - tol || r.right > cr.right + tol || r.bottom > cr.bottom + tol) {
+                problems.add(where + name + " sticks out of the card " + r.toShortString() + " in " + cr.toShortString());
+            }
+            android.graphics.Rect ink = inkRect(l, r);
+            for (View b : bs) {
+                android.graphics.Rect br = winRect(b);
+                android.graphics.Rect x = new android.graphics.Rect(ink);
+                if (x.intersect(br) && x.width() > 4 && x.height() > 4) problems.add(where + name + " under the button " + b.getTag() + b.getContentDescription() + " ink " + ink.toShortString() + " btn " + br.toShortString() + " cell " + cr.toShortString());
+            }
+            if (l instanceof android.widget.TextView) {
+                android.widget.TextView tv = (android.widget.TextView) l;
+                android.text.Layout lay = tv.getLayout();
+                if (lay == null) continue;
+                int avail = tv.getWidth() - tv.getTotalPaddingLeft() - tv.getTotalPaddingRight();
+                boolean ell = false;
+                for (int i = 0; i < lay.getLineCount(); i++) {
+                    if (lay.getEllipsisCount(i) > 0) ell = true;
+                    if (lay.getLineWidth(i) > avail + 2) problems.add(where + name + " cut sideways (" + Math.round(lay.getLineWidth(i)) + " > " + avail + ")");
+                }
+                int availH = tv.getHeight() - tv.getTotalPaddingTop() - tv.getTotalPaddingBottom();
+                if (lay.getHeight() > availH + 3) problems.add(where + name + " cut at the bottom (" + lay.getHeight() + " > " + availH + ")");
+                // cut by the card itself (an ancestor smaller than the text)
+                for (View p = tv.getParent() instanceof View ? (View) tv.getParent() : null; p != null && p != cell; p = p.getParent() instanceof View ? (View) p.getParent() : null) {
+                    android.graphics.Rect pr = winRect(p), in = inkRect(tv, r);
+                    if (in.left < pr.left - tol || in.right > pr.right + tol || in.top < pr.top - tol || in.bottom > pr.bottom + tol) { problems.add(where + name + " clipped by its parent " + p.getClass().getSimpleName()); break; }
+                }
+            }
+        }
+    }
     String popupOpen;
     @Test public void flowPopupWeatherTablet() throws Exception { popupOpen = "w:weather"; flow(TAB, 1920, 1040, "flow_popup_weather_tablet8", false, "w:weather=s", "w:ac=s"); }
     @Test public void flowWeatherSizesTablet() throws Exception { flow(TAB, 1920, 1040, "flow_weather_m_tablet8", false, "w:weather=m", "w:clock=s", "w:ac=m", "t:vacuum=m"); }

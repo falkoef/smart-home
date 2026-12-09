@@ -1225,7 +1225,7 @@ public class MainActivity extends Activity {
             if (!tiles.isEmpty() || waitingForDevices()) {
                 LinearLayout.LayoutParams elp = new LinearLayout.LayoutParams(-1, -2);
                 elp.topMargin = dp(shortScreen() ? 8 : 12);
-                left.addView(exitCard(), elp);
+                left.addView(editMode ? autoEditFrame(exitCard(), DashLayout.ID_QUICK, false) : exitCard(), elp);
             }
             row.addView(left, new LinearLayout.LayoutParams(dp(340), -1));
 
@@ -1290,7 +1290,7 @@ public class MainActivity extends Activity {
             if (!tiles.isEmpty() || waitingForDevices()) {
                 LinearLayout.LayoutParams elp = new LinearLayout.LayoutParams(-1, -2);
                 elp.topMargin = dp(12);
-                col.addView(exitCard(), elp);
+                col.addView(editMode ? autoEditFrame(exitCard(), DashLayout.ID_QUICK, false) : exitCard(), elp);
             }
             s.addView(col);
             content.addView(s, new LinearLayout.LayoutParams(-1, -1));
@@ -1373,7 +1373,8 @@ public class MainActivity extends Activity {
             return;
         }
         if (tiles.isEmpty() && vacTileShown()) {
-            grid.addView(vacuumTile());
+            View v = vacuumTile();
+            grid.addView(editMode ? autoEditFrame(v, "t:" + Model.VACUUM_TILE, true) : v);
             return;
         }
         if (tiles.isEmpty()) {
@@ -1388,7 +1389,10 @@ public class MainActivity extends Activity {
         }
         java.util.Map<String, Model.Tile> byId = new java.util.HashMap<>();
         for (Model.Tile t : tiles) byId.put(t.id(), t);
-        for (String id : shownIds(tiles)) grid.addView(Model.VACUUM_TILE.equals(id) ? vacuumTile() : tileView(byId.get(id)));
+        for (String id : shownIds(tiles)) {
+            View v = Model.VACUUM_TILE.equals(id) ? vacuumTile() : tileView(byId.get(id));
+            grid.addView(editMode ? autoEditFrame(v, "t:" + id, true) : v);
+        }
     }
 
     private static final class TileView {
@@ -1409,6 +1413,7 @@ public class MainActivity extends Activity {
         TextView name, status;
         LinearLayout top;
         View topSpacer, midSpacer;
+        boolean editing;
         private int lastW, lastH;
 
         TileCard(android.content.Context c) {
@@ -1427,13 +1432,16 @@ public class MainActivity extends Activity {
                 boolean narrow = wd < 90;   // one grid column: the icon alone fills the square
                 int pad = Math.round((narrow ? 5 : clamp(hd * 0.10f, 12, 22)) * d);
                 setPadding(pad, pad, pad, pad);
-                int ic = Math.round((narrow ? Math.max(20, Math.min(wd, hd) - 10) : clamp(Math.min(hd * 0.42f, wd * 0.42f), 36, 104)) * d);
+                // one column: the icon fills the square (smaller in edit mode, between the two corner buttons)
+                int ic = Math.round((narrow ? Math.max(20, Math.min(wd, hd) - (editing ? 30 : 10)) : clamp(Math.min(hd * 0.42f, wd * 0.42f), 36, 104)) * d);
                 int vis = narrow ? GONE : VISIBLE;
                 name.setVisibility(vis);
                 status.setVisibility(vis);
                 if (midSpacer != null) midSpacer.setVisibility(vis);
                 if (topSpacer != null) topSpacer.setVisibility(vis);
                 if (top != null) top.setGravity(narrow ? Gravity.CENTER : Gravity.TOP);
+                // edit mode: the icon keeps clear of the hide button in the top right corner (RTL: start = right)
+                if (top != null) top.setPaddingRelative(editing && !narrow ? Math.max(0, Math.round(EDIT_CLEAR_DP * d) - pad) : 0, 0, 0, 0);
                 setGravity(narrow ? Gravity.CENTER_VERTICAL : Gravity.NO_GRAVITY);
                 ViewGroup.LayoutParams lp = icon.getLayoutParams();
                 lp.width = ic;
@@ -1458,6 +1466,7 @@ public class MainActivity extends Activity {
         h.tile = t;
 
         TileCard card = new TileCard(this);
+        card.editing = editMode;
         h.card = card;
 
         // Icon at the top (start side), name and on/off state at the bottom; sizes follow the tile (TileCard).
@@ -1465,10 +1474,6 @@ public class MainActivity extends Activity {
         top.setGravity(Gravity.TOP);
         h.icon = Views.icon3d(this, iconOf(t), 38);
         card.icon = h.icon;
-        if (editMode) {
-            // the hide button is always in the top right corner (the first child of an RTL row)
-            top.addView(editChips("t:" + t.id(), () -> hideItem("t:" + t.id())));
-        }
         top.addView(h.icon);
         card.topSpacer = new View(this);
         top.addView(card.topSpacer, new LinearLayout.LayoutParams(0, 1, 1));
@@ -1857,7 +1862,8 @@ public class MainActivity extends Activity {
         c.icon = Views.icon3d(this, vacIcon(), 36);
         head.addView(c.icon);
         c.head = head;
-        if (compact) { int rp = editMode ? 60 : 24; head.setPadding(0, 0, dp(rp), 0); c.extraPadDp = rp; }   // the expand button sits in the corner
+        // the expand button (or, in edit mode, the hide button) sits in the top right corner
+        if (compact || editMode) { int rp = editMode ? EDIT_CLEAR_DP : 24; head.setPadding(0, 0, dp(rp), 0); c.extraPadDp = rp; }
         c.headGap = new View(this);
         c.headGap.setVisibility(View.GONE);
         head.addView(c.headGap, new LinearLayout.LayoutParams(0, 1, 1));
@@ -1881,11 +1887,7 @@ public class MainActivity extends Activity {
         boolean vacLoading = vac.loading();
         if (vacLoading) Skeleton.blink(c.status, pal, "בטעינה");
         head.addView(names, new LinearLayout.LayoutParams(0, -2, 1));
-        if (editMode) {
-            View chips = editChips("t:" + Model.VACUUM_TILE, () -> hideItem("t:" + Model.VACUUM_TILE));
-            head.addView(chips, 0);
-            c.side = chips;
-        } else {
+        {
             boolean low = vac.battery >= 0 && vac.battery <= 20;
             c.battery = Views.text(this, vac.battery >= 0 ? vac.battery + "%" : "—", 22, low ? 0xFFE5534B : pal.text, true);
             c.battery.setTextDirection(View.TEXT_DIRECTION_LTR);
@@ -2345,22 +2347,46 @@ public class MainActivity extends Activity {
 
     // ---------------- custom layout (sizes) ----------------
 
-    /** The chips of an item in edit mode: hide (when `hide` is not null) and size, stacked. */
-    private View editChips(String id, Runnable hide) {
-        LinearLayout box = new LinearLayout(this);
-        box.setOrientation(LinearLayout.VERTICAL);
-        if (store.flowOn) return box;   // the custom layout has its own hide button and resize handle on every card
-        if (hide != null) {
-            TextView h = chip("הסתר");
-            h.setOnClickListener(v -> hide.run());
-            box.addView(h);
+    /** Size of the edit-mode buttons (hide, size) in dp: one size everywhere, the same as the expand button. */
+    static final int EDIT_BTN_DP = 30, EDIT_INSET_DP = 6;
+    /** Room a card's content leaves free next to an edit button (button + inset + a small gap). */
+    static final int EDIT_CLEAR_DP = 40;
+
+    /** A round edit-mode button: dark glass with a white icon, EDIT_BTN_DP across. */
+    private FrameLayout editButton(String icon, String desc, String tag) {
+        FrameLayout b = new FrameLayout(this);
+        b.setBackground(Views.shape(0xD9000000, 0x8CFFFFFF, dp(1), dp(EDIT_BTN_DP / 2f)));
+        b.addView(Views.icon(this, icon, 18, Color.WHITE), new FrameLayout.LayoutParams(dp(18), dp(18), Gravity.CENTER));
+        b.setContentDescription(desc);
+        b.setTag(tag);
+        b.setElevation(dp(3));
+        return b;
+    }
+
+    /** Hide (top right) and size (bottom left) buttons over a card in edit mode; both inside the card. */
+    private void addEditButtons(FrameLayout frame, String id, boolean canHide) {
+        if (canHide) {
+            FrameLayout h = editButton("eye_off", "הסתר", "hide:" + id);
+            h.setOnClickListener(v -> hideItem(id));
+            frame.addView(h, editButtonLp(Gravity.TOP | Gravity.RIGHT));
         }
-        TextView sz = chip("גודל");
+        FrameLayout sz = editButton("resize", "שינוי גודל", "resize:" + id);
         sz.setOnClickListener(v -> onSizeChip(id));
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, -2);
-        if (hide != null) lp.topMargin = dp(4);
-        box.addView(sz, lp);
-        return box;
+        frame.addView(sz, editButtonLp(Gravity.BOTTOM | Gravity.LEFT));
+    }
+
+    private FrameLayout.LayoutParams editButtonLp(int gravity) {
+        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(dp(EDIT_BTN_DP), dp(EDIT_BTN_DP), gravity);
+        lp.setMargins(dp(EDIT_INSET_DP), dp(EDIT_INSET_DP), dp(EDIT_INSET_DP), dp(EDIT_INSET_DP));
+        return lp;
+    }
+
+    /** A card of the automatic layout in edit mode, in a frame with the edit buttons. */
+    private FrameLayout autoEditFrame(View card, String id, boolean canHide) {
+        FrameLayout f = new FrameLayout(this);
+        f.addView(card, new FrameLayout.LayoutParams(-1, -1));
+        addEditButtons(f, id, canHide);
+        return f;
     }
 
     private TextView headerPill(String text) {
@@ -2368,14 +2394,6 @@ public class MainActivity extends Activity {
         t.setGravity(Gravity.CENTER);
         t.setPadding(dp(14), 0, dp(14), 0);
         t.setBackground(Glass.card(pal, dp(26), density()));
-        return t;
-    }
-
-    private TextView chip(String text) {
-        TextView t = Views.text(this, text, 12, 0xFFFFFFFF, true);
-        t.setGravity(Gravity.CENTER);
-        t.setPadding(dp(9), dp(4), dp(9), dp(4));
-        t.setBackground(Views.shape(0xCC000000, 0, 0, dp(14)));
         return t;
     }
 
@@ -2416,15 +2434,6 @@ public class MainActivity extends Activity {
         render();
     }
 
-    /** Hide button in the top right corner of a card in the custom layout's edit mode. */
-    private View hideOverlay(String id, float cellWDp) {
-        TextView h = chip(cellWDp >= 130 ? "הסתר" : "✕");
-        h.setContentDescription("הסתר");
-        h.setTag("hide:" + id);
-        h.setOnClickListener(v -> hideItem(id));
-        return h;
-    }
-
     /** Turns the custom layout on (everything automatic, in the automatic order). False when it has to wait. */
     private boolean switchToFlow() {
         if (client != null && !devicesAnswered) {
@@ -2450,15 +2459,19 @@ public class MainActivity extends Activity {
     }
 
     /** The corner handle of a card in the custom layout's edit mode: drag to change the span; the grid reflows live. */
-    private View resizeHandle(String id, FlowGrid grid, View cell, int[] startSpan, boolean small) {
+    private View resizeHandle(String id, FlowGrid grid, FrameLayout cell, int[] startSpan) {
         final int kind = DashLayout.kindOf(id);
         final boolean wide = wide();
-        TextView h = Views.text(this, DashLayout.sizeLabel(DashLayout.sizeOf(startSpan)), small ? 10 : 12, 0xFFFFFFFF, true);
-        h.setGravity(Gravity.CENTER);
-        h.setPadding(dp(small ? 5 : 10), 0, dp(small ? 5 : 10), 0);
-        h.setBackground(Views.shape(0xDD000000, 0xFFFFFFFF, dp(1), dp(16)));
-        h.setContentDescription("שינוי גודל, גוררים");
-        h.setTag("resize:" + id);
+        FrameLayout h = editButton("resize", "שינוי גודל, גוררים. עכשיו " + DashLayout.sizeLabel(DashLayout.sizeOf(startSpan)), "resize:" + id);
+        // The size while dragging, in the middle of the card (the button itself keeps its size).
+        TextView label = Views.text(this, "", 15, 0xFFFFFFFF, true);
+        label.setGravity(Gravity.CENTER);
+        label.setPadding(dp(12), dp(4), dp(12), dp(4));
+        label.setBackground(Views.shape(0xD9000000, 0x8CFFFFFF, dp(1), dp(14)));
+        label.setTextDirection(View.TEXT_DIRECTION_LTR);
+        label.setVisibility(View.GONE);
+        label.setElevation(dp(4));
+        cell.addView(label, new FrameLayout.LayoutParams(-2, -2, Gravity.CENTER));
         final float[] down = new float[2];
         final int[] cur = {startSpan[0], startSpan[1]};
         h.setOnTouchListener((v, e) -> {
@@ -2479,7 +2492,8 @@ public class MainActivity extends Activity {
                         cur[0] = n[0];
                         cur[1] = n[1];
                         cell.setLayoutParams(new FlowGrid.LP(n[0], n[1]));
-                        ((TextView) v).setText(DashLayout.sizeLabel(DashLayout.sizeOf(n)));
+                        label.setText(DashLayout.sizeLabel(DashLayout.sizeOf(n)));
+                        label.setVisibility(View.VISIBLE);
                         grid.requestLayout();
                     }
                     return true;
@@ -2551,17 +2565,11 @@ public class MainActivity extends Activity {
                     cellFrame.setClipChildren(false);
                     cellFrame.addView(v, new FrameLayout.LayoutParams(-1, -1));
                     if (editMode && !id.equals(DashLayout.ID_QUICK)) {
-                        FrameLayout.LayoutParams hp = new FrameLayout.LayoutParams(-2, dp(26), Gravity.TOP | Gravity.RIGHT);
-                        hp.topMargin = dp(6);
-                        hp.rightMargin = dp(6);
-                        cellFrame.addView(hideOverlay(id, cell[0]), hp);
+                        FrameLayout h = editButton("eye_off", "הסתר", "hide:" + id);
+                        h.setOnClickListener(x -> hideItem(id));
+                        cellFrame.addView(h, editButtonLp(Gravity.TOP | Gravity.RIGHT));
                     }
-                    if (editMode) {
-                        FrameLayout.LayoutParams hl = new FrameLayout.LayoutParams(-2, dp(32), Gravity.BOTTOM | Gravity.LEFT);
-                        hl.leftMargin = dp(6);
-                        hl.bottomMargin = dp(6);
-                        cellFrame.addView(resizeHandle(id, grid, cellFrame, sp, cell[0] < 110), hl);
-                    }
+                    if (editMode) cellFrame.addView(resizeHandle(id, grid, cellFrame, sp), editButtonLp(Gravity.BOTTOM | Gravity.LEFT));
                     if (!editMode) {
                         FrameLayout.LayoutParams exLp = new FrameLayout.LayoutParams(dp(30), dp(30), Gravity.TOP | Gravity.RIGHT);
                         // On a phone the screen edge clips what sticks out, so the button sits inside the corner there.
@@ -2775,10 +2783,7 @@ public class MainActivity extends Activity {
         Dragger.attach(card, "w:" + id, () -> editMode, this::onDrop);
         if (editMode) {
             wrap.setForeground(Views.shape(0, pal.dark ? 0x99FFFFFF : 0x80000000, dp(2), dp(20)));
-            View hide = editChips("w:" + id, () -> hideItem("w:" + id));
-            FrameLayout.LayoutParams hp = new FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.START);
-            hp.setMargins(dp(8), dp(8), dp(8), dp(8));
-            wrap.addView(hide, hp);
+            if (!store.flowOn) addEditButtons(wrap, "w:" + id, true);   // the custom layout adds them to its cell
         }
         return wrap;
     }
@@ -3760,10 +3765,7 @@ public class MainActivity extends Activity {
         });
         if (editMode) {
             wrap.setForeground(Views.shape(0, pal.dark ? 0x99FFFFFF : 0x80000000, dp(2), dp(20)));
-            View hide = editChips(DashLayout.ID_AC, () -> hideItem("w:" + UiStore.W_AC));
-            FrameLayout.LayoutParams hp = new FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.START);
-            hp.setMargins(dp(8), dp(8), dp(8), dp(8));
-            wrap.addView(hide, hp);
+            if (!store.flowOn) addEditButtons(wrap, DashLayout.ID_AC, true);
         }
         return wrap;
     }
@@ -3874,6 +3876,7 @@ public class MainActivity extends Activity {
         b.setBackground(Views.shape(pal.dark ? 0x22FFFFFF : 0x14000000, pal.dark ? 0x55FFFFFF : 0x33000000, dp(1), dp(17)));
         b.addView(Views.icon(this, "expand", 18, pal.dark ? Color.WHITE : 0xFF2A2F38), new FrameLayout.LayoutParams(dp(18), dp(18), Gravity.CENTER));
         b.setContentDescription("הרחבה, פתיחת הכרטיס המלא");
+        b.setTag("expand:" + id);
         b.setOnClickListener(v -> { if (!editMode) openPopup(id, flowCells.get(id)); });
         b.setElevation(dp(2));
         return b;
@@ -4035,7 +4038,8 @@ public class MainActivity extends Activity {
             shadow(cond);
             tcol.addView(cond, new LinearLayout.LayoutParams(-1, -2));
         }
-        if (custom && showTitle && (tier != DashLayout.TIER_LARGE || editMode)) tcol.setPadding(dp(8), 0, dp(editMode ? 64 : 30), 0);   // the expand button sits in the corner
+        // the expand button (edit mode: the hide button) sits in the top right corner
+        if (showTitle && (custom && tier != DashLayout.TIER_LARGE || editMode)) tcol.setPadding(dp(8), 0, dp(editMode ? EDIT_CLEAR_DP - 16 : 30), 0);
         if (showTitle) head.addView(tcol, new LinearLayout.LayoutParams(0, -2, 1));
         else head.setGravity(Gravity.CENTER);
         TextView temp = Views.text(this, Math.round(w.temp) + "°", lerp(sh ? 26 : 32, 40, g), pal.text, false);
@@ -4241,11 +4245,6 @@ public class MainActivity extends Activity {
         chip.setBackground(Views.shape(0, pal.dark ? 0x73FFFFFF : 0x40000000, dp(1.5f), dp(12)));
         if (waitingForDevices()) Skeleton.blink(chip, pal, "הכול כבוי");   // the count of lights on is not known yet
         head.addView(chip);
-        if (editMode) {
-            LinearLayout.LayoutParams ecp = new LinearLayout.LayoutParams(-2, -2);
-            ecp.setMarginStart(dp(8));
-            head.addView(editChips(DashLayout.ID_QUICK, null), ecp);
-        }
         c.addView(head);
 
         LinearLayout row = new LinearLayout(this);
