@@ -95,6 +95,36 @@ public class ShotTest {
         settle(a, 1176, 2550);
         snap((View) get(a, "root"), 1176, 2550, "vacuum_settings_phone");
     }
+    /** Settings menu (with the log entry) and Settings → יומן תקלות with a crash in it. */
+    @Test public void logsTablet() throws Exception { logShots("iw-w960dp-h520dp-land-xhdpi", 1920, 1040, "tablet8"); }
+    @Test public void logsPhone() throws Exception { logShots("iw-w392dp-h850dp-port-xxhdpi", 1176, 2550, "phone"); }
+    void logShots(String q, int w, int h, String sfx) throws Exception {
+        MainActivity a = sample(q);
+        AppLog.init(a.getFilesDir());   // static: an earlier test in the same JVM had another folder
+        AppLog.clear();
+        AppLog.i("edit", "enter, automatic layout");
+        AppLog.i("drag", "start w:weather");
+        AppLog.i("drag", "drop w:weather on w:clock");
+        AppLog.i("drag", "ended, applying the drop");
+        AppLog.w("error", "java.net.UnknownHostException: Unable to resolve host \"api.met.no\"");
+        try { Object o = null; o.toString(); } catch (NullPointerException e) {
+            // what the crash handler writes
+            java.lang.reflect.Method ln = AppLog.class.getDeclaredMethod("line", long.class, String.class, String.class, String.class, String.class, Throwable.class);
+            ln.setAccessible(true);
+            String text = (String) ln.invoke(null, System.currentTimeMillis(), AppLog.CRASH, "main", "crash", "uncaught exception", new IllegalStateException("drag ended twice", e));
+            java.io.File f = new java.io.File(a.getFilesDir(), AppLog.NAME);
+            java.nio.file.Files.write(f.toPath(), text.getBytes("UTF-8"), java.nio.file.StandardOpenOption.CREATE, java.nio.file.StandardOpenOption.APPEND);
+        }
+        AppLog.i("app", "process start, version 0.1.43 (1043), Android 13 (SDK 33), Lenovo TB-8505F");
+        java.lang.reflect.Method ss = MainActivity.class.getDeclaredMethod("showSettings", Palette.class);
+        ss.setAccessible(true); ss.invoke(a, (Object) null);
+        settle(a, w, h);
+        snap((View) get(a, "root"), w, h, "settings_menu_" + sfx);
+        java.lang.reflect.Method sp = MainActivity.class.getDeclaredMethod("showSettingsPage", String.class, Palette.class);
+        sp.setAccessible(true); sp.invoke(a, "logs", null);
+        settle(a, w, h);
+        snap((View) get(a, "root"), w, h, "logs_" + sfx);
+    }
     /** Weather card after a tap: the next 24 hours. */
     @Test public void weatherHourlyTablet() throws Exception { wxHourly = true; run("iw-w960dp-h520dp-land-xhdpi", 1920, 1040, "weather_hourly_tablet8"); }
     @Test public void weatherHourlyPhone() throws Exception { wxHourly = true; run("iw-w392dp-h850dp-port-xxhdpi", 1176, 2550, "weather_hourly_phone"); }

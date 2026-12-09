@@ -46,9 +46,15 @@ final class Dragger {
         Runnable drop = pendingDrop, later = deferred;
         pendingDrop = null;
         deferred = null;
+        AppLog.i("drag", "ended, " + (drop != null ? "applying the drop" : later != null ? "running a deferred rebuild" : "nothing to do"));
         MAIN.post(() -> {
-            if (drop != null) drop.run();
-            else if (later != null) later.run();
+            try {
+                if (drop != null) drop.run();
+                else if (later != null) later.run();
+            } catch (RuntimeException ex) {
+                AppLog.e("drag", "applying the drop failed", ex);
+                throw ex;
+            }
         });
     }
 
@@ -80,8 +86,10 @@ final class Dragger {
                         try {
                             ok = view.startDragAndDrop(ClipData.newPlainText("id", id), new View.DragShadowBuilder(view), id, 0);
                         } catch (RuntimeException ex) {
+                            AppLog.e("drag", "startDragAndDrop failed for " + id, ex);
                             ok = false;
                         }
+                        AppLog.i("drag", "start " + id + (ok ? "" : " (refused)"));
                         if (ok) view.setAlpha(0.35f);
                         else activeSince = 0;
                         return true;
@@ -115,6 +123,7 @@ final class Dragger {
                     view.animate().scaleX(1f).scaleY(1f).setDuration(120).start();
                     // Applied after ACTION_DRAG_ENDED: rebuilding the page in the middle of the drag crashed the app.
                     if (!dragged.equals(id)) pendingDrop = () -> onDrop.drop(dragged, id);
+                    AppLog.i("drag", "drop " + dragged + " on " + id);
                     return true;
                 case DragEvent.ACTION_DRAG_ENDED:
                     view.setAlpha(view.isEnabled() ? 1f : view.getAlpha());

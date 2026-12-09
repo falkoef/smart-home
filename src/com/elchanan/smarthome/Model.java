@@ -116,6 +116,7 @@ final class Model {
     static boolean moveTo(List<String> order, List<String> visible, String id, String targetId) {
         // A repeated id (an old saved order, a device listed twice) would run past the end of the list: keep the first.
         List<String> vis = new ArrayList<>(new LinkedHashSet<>(visible));
+        if (vis.size() != visible.size()) AppLog.w("order", "repeated id in the visible list: " + visible);
         int from = vis.indexOf(id), to = vis.indexOf(targetId);
         if (from < 0 || to < 0 || from == to) return false;
         for (String v : vis) if (!order.contains(v)) return false;

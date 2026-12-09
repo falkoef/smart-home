@@ -10,6 +10,7 @@ import android.widget.Toast;
 public class UpdateReceiver extends BroadcastReceiver {
     @Override
     public void onReceive(Context ctx, Intent intent) {
+        MainActivity.startLog(ctx);
         int status = intent.getIntExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE);
         if (status == PackageInstaller.STATUS_PENDING_USER_ACTION) {
             // The system wants confirmation after all (for example the first update): show its dialog.

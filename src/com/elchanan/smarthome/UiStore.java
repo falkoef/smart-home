@@ -277,6 +277,7 @@ final class UiStore {
         for (int i = 0; i < a.length(); i++) {
             String v = a.optString(i);
             if (!out.contains(v)) out.add(v);   // an id saved twice would show twice and break reordering
+            else AppLog.w("store", "dropped a repeated saved id: " + v);
         }
     }
 

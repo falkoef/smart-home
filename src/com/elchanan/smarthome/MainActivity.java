@@ -143,6 +143,7 @@ public class MainActivity extends Activity {
 
     @Override
     protected void onCreate(Bundle saved) {
+        startLog(this);
         super.onCreate(saved);
         // A wall tablet: the screen stays on while the app is in front (only then; the flag goes with the window).
         getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
@@ -1178,6 +1179,7 @@ public class MainActivity extends Activity {
     private void renderMain() {
         if (content == null || !onMain) return;
         if (Dragger.busy()) {   // never rebuild the page under a running drag; it is rebuilt when the drag ends
+            if (Dragger.deferred == null) AppLog.i("drag", "rebuild asked during the drag, waits for its end");
             Dragger.deferred = this::render;
             return;
         }
@@ -1755,6 +1757,7 @@ public class MainActivity extends Activity {
         if (schoolOpen || calendarOpen) return;
         closePopup(false);   // the school menu has its own edit mode
         editMode = true;
+        AppLog.i("edit", "enter, " + (store.flowOn ? "custom" : "automatic") + " layout");
         editSnapshot = store.layoutSnapshot();
         editResize = true;   // the header takes height from the tiles; no drag can be running yet
         if (headerBar != null) headerBar.setVisibility(View.VISIBLE);
@@ -1766,6 +1769,7 @@ public class MainActivity extends Activity {
 
     private void exitEdit() {
         editMode = false;
+        AppLog.i("edit", "exit");
         editResize = false;
         if (headerBar != null) headerBar.setVisibility(View.GONE);
         if (status != null) status.setVisibility(View.VISIBLE);
@@ -4683,7 +4687,7 @@ public class MainActivity extends Activity {
             {"weather", "מזג אוויר", "w_cloud"}, {"saver", "שומר מסך", "photo"}, {"quiet", "שעות כיבוי מסך", "clock"},
             {"shabbat", "שבת וחג", "sun"},
             {"custom", "אייקונים ושמות", "bulb"}, {"devices", "ניהול מכשירים", "home"}, {"update", "עדכון גרסה", "power"},
-            {"alerts", "צבע אדום", "alert"}};
+            {"alerts", "צבע אדום", "alert"}, {"logs", "יומן תקלות", "list"}};
 
     private String settingsPage;   // null: the menu
 
@@ -4744,7 +4748,7 @@ public class MainActivity extends Activity {
         top.addView(title);
         c.addView(top);
 
-        final int cols = 3;   // 12 categories
+        final int cols = wide() ? 4 : 3;   // 13 categories: four rows on the tablet, so all show without scrolling
         LinearLayout row = null;
         for (int i = 0; i < SETTINGS_MENU.length; i++) {
             if (i % cols == 0) {
@@ -5078,6 +5082,7 @@ public class MainActivity extends Activity {
             c.addView(cust, cardLp());
 
         }
+        if ("logs".equals(key)) buildLogsPage(c);
         if ("update".equals(key)) {
             // --- app update ---
             LinearLayout upd = section("עדכון גרסה");
@@ -5704,7 +5709,7 @@ public class MainActivity extends Activity {
 
     // ---------------- settings backup ----------------
 
-    private static final int REQ_EXPORT = 7101, REQ_IMPORT = 7102;
+    private static final int REQ_EXPORT = 7101, REQ_IMPORT = 7102, REQ_LOG = 7103;
     private LinearLayout bkCloudBox, bkFileBox;
     private TextView bkStatus;
 
@@ -5869,8 +5874,21 @@ public class MainActivity extends Activity {
     @Override
     protected void onActivityResult(int req, int res, Intent data) {
         super.onActivityResult(req, res, data);
-        if ((req != REQ_EXPORT && req != REQ_IMPORT) || res != RESULT_OK || data == null || data.getData() == null) return;
+        if ((req != REQ_EXPORT && req != REQ_IMPORT && req != REQ_LOG) || res != RESULT_OK || data == null || data.getData() == null) return;
         final Uri uri = data.getData();
+        if (req == REQ_LOG) {
+            bg.execute(() -> {
+                try (java.io.OutputStream o = getContentResolver().openOutputStream(uri, "wt")) {
+                    if (o == null) throw new java.io.IOException("no stream");
+                    o.write(logExport().getBytes("UTF-8"));
+                    ui.post(() -> logSay("היומן נשמר לקובץ. אפשר לשלוח אותו.", false));
+                } catch (Exception e) {
+                    AppLog.e("logs", "saving the log failed", e);
+                    ui.post(() -> logSay("השמירה נכשלה: " + e.getMessage(), true));
+                }
+            });
+            return;
+        }
         bg.execute(() -> {
             try {
                 if (req == REQ_EXPORT) {
@@ -7541,6 +7559,124 @@ public class MainActivity extends Activity {
         return Build.VERSION.SDK_INT < 29 || Settings.canDrawOverlays(this);
     }
 
+    /** The log file and the crash handler, before anything else can fail; also used by the receivers. */
+    static void startLog(android.content.Context ctx) {
+        if (AppLog.ready()) return;
+        AppLog.init(ctx.getFilesDir());
+        AppLog.installCrashHandler();
+        String v = "?";
+        try {
+            android.content.pm.PackageInfo pi = ctx.getPackageManager().getPackageInfo(ctx.getPackageName(), 0);
+            v = pi.versionName + " (" + pi.versionCode + ")";
+        } catch (Exception ignored) {
+        }
+        AppLog.i("app", "process start, version " + v + ", Android " + Build.VERSION.RELEASE + " (SDK " + Build.VERSION.SDK_INT + "), "
+                + Build.MANUFACTURER + " " + Build.MODEL);
+    }
+
+    private TextView logStatus;
+
+    private void logSay(String msg, boolean error) {
+        if (logStatus != null && logStatus.isAttachedToWindow()) {
+            logStatus.setTextColor(error ? pal.error : pal.sub);
+            logStatus.setText(msg);
+            logStatus.setVisibility(View.VISIBLE);
+        }
+    }
+
+    /** What is saved or shared: a short header (version, device, time) and the whole log. */
+    private String logExport() {
+        return "Smart Home log\nversion: " + installedVersion() + "\nAndroid " + Build.VERSION.RELEASE + " (SDK " + Build.VERSION.SDK_INT + "), "
+                + Build.MANUFACTURER + " " + Build.MODEL + "\nsaved: "
+                + new SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).format(new Date()) + "\n\n" + AppLog.read();
+    }
+
+    /** Settings → יומן תקלות: what the log holds, save it to a file, share it, clear it. */
+    private void buildLogsPage(LinearLayout c) {
+        LinearLayout box = section("יומן תקלות");
+        String log = AppLog.read();
+        String crash = AppLog.lastCrash(log);
+        TextView help = Views.text(this, "האפליקציה רושמת כאן קריסות ותקלות (בלי סיסמאות ומפתחות). כשמשהו משתבש: "
+                + "שומרים את היומן לקובץ או משתפים אותו, ושולחים.", 13, pal.sub, false);
+        box.addView(help);
+        long kb = (AppLog.size() + 1023) / 1024;
+        TextView info = Views.text(this, (log.isEmpty() ? "היומן ריק." : "גודל היומן: " + kb + " ק״ב")
+                + (crash == null ? " · לא נרשמו קריסות" : " · קריסה אחרונה: " + crash), 14, crash == null ? pal.text : pal.error, true);
+        info.setPadding(0, dp(10), 0, 0);
+        box.addView(info);
+
+        Button save = primary("שמירת היומן לקובץ");
+        LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(-1, dp(50));
+        slp.topMargin = dp(12);
+        box.addView(save, slp);
+        save.setOnClickListener(v -> {
+            String name = "smarthome-log-" + new SimpleDateFormat("yyyy-MM-dd-HHmm", Locale.US).format(new Date()) + ".txt";
+            leaveLock(() -> {
+                try {
+                    startActivityForResult(new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
+                            .setType("text/plain").putExtra(Intent.EXTRA_TITLE, name), REQ_LOG);
+                } catch (ActivityNotFoundException e) {
+                    logSay("אין במכשיר אפליקציה לבחירת קבצים. אפשר לשתף במקום.", true);
+                }
+            });
+        });
+
+        LinearLayout row = new LinearLayout(this);
+        Button share = secondary("שיתוף");
+        Button clear = secondary("ניקוי היומן");
+        row.addView(share, new LinearLayout.LayoutParams(0, dp(48), 1));
+        LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(0, dp(48), 1);
+        clp.setMarginStart(dp(10));
+        row.addView(clear, clp);
+        LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(-1, -2);
+        rlp.topMargin = dp(10);
+        box.addView(row, rlp);
+        share.setOnClickListener(v -> leaveLock(() -> {
+            // as text (no file provider needed); the end of the log, so it stays under the system's size limit
+            Intent send = new Intent(Intent.ACTION_SEND).setType("text/plain")
+                    .putExtra(Intent.EXTRA_SUBJECT, "Smart Home log")
+                    .putExtra(Intent.EXTRA_TEXT, AppLog.lastChars(logExport(), 150_000));
+            try {
+                startActivity(Intent.createChooser(send, "שיתוף היומן"));
+            } catch (ActivityNotFoundException e) {
+                logSay("אין במכשיר אפליקציה לשיתוף. אפשר לשמור לקובץ.", true);
+            }
+        }));
+        clear.setOnClickListener(v -> new AlertDialog.Builder(this)
+                .setMessage("למחוק את כל היומן?")
+                .setPositiveButton("מחיקה", (d, w) -> {
+                    AppLog.clear();
+                    AppLog.i("logs", "cleared by the user");
+                    showSettingsPage("logs", null);
+                })
+                .setNegativeButton("ביטול", null)
+                .show());
+
+        logStatus = Views.text(this, "", 13, pal.sub, false);
+        logStatus.setPadding(0, dp(10), 0, 0);
+        logStatus.setVisibility(View.GONE);   // shown with the first message
+        box.addView(logStatus);
+
+        if (!log.isEmpty()) {
+            // the last lines, left to right in a fixed-width font (stack traces are English)
+            TextView tail = Views.text(this, AppLog.tail(log, 40).trim(), 11, pal.text, false);
+            tail.setTypeface(android.graphics.Typeface.MONOSPACE);
+            tail.setTextDirection(View.TEXT_DIRECTION_LTR);
+            tail.setTextAlignment(View.TEXT_ALIGNMENT_VIEW_START);
+            tail.setLayoutDirection(View.LAYOUT_DIRECTION_LTR);
+            tail.setTextIsSelectable(true);
+            tail.setPadding(dp(12), dp(10), dp(12), dp(10));
+            tail.setBackground(Views.shape(pal.dark ? 0x33000000 : 0x14000000, 0, 0, dp(12)));
+            LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(-1, -2);
+            tlp.topMargin = dp(12);
+            TextView cap = Views.text(this, "השורות האחרונות", 13, pal.sub, true);
+            cap.setPadding(0, dp(14), 0, 0);
+            box.addView(cap);
+            box.addView(tail, tlp);
+        }
+        c.addView(box, cardLp());
+    }
+
     private String shortVersion() {
         try {
             String n = getPackageManager().getPackageInfo(getPackageName(), 0).versionName;
@@ -7561,6 +7697,8 @@ public class MainActivity extends Activity {
     }
 
     static String describe(Exception e) {
+        if (e instanceof java.io.IOException) AppLog.w("error", String.valueOf(e));   // network: the message is enough
+        else AppLog.e("error", "shown to the user", e);
         if (e instanceof TuyaClient.ApiException) {
             String code = ((TuyaClient.ApiException) e).code;
             String hint;
