@@ -22,7 +22,7 @@ public class DashLayoutTest {
             int[] sp = DashLayout.span(k, s, w);
             check(sp[0] >= 1 && sp[0] <= DashLayout.cols(w) && sp[1] >= 1, "span in grid " + k + s + w);
         }
-        check(Arrays.equals(DashLayout.span(DashLayout.AC, "l", true), new int[]{6, 2}), "ac large span");
+        check(Arrays.equals(DashLayout.span(DashLayout.AC, "l", true), new int[]{6, 4}), "ac large span");
         check(Arrays.equals(DashLayout.span(DashLayout.TILE, "", true), DashLayout.span(DashLayout.TILE, "m", true)), "auto = default size");
 
         // the cycle starts and ends at automatic and skips equal spans
@@ -58,12 +58,12 @@ public class DashLayoutTest {
 
         // free sizes
         check(Arrays.equals(DashLayout.parse("5x2"), new int[]{5, 2}) && DashLayout.parse("x2") == null && DashLayout.parse("13x1") == null
-                && DashLayout.parse("3x0") == null && DashLayout.parse("3x7") == null && DashLayout.parse("m") == null && DashLayout.parse("3xa") == null, "parse");
+                && DashLayout.parse("3x0") == null && DashLayout.parse("3x13") == null && DashLayout.parse("m") == null && DashLayout.parse("3xa") == null, "parse");
         check(DashLayout.validSize("5x2") && DashLayout.validSize("s") && !DashLayout.validSize("0x2"), "validSize");
         check(Arrays.equals(DashLayout.span(DashLayout.TILE, "5x2", true), new int[]{5, 2}), "free span");
         check(Arrays.equals(DashLayout.span(DashLayout.TILE, "9x2", false), new int[]{6, 2}), "free span clamped to the grid");
         check(Arrays.equals(DashLayout.span(DashLayout.WEATHER, "1x1", true), DashLayout.minSpan(DashLayout.WEATHER, true)), "free span raised to the minimum");
-        check(Arrays.equals(DashLayout.resize(new int[]{3, 1}, -5, 9, DashLayout.TILE, true), new int[]{1, 6}), "resize clamps");
+        check(Arrays.equals(DashLayout.resize(new int[]{3, 1}, -5, 9, DashLayout.TILE, true), new int[]{1, 10}), "resize clamps");
         check(Arrays.equals(DashLayout.minSpan(DashLayout.TILE, false), new int[]{1, 1}) && Arrays.equals(DashLayout.span(DashLayout.TILE, "1x1", true), new int[]{1, 1}), "tiles go down to 1x1");
         check(Arrays.equals(DashLayout.resize(new int[]{3, 1}, 20, 0, DashLayout.TILE, false), new int[]{6, 1}), "resize clamps to phone columns");
         check("4x2".equals(DashLayout.sizeOf(new int[]{4, 2})) && "4×2".equals(DashLayout.sizeLabel("4x2")), "size text");

@@ -48,22 +48,22 @@ final class DashLayout {
 
     // spans {cols, rows} for S, M, L
     private static final int[][][] WIDE = {
-            /* TILE    */ {{2, 1}, {3, 1}, {3, 2}},
-            /* AC      */ {{3, 1}, {4, 1}, {6, 2}},
-            /* VAC     */ {{2, 1}, {3, 1}, {4, 2}},
-            /* CLOCK   */ {{3, 1}, {3, 1}, {4, 2}},
-            /* WEATHER */ {{3, 1}, {4, 2}, {4, 3}},
-            /* SENSOR  */ {{2, 1}, {3, 1}, {3, 2}},
-            /* QUICK   */ {{3, 1}, {3, 2}, {6, 2}},
+            /* TILE    */ {{2, 2}, {3, 2}, {3, 4}},
+            /* AC      */ {{3, 2}, {4, 2}, {6, 4}},
+            /* VAC     */ {{2, 2}, {3, 2}, {4, 4}},
+            /* CLOCK   */ {{3, 2}, {3, 2}, {4, 4}},
+            /* WEATHER */ {{3, 2}, {4, 4}, {4, 6}},
+            /* SENSOR  */ {{2, 2}, {3, 2}, {3, 4}},
+            /* QUICK   */ {{3, 2}, {3, 4}, {6, 4}},
     };
     private static final int[][][] PHONE = {
-            /* TILE    */ {{2, 1}, {3, 1}, {3, 2}},
-            /* AC      */ {{3, 1}, {6, 1}, {6, 2}},
-            /* VAC     */ {{2, 1}, {3, 1}, {6, 2}},
-            /* CLOCK   */ {{3, 1}, {6, 1}, {6, 2}},
-            /* WEATHER */ {{6, 1}, {6, 2}, {6, 3}},
-            /* SENSOR  */ {{3, 1}, {6, 1}, {6, 2}},
-            /* QUICK   */ {{3, 1}, {6, 2}, {6, 2}},
+            /* TILE    */ {{2, 2}, {3, 2}, {3, 4}},
+            /* AC      */ {{3, 2}, {6, 2}, {6, 4}},
+            /* VAC     */ {{2, 2}, {3, 2}, {6, 4}},
+            /* CLOCK   */ {{3, 2}, {6, 3}, {6, 4}},
+            /* WEATHER */ {{6, 2}, {6, 4}, {6, 6}},
+            /* SENSOR  */ {{3, 2}, {6, 2}, {6, 4}},
+            /* QUICK   */ {{3, 2}, {6, 4}, {6, 4}},
     };
 
     private static int sizeIndex(String size) {
@@ -99,15 +99,14 @@ final class DashLayout {
         }
     }
 
-    static final int MAX_ROWS = 6;
+    static final int MAX_ROWS = 12;
 
     /** Smallest span a kind can be given: its content has to stay usable. */
     static int[] minSpan(int kind, boolean wide) {
         switch (kind) {
             case TILE: return new int[]{1, 1};
-            case SENSOR: case VAC: return new int[]{2, 1};
-            case QUICK: return new int[]{wide ? 3 : 3, 1};
-            default: return new int[]{wide ? 3 : 3, 1};
+            case SENSOR: case VAC: return new int[]{2, 2};
+            default: return new int[]{3, 2};
         }
     }
 

@@ -1419,16 +1419,16 @@ public class MainActivity extends Activity {
                 float d = getResources().getDisplayMetrics().density;
                 float hd = h / d, wd = w / d;
                 boolean narrow = wd < 90;   // one grid column: icon and a short name, no state line
-                int pad = Math.round((narrow ? 7 : clamp(hd * 0.10f, 12, 22)) * d);
+                int pad = Math.round((narrow ? 6 : clamp(hd * 0.10f, 12, 22)) * d);
                 setPadding(pad, pad, pad, pad);
-                int ic = Math.round((narrow ? clamp(Math.min(hd * 0.42f, wd * 0.5f), 26, 60) : clamp(Math.min(hd * 0.42f, wd * 0.42f), 36, 104)) * d);
+                int ic = Math.round((narrow ? clamp(Math.min(hd * 0.36f, wd * 0.5f), 22, 60) : clamp(Math.min(hd * 0.42f, wd * 0.42f), 36, 104)) * d);
                 status.setVisibility(narrow ? GONE : VISIBLE);
                 ViewGroup.LayoutParams lp = icon.getLayoutParams();
                 lp.width = ic;
                 lp.height = ic;
                 float nameSp = narrow ? 12 : clamp(hd * 0.14f, 15, 24);
                 name.setTextSize(TypedValue.COMPLEX_UNIT_SP, nameSp);
-                name.setMaxLines(narrow ? 2 : hd < 150 ? 1 : 2);
+                name.setMaxLines(narrow ? (hd < 100 ? 1 : 2) : hd < 150 ? 1 : 2);
                 status.setTextSize(TypedValue.COMPLEX_UNIT_SP, narrow ? 10 : clamp(nameSp * 0.7f, 12, 16));
             }
             super.onMeasure(wSpec, hSpec);
@@ -2517,8 +2517,8 @@ public class MainActivity extends Activity {
         int rows = DashLayout.pack(spans, grid.gridCols)[spans.length][1];
         float d = density();
         float gapDp = grid.gap / d;
-        float rowDp = Model.rowHeight(flowAvailH, rows, grid.gap, grid.minRow, grid.maxRow) / d;
         float unitDp = ((getResources().getConfiguration().screenWidthDp - 28) - gapDp * (grid.gridCols - 1)) / grid.gridCols;
+        float rowDp = unitDp;   // square cells
         flowCells.clear();
         for (int i = 0; i < order.size(); i++) {
             String id = order.get(i);

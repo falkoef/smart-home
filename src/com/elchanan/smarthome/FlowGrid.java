@@ -53,8 +53,8 @@ final class FlowGrid extends ViewGroup {
         }
         pos = DashLayout.pack(spans, gridCols);
         int rows = pos[n][1];
-        rowH = Model.rowHeight(availHeight, rows, gap, minRow, maxRow);
         unitW = (w - gap * (gridCols - 1)) / gridCols;
+        rowH = unitW;   // square cells: a row is as tall as a column is wide
         k = 0;
         for (int i = 0; i < getChildCount(); i++) {
             View v = getChildAt(i);
