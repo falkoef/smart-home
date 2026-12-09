@@ -7635,11 +7635,14 @@ public class MainActivity extends Activity {
             // as text (no file provider needed); the end of the log, so it stays under the system's size limit
             Intent send = new Intent(Intent.ACTION_SEND).setType("text/plain")
                     .putExtra(Intent.EXTRA_SUBJECT, "Smart Home log")
-                    .putExtra(Intent.EXTRA_TEXT, AppLog.lastChars(logExport(), 150_000));
+                    .putExtra(Intent.EXTRA_TEXT, AppLog.lastChars(logExport(), 80_000));
             try {
                 startActivity(Intent.createChooser(send, "שיתוף היומן"));
             } catch (ActivityNotFoundException e) {
                 logSay("אין במכשיר אפליקציה לשיתוף. אפשר לשמור לקובץ.", true);
+            } catch (RuntimeException e) {   // e.g. too large for the system to pass on
+                AppLog.e("logs", "sharing the log failed", e);
+                logSay("השיתוף נכשל. אפשר לשמור לקובץ.", true);
             }
         }));
         clear.setOnClickListener(v -> new AlertDialog.Builder(this)
