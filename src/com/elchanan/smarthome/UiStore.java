@@ -47,6 +47,14 @@ final class UiStore {
     final List<String> widgetOrder = new ArrayList<>(Arrays.asList(W_CLOCK, W_WEATHER));
     final java.util.Set<String> hiddenWidgets = new java.util.HashSet<>();   // widget ids the user hid
     final java.util.Set<String> hiddenTiles = new java.util.HashSet<>();     // tile ids the user hid
+    /**
+     * Custom dashboard layout (optional key "flow", no schema bump): off = the automatic layout. When on, one list holds
+     * every item (see {@link DashLayout}) and {@link #sizes} the sizes the user picked ("s", "m", "l"; missing = default),
+     * kept apart for the tablet ({@code wide}) and the phone.
+     */
+    boolean flowOn;
+    final List<String> flowOrder = new ArrayList<>();
+    final Map<String, String> sizesWide = new HashMap<>(), sizesPhone = new HashMap<>();
     final Map<String, Override> overrides = new HashMap<>();
     final Map<String, String> gangNames = new HashMap<>();   // "deviceId/code" -> name from Tuya
     final Map<String, Boolean> gangNamesTried = new HashMap<>();
@@ -134,6 +142,13 @@ final class UiStore {
             List<String> ht = new ArrayList<>();
             strings(o.optJSONArray("hiddenTiles"), ht);
             hiddenTiles.addAll(ht);
+            JSONObject fl = o.optJSONObject("flow");
+            if (fl != null) {
+                flowOn = fl.optBoolean("on", false);
+                strings(fl.optJSONArray("order"), flowOrder);
+                sizes(fl.optJSONObject("wide"), sizesWide);
+                sizes(fl.optJSONObject("phone"), sizesPhone);
+            }
             JSONObject t = o.optJSONObject("tiles");
             if (t != null) for (Iterator<String> it = t.keys(); it.hasNext(); ) {
                 String id = it.next();
@@ -194,6 +209,23 @@ final class UiStore {
         return m < 0 || m >= 24 * 60 ? 0 : m;
     }
 
+    private static void sizes(JSONObject o, Map<String, String> out) {
+        if (o == null) return;
+        for (Iterator<String> it = o.keys(); it.hasNext(); ) {
+            String id = it.next();
+            String v = o.optString(id, "");
+            if (DashLayout.validSize(v)) out.put(id, v);
+        }
+    }
+
+    /** Back to the automatic layout: the custom order and sizes are dropped. */
+    void resetFlow() {
+        flowOn = false;
+        flowOrder.clear();
+        sizesWide.clear();
+        sizesPhone.clear();
+    }
+
     private static void strings(JSONArray a, List<String> out) {
         if (a == null) return;
         for (int i = 0; i < a.length(); i++) out.add(a.optString(i));
@@ -210,6 +242,14 @@ final class UiStore {
             o.put("lon", lon);
             o.put("place", place);
             o.put("weatherProvider", weatherProvider);
+            if (flowOn) {
+                JSONObject fl = new JSONObject();
+                fl.put("on", true);
+                fl.put("order", new JSONArray(flowOrder));
+                fl.put("wide", new JSONObject(sizesWide));
+                fl.put("phone", new JSONObject(sizesPhone));
+                o.put("flow", fl);
+            }
             o.put("tileOrder", new JSONArray(tileOrder));
             o.put("widgetOrder", new JSONArray(widgetOrder));
             o.put("hiddenTiles", new JSONArray(new ArrayList<>(hiddenTiles)));

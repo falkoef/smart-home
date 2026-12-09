@@ -1,0 +1,70 @@
+package com.elchanan.smarthome;
+
+import java.util.Arrays;
+import java.util.List;
+
+public class DashLayoutTest {
+    static int fails = 0;
+
+    static void check(boolean ok, String what) {
+        if (!ok) { fails++; System.out.println("FAIL " + what); }
+    }
+
+    public static void main(String[] a) {
+        check(DashLayout.kindOf("w:ac") == DashLayout.AC, "ac kind");
+        check(DashLayout.kindOf("t:vacuum") == DashLayout.VAC, "vacuum kind");
+        check(DashLayout.kindOf("t:abc") == DashLayout.TILE, "tile kind");
+        check(DashLayout.kindOf("w:sensor:x") == DashLayout.SENSOR, "sensor kind");
+        check(DashLayout.kindOf("q:quick") == DashLayout.QUICK, "quick kind");
+
+        // spans fit the grid on both form factors
+        for (int k = 0; k <= 6; k++) for (boolean w : new boolean[]{true, false}) for (String s : new String[]{"", "s", "m", "l"}) {
+            int[] sp = DashLayout.span(k, s, w);
+            check(sp[0] >= 1 && sp[0] <= DashLayout.cols(w) && sp[1] >= 1, "span in grid " + k + s + w);
+        }
+        check(Arrays.equals(DashLayout.span(DashLayout.AC, "l", true), new int[]{6, 2}), "ac large span");
+        check(Arrays.equals(DashLayout.span(DashLayout.TILE, "", true), DashLayout.span(DashLayout.TILE, "m", true)), "auto = default size");
+
+        // the cycle starts and ends at automatic and skips equal spans
+        List<String> c = DashLayout.cycle(DashLayout.CLOCK, true);
+        check(c.get(0).isEmpty() && c.size() == 3, "clock cycle merges s/m: " + c);
+        String s = "";
+        for (int i = 0; i < c.size(); i++) s = DashLayout.nextSize(DashLayout.CLOCK, true, s);
+        check(s.isEmpty(), "cycle returns to automatic");
+        check("l".equals(DashLayout.nextSize(DashLayout.CLOCK, true, "s")) || "m".equals(DashLayout.nextSize(DashLayout.CLOCK, true, "s")), "merged size continues");
+
+        // packing: no overlap, cursor never goes back, wraps
+        int[][] sp = {{3, 1}, {3, 2}, {6, 1}, {3, 1}, {3, 1}};
+        int[][] p = DashLayout.pack(sp, 12);
+        check(Arrays.equals(p[0], new int[]{0, 0}) && Arrays.equals(p[1], new int[]{3, 0}), "first two side by side");
+        check(Arrays.equals(p[2], new int[]{6, 0}), "third fits after: " + Arrays.toString(p[2]));
+        check(Arrays.equals(p[3], new int[]{0, 1}), "wraps to the free spot below the first: " + Arrays.toString(p[3]));
+        check(p[sp.length][1] == 2, "rows " + p[sp.length][1]);
+        boolean[][] used = new boolean[10][12];
+        boolean overlap = false;
+        for (int i = 0; i < sp.length; i++) for (int r = 0; r < sp[i][1]; r++) for (int cc = 0; cc < sp[i][0]; cc++) {
+            if (used[p[i][1] + r][p[i][0] + cc]) overlap = true;
+            used[p[i][1] + r][p[i][0] + cc] = true;
+        }
+        check(!overlap, "no overlap");
+        check(DashLayout.pack(new int[0][], 12)[0][1] == 0, "empty packs to zero rows");
+        int[][] wide = DashLayout.pack(new int[][]{{20, 1}}, 6);
+        check(wide[0][0] == 0 && wide[1][1] == 1, "an item wider than the grid is clamped");
+
+        // order
+        List<String> arr = DashLayout.arrange(Arrays.asList("t:b", "t:gone", "t:a"), Arrays.asList("t:a", "t:b", "t:c"));
+        check(arr.equals(Arrays.asList("t:b", "t:a", "t:c")), "arrange " + arr);
+        check(DashLayout.arrange(Arrays.asList("t:a", "t:a"), Arrays.asList("t:a")).size() == 1, "arrange dedups");
+        List<String> init = DashLayout.initialOrder(Arrays.asList("w:clock", "w:ac", "w:weather"), true, Arrays.asList("t:x", "t:y"));
+        check(init.equals(Arrays.asList("w:clock", "w:weather", "w:ac", "t:x", "t:y", "q:quick")), "initial order " + init);
+
+        // tiers
+        check(DashLayout.tier(400, 220) == DashLayout.TIER_LARGE, "large");
+        check(DashLayout.tier(400, 150) == DashLayout.TIER_MEDIUM, "medium");
+        check(DashLayout.tier(120, 150) == DashLayout.TIER_SMALL, "narrow is small");
+        check(DashLayout.tier(400, 80) == DashLayout.TIER_SMALL, "short is small");
+
+        System.out.println(fails == 0 ? "ALL PASSED" : fails + " FAILED");
+        if (fails != 0) System.exit(1);
+    }
+}

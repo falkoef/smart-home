@@ -1,0 +1,192 @@
+package com.elchanan.smarthome;
+
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Set;
+
+/**
+ * Pure logic of the custom dashboard layout (no Android): item kinds, the allowed sizes per kind, packing into a
+ * grid, ordering and the content tier of a device card. The layout is "custom" only after the user resized or moved
+ * an item across kinds; until then the dashboard keeps the automatic layout (see docs/dashboard-edit-spec.md).
+ *
+ * Item ids: "t:&lt;tile id&gt;" (a device tile, the vacuum is "t:vacuum"), "w:clock", "w:weather", "w:sensor:&lt;id&gt;",
+ * "w:ac", and "q:quick" (quick actions).
+ */
+final class DashLayout {
+    private DashLayout() {}
+
+    static final int TILE = 0, AC = 1, VAC = 2, CLOCK = 3, WEATHER = 4, SENSOR = 5, QUICK = 6;
+    static final String ID_AC = "w:ac", ID_QUICK = "q:quick";
+    /** "" = the default size of the kind (what "automatic" means inside a custom layout). */
+    static final String AUTO = "", S = "s", M = "m", L = "l";
+    /** Grid columns: tablet 12, phone 6. */
+    static int cols(boolean wide) {
+        return wide ? 12 : 6;
+    }
+
+    static int kindOf(String id) {
+        if (id == null) return TILE;
+        if (id.equals(ID_QUICK)) return QUICK;
+        if (id.equals(ID_AC)) return AC;
+        if (id.equals("w:clock")) return CLOCK;
+        if (id.equals("w:weather")) return WEATHER;
+        if (id.startsWith("w:sensor:")) return SENSOR;
+        if (id.equals("t:" + Model.VACUUM_TILE)) return VAC;
+        return TILE;
+    }
+
+    /** What a kind gets when the user has not picked a size inside a custom layout. */
+    static String defaultSize(int kind) {
+        switch (kind) {
+            case AC: return L;
+            case WEATHER: return M;
+            default: return M;
+        }
+    }
+
+    // spans {cols, rows} for S, M, L
+    private static final int[][][] WIDE = {
+            /* TILE    */ {{2, 1}, {3, 1}, {3, 2}},
+            /* AC      */ {{3, 1}, {4, 1}, {6, 2}},
+            /* VAC     */ {{2, 1}, {3, 1}, {4, 2}},
+            /* CLOCK   */ {{3, 1}, {3, 1}, {4, 2}},
+            /* WEATHER */ {{3, 1}, {3, 2}, {3, 3}},
+            /* SENSOR  */ {{2, 1}, {3, 1}, {3, 2}},
+            /* QUICK   */ {{3, 1}, {3, 1}, {6, 1}},
+    };
+    private static final int[][][] PHONE = {
+            /* TILE    */ {{2, 1}, {3, 1}, {3, 2}},
+            /* AC      */ {{3, 1}, {6, 1}, {6, 2}},
+            /* VAC     */ {{2, 1}, {3, 1}, {6, 2}},
+            /* CLOCK   */ {{3, 1}, {6, 1}, {6, 2}},
+            /* WEATHER */ {{6, 1}, {6, 2}, {6, 3}},
+            /* SENSOR  */ {{3, 1}, {6, 1}, {6, 2}},
+            /* QUICK   */ {{3, 1}, {6, 1}, {6, 1}},
+    };
+
+    private static int sizeIndex(String size) {
+        return S.equals(size) ? 0 : L.equals(size) ? 2 : 1;
+    }
+
+    /** Span {cols, rows} of an item; AUTO or an unknown size means the default of its kind. */
+    static int[] span(int kind, String size, boolean wide) {
+        String s = size == null || size.isEmpty() ? defaultSize(kind) : size;
+        int[] sp = (wide ? WIDE : PHONE)[kind][sizeIndex(s)];
+        return new int[]{Math.min(sp[0], cols(wide)), sp[1]};
+    }
+
+    static boolean validSize(String s) {
+        return S.equals(s) || M.equals(s) || L.equals(s);
+    }
+
+    /** The size chip's cycle: automatic, then every size with a span of its own. */
+    static List<String> cycle(int kind, boolean wide) {
+        List<String> out = new ArrayList<>();
+        out.add(AUTO);
+        int[] prev = null;
+        for (String s : new String[]{S, M, L}) {
+            int[] sp = span(kind, s, wide);
+            if (prev != null && Arrays.equals(prev, sp)) continue;
+            out.add(s);
+            prev = sp;
+        }
+        return out;
+    }
+
+    static String nextSize(int kind, boolean wide, String current) {
+        List<String> c = cycle(kind, wide);
+        int i = c.indexOf(current == null ? AUTO : current);
+        if (i < 0) {
+            // a stored size that was merged into its neighbour: continue from the one with the same span
+            int[] cur = span(kind, current, wide);
+            for (int k = 1; k < c.size(); k++) if (Arrays.equals(span(kind, c.get(k), wide), cur)) i = k;
+            if (i < 0) i = 0;
+        }
+        return c.get((i + 1) % c.size());
+    }
+
+    /** Short Hebrew name of a size for the chip. */
+    static String sizeLabel(String size) {
+        return S.equals(size) ? "קטן" : M.equals(size) ? "בינוני" : L.equals(size) ? "גדול" : "אוטומטי";
+    }
+
+    // ---------------- packing ----------------
+
+    /**
+     * Row-major packing with a cursor that never goes back: every item is placed at the first free spot at or after
+     * the previous one (so the visual order follows the list, which is what dragging changes).
+     * @return per item {col, row}, and as the last element {0, rows}
+     */
+    static int[][] pack(int[][] spans, int cols) {
+        int n = spans.length;
+        int[][] out = new int[n + 1][];
+        List<boolean[]> grid = new ArrayList<>();
+        int cr = 0, cc = 0, rows = 0;
+        for (int i = 0; i < n; i++) {
+            int w = Math.max(1, Math.min(spans[i][0], cols)), h = Math.max(1, spans[i][1]);
+            while (true) {
+                if (cc + w > cols) { cc = 0; cr++; continue; }
+                if (free(grid, cr, cc, w, h)) break;
+                cc++;
+            }
+            for (int r = cr; r < cr + h; r++) {
+                while (grid.size() <= r) grid.add(new boolean[cols]);
+                for (int c = cc; c < cc + w; c++) grid.get(r)[c] = true;
+            }
+            out[i] = new int[]{cc, cr};
+            rows = Math.max(rows, cr + h);
+            cc += w;
+        }
+        out[n] = new int[]{0, rows};
+        return out;
+    }
+
+    private static boolean free(List<boolean[]> grid, int r0, int c0, int w, int h) {
+        for (int r = r0; r < r0 + h; r++) {
+            if (r >= grid.size()) continue;
+            for (int c = c0; c < c0 + w; c++) if (grid.get(r)[c]) return false;
+        }
+        return true;
+    }
+
+    // ---------------- order ----------------
+
+    /**
+     * The saved order restricted to what is available now, then the available ids that are not saved yet (in the
+     * order given). Nothing is pruned from the saved list itself: a device that has not loaded yet keeps its place.
+     */
+    static List<String> arrange(List<String> saved, List<String> available) {
+        Set<String> avail = new HashSet<>(available);
+        List<String> out = new ArrayList<>();
+        Set<String> seen = new HashSet<>();
+        for (String id : saved) if (avail.contains(id) && seen.add(id)) out.add(id);
+        for (String id : available) if (seen.add(id)) out.add(id);
+        return out;
+    }
+
+    /**
+     * The first custom order, close to the automatic look: the widgets, the air conditioner, the tiles and the quick
+     * actions last.
+     */
+    static List<String> initialOrder(List<String> widgetIds, boolean ac, List<String> tileIds) {
+        List<String> out = new ArrayList<>();
+        for (String w : widgetIds) if (!w.equals("w:ac")) out.add(w);
+        if (ac) out.add(ID_AC);
+        out.addAll(tileIds);
+        out.add(ID_QUICK);
+        return out;
+    }
+
+    // ---------------- device card tiers ----------------
+
+    static final int TIER_SMALL = 0, TIER_MEDIUM = 1, TIER_LARGE = 2;
+
+    /** Content tier of the air conditioner / vacuum card from the area it really gets, in dp. */
+    static int tier(float wDp, float hDp) {
+        if (hDp >= 190 && wDp >= 300) return TIER_LARGE;
+        if (hDp >= 110 && wDp >= 160) return TIER_MEDIUM;
+        return TIER_SMALL;
+    }
+}

@@ -5267,19 +5267,19 @@ public class MainActivity extends Activity {
         top.addView(title);
         c.addView(top);
 
+        // Clock and weather are widgets; the air conditioner, the vacuum and the sensors are devices.
         LinearLayout wsec = section("ווידג'טים");
-        for (String id : store.widgetOrder) {
-            Device sd = id.startsWith(UiStore.SENSOR_PREFIX) ? sensorDevice(id) : null;
-            String label = UiStore.W_CLOCK.equals(id) ? "שעון" : UiStore.W_WEATHER.equals(id) ? "מזג אוויר"
-                    : sd != null ? "חיישן · " + sd.name : null;
-            if (label == null) continue;
-            wsec.addView(manageRow(null, label, "", store.hiddenWidgets, id));
-        }
-        if (acAvailable()) wsec.addView(manageRow(null, "מזגן", "", store.hiddenWidgets, UiStore.W_AC));
+        wsec.addView(manageRow(null, "שעון", "", store.hiddenWidgets, UiStore.W_CLOCK));
+        wsec.addView(manageRow(null, "מזג אוויר", "", store.hiddenWidgets, UiStore.W_WEATHER));
         c.addView(wsec, cardLp());
 
         LinearLayout dsec = section("מכשירים");
         if (vac.shown()) dsec.addView(manageRow(vacIcon(), "שואב", vac.name.isEmpty() ? vac.model : vac.name, store.hiddenTiles, Model.VACUUM_TILE));
+        if (acAvailable()) dsec.addView(manageRow("ac_unit", "מזגן", "", store.hiddenWidgets, UiStore.W_AC));
+        for (String id : store.widgetOrder) {
+            Device sd = id.startsWith(UiStore.SENSOR_PREFIX) ? sensorDevice(id) : null;
+            if (sd != null) dsec.addView(manageRow("sensor", "חיישן · " + sd.name, "", store.hiddenWidgets, id));
+        }
         List<Model.Tile> all = allTiles();
         if (all.isEmpty()) {
             dsec.addView(Views.text(this, client == null ? "אין חיבור ל-Tuya Cloud." : (loading ? "טוען…"
