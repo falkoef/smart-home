@@ -822,6 +822,9 @@ public class ShotTest {
     @Test public void flowEditTablet() throws Exception { flow(TAB, 1920, 1040, "flow_edit_tablet8", true, "w:ac=m", "t:vacuum=s"); }
     @Test public void flowDefaultPhone() throws Exception { flow(PH, 1176, 2550, "flow_default_phone", false); }
     @Test public void flowSizesPhone() throws Exception { flow(PH, 1176, 2550, "flow_sizes_phone", false, "w:ac=s", "t:vacuum=m", "w:weather=s", T1 + "=l"); }
+    @Test public void flowFreeTablet() throws Exception { flow(TAB, 1920, 1040, "flow_free_tablet8", false, "w:weather=5x3", "w:ac=4x1", "t:vacuum=3x2", "w:clock=3x1", "q:quick=7x1", T1 + "=2x2"); }
+    @Test public void flowFreePhone() throws Exception { flow(PH, 1176, 2550, "flow_free_phone", false, "w:weather=6x2", "w:ac=3x2", "t:vacuum=3x1", "w:clock=6x1", "q:quick=6x1", T1 + "=3x3"); }
+    @Test public void flowEditFreeTablet() throws Exception { flow(TAB, 1920, 1040, "flow_edit_free_tablet8", true, "w:weather=4x3", "w:ac=3x1"); }
     @Test public void flowEditPhone() throws Exception { flow(PH, 1176, 2550, "flow_edit_phone", true, "w:ac=m", "t:vacuum=s"); }
     /** The size chip in the automatic layout switches to the custom one; "cancel" restores the automatic one; "reset" drops the custom one. */
     @Test public void flowChipLifecycle() throws Exception {
@@ -834,9 +837,13 @@ public class ShotTest {
         org.junit.Assert.assertFalse(st.flowOn);
         chip.invoke(a, "w:ac");
         org.junit.Assert.assertTrue(st.flowOn);
-        org.junit.Assert.assertEquals("s", st.sizesWide.get("w:ac"));
+        org.junit.Assert.assertTrue("first chip tap turns the custom layout on, everything still automatic", st.sizesWide.isEmpty());
         org.junit.Assert.assertTrue(st.flowOrder.contains("w:ac") && st.flowOrder.contains("q:quick") && st.flowOrder.contains("t:vacuum"));
-        chip.invoke(a, "w:ac"); chip.invoke(a, "w:ac"); chip.invoke(a, "w:ac");   // s -> m -> l -> automatic: nothing set, nobody moved
+        java.lang.reflect.Method ss = MainActivity.class.getDeclaredMethod("setSize", String.class, String.class); ss.setAccessible(true);
+        ss.invoke(a, "w:ac", "5x2");
+        org.junit.Assert.assertEquals("5x2", st.sizesWide.get("w:ac"));
+        org.junit.Assert.assertEquals("5x2", new UiStore(a).sizesWide.get("w:ac"));   // a free size survives a reload
+        chip.invoke(a, "w:ac");   // in the custom layout the chip puts the item back to automatic
         org.junit.Assert.assertFalse("all automatic again: back to the automatic layout", st.flowOn);
         chip.invoke(a, "t:vacuum");
         org.junit.Assert.assertTrue(st.flowOn);

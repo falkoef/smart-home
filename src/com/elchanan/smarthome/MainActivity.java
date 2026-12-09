@@ -19,6 +19,7 @@ import android.provider.Settings;
 import android.text.InputType;
 import android.util.TypedValue;
 import android.view.Gravity;
+import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.ArrayAdapter;
@@ -1840,7 +1841,7 @@ public class MainActivity extends Activity {
         c.icon = Views.icon3d(this, vacIcon(), 36);
         head.addView(c.icon);
         c.head = head;
-        if (compact && !editMode) head.setPaddingRelative(dp(24), 0, 0, 0);   // the expand button sits in the corner
+        if (compact && !editMode) { head.setPaddingRelative(dp(24), 0, 0, 0); c.extraPadDp = 24; }   // the expand button sits in the corner
         c.headGap = new View(this);
         c.headGap.setVisibility(View.GONE);
         head.addView(c.headGap, new LinearLayout.LayoutParams(0, 1, 1));
@@ -2013,6 +2014,7 @@ public class MainActivity extends Activity {
         LinearLayout go, home;
         /** A small cell of the custom layout: no names, just the icon, the battery and the buttons. */
         boolean tiny;
+        float extraPadDp;   // room kept for the expand button in the head row
         private int lastW, lastH;
 
         VacuumCard(android.content.Context c) {
@@ -2047,7 +2049,7 @@ public class MainActivity extends Activity {
                 // the names need the name's width and some of the status (a long status ellipsizes or wraps)
                 float needDp = Math.max(name.getPaint().measureText(name.getText().toString()),
                         Math.min(status.getPaint().measureText(status.getText().toString()), 56 * d)) / d;
-                boolean stacked = wd - 2 * padDp - ic / d - sideDp - 16 < needDp;
+                boolean stacked = wd - 2 * padDp - extraPadDp - ic / d - sideDp - 16 < needDp;
                 if (stacked && names.getParent() == head) {
                     head.removeView(names);
                     LinearLayout.LayoutParams nl = new LinearLayout.LayoutParams(-1, -2);
@@ -2308,6 +2310,7 @@ public class MainActivity extends Activity {
     private View popupCard(String id) {
         if (DashLayout.ID_AC.equals(id)) return acWidget(wide(), DashLayout.TIER_LARGE);
         if ("w:weather".equals(id)) {
+            wxCellW = 420;
             View wv = weatherWidget(true, DashLayout.TIER_LARGE);
             wv.setLayoutParams(new FrameLayout.LayoutParams(-1, dp(400)));
             return wv;
@@ -2340,9 +2343,9 @@ public class MainActivity extends Activity {
             h.setOnClickListener(v -> hide.run());
             box.addView(h);
         }
-        Map<String, String> sizes = wide() ? store.sizesWide : store.sizesPhone;
-        TextView sz = chip(store.flowOn ? DashLayout.sizeLabel(sizes.get(id)) : "גודל");
-        sz.setContentDescription("גודל, לחיצה מחליפה בין אוטומטי, קטן, בינוני וגדול");
+        // In the custom layout the size is the handle in the card's corner, so only "hide" is left here.
+        if (store.flowOn) return box;
+        TextView sz = chip("גודל");
         sz.setOnClickListener(v -> onSizeChip(id));
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, -2);
         if (hide != null) lp.topMargin = dp(4);
@@ -2380,26 +2383,96 @@ public class MainActivity extends Activity {
         return DashLayout.initialOrder(widgets, ac, tileIds);
     }
 
-    /** The size chip was tapped: the first one switches the dashboard from the automatic layout to the custom one. */
+    /** The size chip was tapped: the first one switches the dashboard to the custom layout (where every card gets a
+     * resize handle); in the custom layout it puts the item back to its automatic size. */
     private void onSizeChip(String id) {
-        boolean wide = wide();
-        if (!store.flowOn && client != null && !devicesAnswered) {
-            showToast("ממתינים לרשימת המכשירים, אפשר לשנות גודל בעוד רגע");
+        if (!store.flowOn) {
+            if (!switchToFlow()) return;
+            showToast("גוררים את הפינה התחתונה של כל כרטיס כדי לשנות את הגודל");
+            store.save();
+            editResize = true;
+            render();
             return;
         }
-        if (!store.flowOn) {
-            store.flowOrder.clear();
-            store.flowOrder.addAll(flowAvailable(shownTiles));
-            store.flowOn = true;
+        setSize(id, DashLayout.AUTO);
+    }
+
+    /** Turns the custom layout on (everything automatic, in the automatic order). False when it has to wait. */
+    private boolean switchToFlow() {
+        if (client != null && !devicesAnswered) {
+            showToast("ממתינים לרשימת המכשירים, אפשר לשנות גודל בעוד רגע");
+            return false;
         }
-        Map<String, String> m = wide ? store.sizesWide : store.sizesPhone;
-        String next = DashLayout.nextSize(DashLayout.kindOf(id), wide, m.get(id));
-        if (next.isEmpty()) m.remove(id); else m.put(id, next);
+        store.flowOrder.clear();
+        store.flowOrder.addAll(flowAvailable(shownTiles));
+        store.flowOn = true;
+        return true;
+    }
+
+    /** Sets the size of one item ("" = automatic, "WxH" = free) in the current screen class. */
+    private void setSize(String id, String size) {
+        if (!store.flowOn && !switchToFlow()) return;
+        Map<String, String> m = wide() ? store.sizesWide : store.sizesPhone;
+        if (size.isEmpty()) m.remove(id); else m.put(id, size);
         // Everything back to automatic and nobody moved: that is the automatic layout again.
         if (store.sizesWide.isEmpty() && store.sizesPhone.isEmpty() && store.flowOrder.equals(flowAvailable(shownTiles))) store.resetFlow();
         store.save();
         editResize = true;
         render();
+    }
+
+    /** The corner handle of a card in the custom layout's edit mode: drag to change the span; the grid reflows live. */
+    private View resizeHandle(String id, FlowGrid grid, View cell, int[] startSpan) {
+        final int kind = DashLayout.kindOf(id);
+        final boolean wide = wide();
+        TextView h = Views.text(this, DashLayout.sizeLabel(DashLayout.sizeOf(startSpan)) + " ⤡", 12, 0xFFFFFFFF, true);
+        h.setGravity(Gravity.CENTER);
+        h.setPadding(dp(10), 0, dp(10), 0);
+        h.setBackground(Views.shape(0xDD000000, 0xFFFFFFFF, dp(1), dp(16)));
+        h.setContentDescription("שינוי גודל, גוררים");
+        final float[] down = new float[2];
+        final int[] cur = {startSpan[0], startSpan[1]};
+        h.setOnTouchListener((v, e) -> {
+            switch (e.getActionMasked()) {
+                case MotionEvent.ACTION_DOWN:
+                    down[0] = e.getRawX();
+                    down[1] = e.getRawY();
+                    cur[0] = startSpan[0];
+                    cur[1] = startSpan[1];
+                    v.getParent().requestDisallowInterceptTouchEvent(true);
+                    return true;
+                case MotionEvent.ACTION_MOVE: {
+                    float unit = (grid.getWidth() - grid.gap * (grid.gridCols - 1)) / (float) grid.gridCols + grid.gap;
+                    float row = Math.max(1, grid.rowHeight()) + grid.gap;
+                    // the grid grows to the left (RTL), so a drag to the left is a wider card
+                    int[] n = DashLayout.resize(startSpan, Math.round((down[0] - e.getRawX()) / unit), Math.round((e.getRawY() - down[1]) / row), kind, wide);
+                    if (n[0] != cur[0] || n[1] != cur[1]) {
+                        cur[0] = n[0];
+                        cur[1] = n[1];
+                        cell.setLayoutParams(new FlowGrid.LP(n[0], n[1]));
+                        ((TextView) v).setText(DashLayout.sizeLabel(DashLayout.sizeOf(n)) + " ⤡");
+                        grid.requestLayout();
+                    }
+                    return true;
+                }
+                case MotionEvent.ACTION_UP:
+                    v.getParent().requestDisallowInterceptTouchEvent(false);
+                    if (cur[0] != startSpan[0] || cur[1] != startSpan[1]) setSize(id, DashLayout.sizeOf(cur));
+                    else if (Math.hypot(e.getRawX() - down[0], e.getRawY() - down[1]) < dp(8)) {
+                        // a tap, not a drag: back to the automatic size
+                        showToast("הגודל חזר לאוטומטי");
+                        setSize(id, DashLayout.AUTO);
+                    }
+                    return true;
+                case MotionEvent.ACTION_CANCEL:
+                    v.getParent().requestDisallowInterceptTouchEvent(false);
+                    render();
+                    return true;
+                default:
+                    return true;
+            }
+        });
+        return h;
     }
 
     private void buildFlow(List<Model.Tile> tiles) {
@@ -2440,16 +2513,24 @@ public class MainActivity extends Activity {
             float[] cell = {sp[0] * unitDp + (sp[0] - 1) * gapDp, sp[1] * rowDp + (sp[1] - 1) * gapDp};
             View v = flowItem(id, kind, sp, cell, byId);
             if (v != null) {
-                if (flowExpand && !editMode) {
+                if ((flowExpand && !editMode) || (editMode && store.flowOn)) {
                     // The expand button is always in the top right corner, a little outside the card.
                     FrameLayout cellFrame = new FrameLayout(this);
                     cellFrame.setClipChildren(false);
                     cellFrame.addView(v, new FrameLayout.LayoutParams(-1, -1));
-                    FrameLayout.LayoutParams exLp = new FrameLayout.LayoutParams(dp(30), dp(30), Gravity.TOP | Gravity.RIGHT);
-                    // On a phone the screen edge clips what sticks out, so the button sits inside the corner there.
-                    exLp.topMargin = wide() ? -dp(6) : dp(4);
-                    exLp.rightMargin = wide() ? -dp(6) : dp(4);
-                    cellFrame.addView(expandButton(id), exLp);
+                    if (editMode) {
+                        FrameLayout.LayoutParams hl = new FrameLayout.LayoutParams(-2, dp(32), Gravity.BOTTOM | Gravity.LEFT);
+                        hl.leftMargin = dp(6);
+                        hl.bottomMargin = dp(6);
+                        cellFrame.addView(resizeHandle(id, grid, cellFrame, sp), hl);
+                    }
+                    if (!editMode) {
+                        FrameLayout.LayoutParams exLp = new FrameLayout.LayoutParams(dp(30), dp(30), Gravity.TOP | Gravity.RIGHT);
+                        // On a phone the screen edge clips what sticks out, so the button sits inside the corner there.
+                        exLp.topMargin = wide() ? -dp(6) : dp(4);
+                        exLp.rightMargin = wide() ? -dp(6) : dp(4);
+                        cellFrame.addView(expandButton(id), exLp);
+                    }
                     v = cellFrame;
                 }
                 flowExpand = false;
@@ -2525,7 +2606,8 @@ public class MainActivity extends Activity {
             case DashLayout.CLOCK:
                 return widgetWrap(UiStore.W_CLOCK, clockWidget(), true, true);
             case DashLayout.WEATHER:
-                int wt = DashLayout.weatherTier(cell[1]);
+                int wt = DashLayout.weatherTier(cell[0], cell[1]);
+                wxCellW = cell[0];
                 flowExpand = wt != DashLayout.TIER_LARGE && weather != null;
                 View wx = weatherWidget(true, wt);
                 return widgetWrap(UiStore.W_WEATHER, wx, true, false);
@@ -3864,11 +3946,14 @@ public class MainActivity extends Activity {
     }
 
     /** @param tier -1 or large: everything; medium: no humidity / air quality; small: the temperature only (custom layout) */
+    private float wxCellW;
+
     private View weatherWidget(boolean fill, int tier) {
         final boolean custom = tier >= 0;
+        final float cellW = custom ? wxCellW : 1000;
         final boolean showFacts = !custom || tier == DashLayout.TIER_LARGE;
         final boolean showStrip = !custom || tier >= DashLayout.TIER_MEDIUM;
-        final boolean showTitle = !custom || tier >= DashLayout.TIER_MEDIUM;
+        final boolean showTitle = !custom || tier >= DashLayout.TIER_MEDIUM || DashLayout.weatherTitleFits(cellW);
         LinearLayout c = glassCard();
         if (store.city.isEmpty() || store.lat == 0 && store.lon == 0) {
             TextView hint = Views.text(this, "הגדירו עיר בהגדרות כדי לראות מזג אוויר", 15, pal.sub, false);
@@ -3951,7 +4036,8 @@ public class MainActivity extends Activity {
             LinearLayout strip = new LinearLayout(this);
             strip.setBaselineAligned(false);
             strip.setPadding(0, dp(sh ? 4 : 8), 0, 0);
-            for (int i = 0; i < w.days.length; i++) {
+            int nDays = custom ? Math.min(w.days.length, DashLayout.weatherDays(cellW)) : w.days.length;
+            for (int i = 0; i < nDays; i++) {
                 Weather.Day d = w.days[i];
                 LinearLayout col = column();
                 col.setGravity(Gravity.CENTER_HORIZONTAL);

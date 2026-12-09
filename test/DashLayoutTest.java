@@ -51,6 +51,26 @@ public class DashLayoutTest {
         int[][] wide = DashLayout.pack(new int[][]{{20, 1}}, 6);
         check(wide[0][0] == 0 && wide[1][1] == 1, "an item wider than the grid is clamped");
 
+        // dense packing: a big item that does not fit beside the others leaves no hole
+        int[][] d = DashLayout.pack(new int[][]{{3, 1}, {4, 3}, {6, 2}, {3, 1}, {3, 1}}, 12);
+        check(Arrays.equals(d[2], new int[]{0, 3}), "big item goes below: " + Arrays.toString(d[2]));
+        check(Arrays.equals(d[3], new int[]{7, 0}), "small item backfills beside the weather: " + Arrays.toString(d[3]));
+
+        // free sizes
+        check(Arrays.equals(DashLayout.parse("5x2"), new int[]{5, 2}) && DashLayout.parse("x2") == null && DashLayout.parse("13x1") == null
+                && DashLayout.parse("3x0") == null && DashLayout.parse("3x7") == null && DashLayout.parse("m") == null && DashLayout.parse("3xa") == null, "parse");
+        check(DashLayout.validSize("5x2") && DashLayout.validSize("s") && !DashLayout.validSize("0x2"), "validSize");
+        check(Arrays.equals(DashLayout.span(DashLayout.TILE, "5x2", true), new int[]{5, 2}), "free span");
+        check(Arrays.equals(DashLayout.span(DashLayout.TILE, "9x2", false), new int[]{6, 2}), "free span clamped to the grid");
+        check(Arrays.equals(DashLayout.span(DashLayout.WEATHER, "1x1", true), DashLayout.minSpan(DashLayout.WEATHER, true)), "free span raised to the minimum");
+        check(Arrays.equals(DashLayout.resize(new int[]{3, 1}, -5, 9, DashLayout.TILE, true), new int[]{2, 6}), "resize clamps");
+        check(Arrays.equals(DashLayout.resize(new int[]{3, 1}, 20, 0, DashLayout.TILE, false), new int[]{6, 1}), "resize clamps to phone columns");
+        check("4x2".equals(DashLayout.sizeOf(new int[]{4, 2})) && "4×2".equals(DashLayout.sizeLabel("4x2")), "size text");
+
+        check(DashLayout.weatherTier(360, 113) == DashLayout.TIER_SMALL && DashLayout.weatherTitleFits(360) && !DashLayout.weatherTitleFits(150), "weather wide-short");
+        check(DashLayout.weatherTier(200, 400) == DashLayout.TIER_MEDIUM && DashLayout.weatherTier(400, 400) == DashLayout.TIER_LARGE, "weather narrow-tall");
+        check(DashLayout.weatherDays(150) == 3 && DashLayout.weatherDays(250) == 4 && DashLayout.weatherDays(400) == 5, "weather days");
+
         // order
         List<String> arr = DashLayout.arrange(Arrays.asList("t:b", "t:gone", "t:a"), Arrays.asList("t:a", "t:b", "t:c"));
         check(arr.equals(Arrays.asList("t:b", "t:a", "t:c")), "arrange " + arr);

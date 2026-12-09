@@ -72,13 +72,54 @@ final class DashLayout {
 
     /** Span {cols, rows} of an item; AUTO or an unknown size means the default of its kind. */
     static int[] span(int kind, String size, boolean wide) {
+        int[] free = parse(size);
+        if (free != null) {
+            int[] min = minSpan(kind, wide);
+            return new int[]{Math.max(min[0], Math.min(free[0], cols(wide))), Math.max(min[1], free[1])};
+        }
         String s = size == null || size.isEmpty() ? defaultSize(kind) : size;
         int[] sp = (wide ? WIDE : PHONE)[kind][sizeIndex(s)];
         return new int[]{Math.min(sp[0], cols(wide)), sp[1]};
     }
 
     static boolean validSize(String s) {
-        return S.equals(s) || M.equals(s) || L.equals(s);
+        return S.equals(s) || M.equals(s) || L.equals(s) || parse(s) != null;
+    }
+
+    /** A free size is "WxH" in grid cells; null when s is not one. */
+    static int[] parse(String s) {
+        if (s == null) return null;
+        int x = s.indexOf('x');
+        if (x <= 0 || x >= s.length() - 1 || s.length() > 5) return null;
+        try {
+            int w = Integer.parseInt(s.substring(0, x)), h = Integer.parseInt(s.substring(x + 1));
+            return w >= 1 && w <= 12 && h >= 1 && h <= MAX_ROWS ? new int[]{w, h} : null;
+        } catch (NumberFormatException e) {
+            return null;
+        }
+    }
+
+    static final int MAX_ROWS = 6;
+
+    /** Smallest span a kind can be given: its content has to stay usable. */
+    static int[] minSpan(int kind, boolean wide) {
+        switch (kind) {
+            case TILE: case SENSOR: case VAC: return new int[]{wide ? 2 : 3, 1};
+            case QUICK: return new int[]{wide ? 3 : 3, 1};
+            default: return new int[]{wide ? 3 : 3, 1};
+        }
+    }
+
+    /** Span after growing the given span by dCols/dRows, kept inside the limits of the kind and of the grid. */
+    static int[] resize(int[] start, int dCols, int dRows, int kind, boolean wide) {
+        int[] min = minSpan(kind, wide);
+        int w = Math.max(min[0], Math.min(cols(wide), start[0] + dCols));
+        int h = Math.max(min[1], Math.min(MAX_ROWS, start[1] + dRows));
+        return new int[]{w, h};
+    }
+
+    static String sizeOf(int[] span) {
+        return span[0] + "x" + span[1];
     }
 
     /** The size chip's cycle: automatic, then every size with a span of its own. */
@@ -109,14 +150,16 @@ final class DashLayout {
 
     /** Short Hebrew name of a size for the chip. */
     static String sizeLabel(String size) {
+        int[] f = parse(size);
+        if (f != null) return f[0] + "×" + f[1];
         return S.equals(size) ? "קטן" : M.equals(size) ? "בינוני" : L.equals(size) ? "גדול" : "אוטומטי";
     }
 
     // ---------------- packing ----------------
 
     /**
-     * Row-major packing with a cursor that never goes back: every item is placed at the first free spot at or after
-     * the previous one (so the visual order follows the list, which is what dragging changes).
+     * Dense row-major packing: every item takes the first free spot scanning from the top, so a big item that did
+     * not fit beside the previous ones leaves no hole behind it (later, smaller items fill it).
      * @return per item {col, row}, and as the last element {0, rows}
      */
     static int[][] pack(int[][] spans, int cols) {
@@ -126,6 +169,8 @@ final class DashLayout {
         int cr = 0, cc = 0, rows = 0;
         for (int i = 0; i < n; i++) {
             int w = Math.max(1, Math.min(spans[i][0], cols)), h = Math.max(1, spans[i][1]);
+            cr = 0;
+            cc = 0;
             while (true) {
                 if (cc + w > cols) { cc = 0; cr++; continue; }
                 if (free(grid, cr, cc, w, h)) break;
@@ -184,6 +229,23 @@ final class DashLayout {
     /** Weather content from the cell height in dp: small = the temperature, medium = + the days, large = + humidity and air quality. */
     static int weatherTier(float hDp) {
         return hDp < 150 ? TIER_SMALL : hDp < 300 ? TIER_MEDIUM : TIER_LARGE;
+    }
+
+    /** Weather content from the width and the height together (free sizes make narrow-tall and wide-short cells). */
+    static int weatherTier(float wDp, float hDp) {
+        int t = weatherTier(hDp);
+        if (wDp < 240 && t == TIER_LARGE) t = TIER_MEDIUM;
+        return t;
+    }
+
+    /** Whether the small card still has the width for the title and the condition beside the temperature. */
+    static boolean weatherTitleFits(float wDp) {
+        return wDp >= 250;
+    }
+
+    /** How many forecast days fit side by side. */
+    static int weatherDays(float wDp) {
+        return wDp < 200 ? 3 : wDp < 300 ? 4 : 5;
     }
 
     static final int TIER_SMALL = 0, TIER_MEDIUM = 1, TIER_LARGE = 2;
