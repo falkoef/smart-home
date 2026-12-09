@@ -12,7 +12,8 @@ import android.view.ViewConfiguration;
 /**
  * Edit-mode drag and drop between tiles (ids "t:...") or between widgets ("w:..."). On a page that does not scroll a
  * press that moves past the touch slop starts the drag; on a page that scrolls a swipe scrolls, and a long press starts
- * the drag. A plain tap still reaches the view's click listener.
+ * the drag. A plain tap still reaches the view's click listener. Near the top or bottom of a page that scrolls the page
+ * scrolls by itself (see {@link EdgeScrollView}).
  * Dropping on another item of the same kind calls onDrop(dragged, target).
  */
 final class Dragger {
@@ -175,5 +176,87 @@ final class Dragger {
                     return true;
             }
         });
+    }
+
+    /**
+     * A page that scrolls by itself while an item is dragged near its top or bottom edge, so an item can be carried to
+     * a part of the page that is off screen. The speed grows with how deep the finger is in the edge band; it starts
+     * after a short wait (a long press on a card in the first row must not scroll the page at once), keeps going while
+     * the finger is above or below the page (no events come from there), and stops at the end of the page, back in
+     * the middle, or when the drag ends.
+     */
+    static class EdgeScrollView extends android.widget.ScrollView {
+        private static final int EDGE_DP = 72, MAX_SPEED_DP = 18, DELAY_MS = 250;
+        private float speed;          // px per frame: below 0 up, above 0 down
+        private long edgeSince;       // when the finger came into an edge band (0: not in one)
+        private boolean running;
+
+        EdgeScrollView(android.content.Context c) {
+            super(c);
+        }
+
+        private final Runnable step = new Runnable() {
+            @Override public void run() {
+                if (speed == 0 || !busy() || !isAttachedToWindow()) {
+                    running = false;
+                    return;
+                }
+                if (SystemClock.uptimeMillis() - edgeSince >= DELAY_MS) {
+                    int dir = speed < 0 ? -1 : 1;
+                    if (!canScrollVertically(dir)) {
+                        running = false;
+                        return;
+                    }
+                    scrollBy(0, Math.round(speed));
+                }
+                postOnAnimation(this);
+            }
+        };
+
+        private void stop() {
+            speed = 0;
+            edgeSince = 0;
+            removeCallbacks(step);
+            running = false;
+        }
+
+        @Override
+        public boolean dispatchDragEvent(DragEvent e) {
+            boolean r = super.dispatchDragEvent(e);
+            switch (e.getAction()) {
+                case DragEvent.ACTION_DRAG_STARTED:
+                    stop();
+                    return true;   // keep getting the finger's place, also over the gaps between cards
+                case DragEvent.ACTION_DRAG_LOCATION: {
+                    float d = getResources().getDisplayMetrics().density, edge = EDGE_DP * d, y = e.getY(), h = getHeight();
+                    float depth = y < edge ? -(edge - y) / edge : y > h - edge ? (y - (h - edge)) / edge : 0;
+                    depth = Math.max(-1f, Math.min(1f, depth));
+                    if (depth == 0 || !canScrollVertically(depth < 0 ? -1 : 1)) {
+                        stop();
+                        break;
+                    }
+                    if (edgeSince == 0) edgeSince = SystemClock.uptimeMillis();
+                    float sp = MAX_SPEED_DP * d * Math.abs(depth);
+                    speed = (depth < 0 ? -1 : 1) * Math.max(2f * d, sp);
+                    if (!running) {
+                        running = true;
+                        postOnAnimation(step);
+                    }
+                    break;
+                }
+                case DragEvent.ACTION_DRAG_ENDED:
+                    stop();
+                    break;
+                default:
+                    break;
+            }
+            return r;
+        }
+
+        @Override
+        protected void onDetachedFromWindow() {
+            stop();
+            super.onDetachedFromWindow();
+        }
     }
 }

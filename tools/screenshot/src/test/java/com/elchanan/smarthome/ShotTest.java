@@ -861,6 +861,8 @@ public class ShotTest {
     @Test public void flowEdit1x1Tablet() throws Exception { flow(TAB, 1920, 1040, "flow_edit_1x1_tablet8", true, T1 + "=1x1", "t:2/switch_1=1x1", "t:3/switch_1=2x2", "w:ac=4x2"); }
     @Test public void flowEditFreeTablet() throws Exception { flow(TAB, 1920, 1040, "flow_edit_free_tablet8", true, "w:weather=4x6", "w:ac=3x2"); }
     @Test public void flowEditPhone() throws Exception { flow(PH, 1176, 2550, "flow_edit_phone", true, "w:ac=m", "t:vacuum=s"); }
+    /** Edit mode on a page that scrolls, scrolled down: the cards stay under the header, never over it. */
+    @Test public void flowEditScrolledPhone() throws Exception { scrollShotPx = 700; flow(PH, 1176, 2550, "flow_edit_scrolled_phone", true, "w:ac=m", "t:vacuum=s", "w:weather=l", T1 + "=l", "t:2/switch_1=l"); }
     /** The size chip in the automatic layout switches to the custom one; "cancel" restores the automatic one; "reset" drops the custom one. */
     @Test public void flowChipLifecycle() throws Exception {
         MainActivity a = sample(TAB);
@@ -1429,6 +1431,16 @@ public class ShotTest {
         flow(TAB, 1920, 1040, "flow_skeleton_tablet8", false, "w:ac=m", "t:vacuum=s", T1 + "=l");
     }
 
+    /** After the page has settled, scroll its ScrollView down by this many pixels (0 = no scroll). */
+    int scrollShotPx;
+    static android.widget.ScrollView findScroll(View v) {
+        if (v instanceof android.widget.ScrollView) return (android.widget.ScrollView) v;
+        if (v instanceof android.view.ViewGroup) {
+            android.view.ViewGroup g = (android.view.ViewGroup) v;
+            for (int i = 0; i < g.getChildCount(); i++) { android.widget.ScrollView s = findScroll(g.getChildAt(i)); if (s != null) return s; }
+        }
+        return null;
+    }
     void run(String q, int w, int h, String name) throws Exception {
         MainActivity a = sample(q);
         java.lang.reflect.Method sm = MainActivity.class.getDeclaredMethod("showMain", boolean.class);
@@ -1462,6 +1474,11 @@ public class ShotTest {
             fixHs(root);
         }
         fixHs(root);
+        if (scrollShotPx > 0) {
+            android.widget.ScrollView sv = findScroll(root);
+            org.junit.Assert.assertNotNull("the page has a ScrollView", sv);
+            sv.scrollTo(0, scrollShotPx);
+        }
         root.measure(View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(h, View.MeasureSpec.EXACTLY));
         root.layout(0, 0, w, h);
         Bitmap bm = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);

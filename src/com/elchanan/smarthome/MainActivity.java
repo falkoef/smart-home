@@ -121,7 +121,7 @@ public class MainActivity extends Activity {
     private Button doneBtn;
     private TextView toast;
     private BatteryChip battery;           // top-right corner: battery level + charging
-    private LinearLayout headerBar;         // "done" + settings, shown only in edit mode
+    private LinearLayout headerBar;         // "done", cancel, reset, hidden: shown only in edit mode
     private boolean updating;               // an update download/install is in progress
     private boolean editResize;             // edit mode just showed the header: re-fit the tiles once
     private List<Model.Tile> shownTiles = new ArrayList<>();
@@ -1026,11 +1026,14 @@ public class MainActivity extends Activity {
         page.setPadding(dp(14), dp(12), dp(14), dp(10));
         root.addView(page, new FrameLayout.LayoutParams(-1, -1));
 
-        // Header, shown only in edit mode: "done" and the settings button. RTL: they sit on the right.
+        // Header, shown only in edit mode: "done", then cancel / reset / hidden, all in one row. RTL: from the right.
+        // Settings are not here: the gear in the corner opens them outside edit mode.
         LinearLayout bar = new LinearLayout(this);
         bar.setGravity(Gravity.CENTER_VERTICAL);
         bar.setVisibility(View.GONE);
         headerBar = bar;
+        boolean roomy = wide();
+        int barH = dp(roomy ? 52 : 46);
 
         doneBtn = new Button(this);
         doneBtn.setAllCaps(false);
@@ -1040,51 +1043,32 @@ public class MainActivity extends Activity {
         doneBtn.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
         doneBtn.setBackground(Glass.accentPill(pal, dp(26), density()));
         doneBtn.setStateListAnimator(null);
+        doneBtn.setMinWidth(0);
+        doneBtn.setMinimumWidth(0);
+        doneBtn.setMinHeight(0);
+        doneBtn.setMinimumHeight(0);
+        doneBtn.setPadding(dp(roomy ? 28 : 18), 0, dp(roomy ? 28 : 18), 0);
+        doneBtn.setSingleLine(true);
         doneBtn.setOnClickListener(v -> exitEdit());
-        bar.addView(doneBtn, new LinearLayout.LayoutParams(dp(100), dp(52)));
+        bar.addView(doneBtn, new LinearLayout.LayoutParams(roomy ? dp(100) : -2, barH));
 
-        FrameLayout gear = new FrameLayout(this);
-        gear.setBackground(Glass.card(pal, dp(26), density()));
-        ImageView gi = Views.icon(this, "gear", 24, pal.text);
-        gear.addView(gi, new FrameLayout.LayoutParams(dp(24), dp(24), Gravity.CENTER));
-        gear.setContentDescription("הגדרות");
-        gear.setOnClickListener(v -> openSettings());
-        LinearLayout.LayoutParams glp = new LinearLayout.LayoutParams(dp(52), dp(52));
-        glp.setMarginStart(dp(10));
-        bar.addView(gear, glp);
         TextView cancelBtn = headerPill("ביטול");
         cancelBtn.setOnClickListener(v -> cancelEdit());
         TextView resetBtn = headerPill("איפוס");
         resetBtn.setOnClickListener(v -> resetLayout());
         hiddenBtn = headerPill("מוסתרים");
         hiddenBtn.setOnClickListener(v -> showHiddenItems());
-        // A tablet has room for all in one row; a phone puts cancel / reset / hidden in a second row.
-        LinearLayout bar2 = wide() ? bar : new LinearLayout(this);
-        bar2.setGravity(Gravity.CENTER_VERTICAL);
         for (TextView pill : new TextView[]{cancelBtn, resetBtn, hiddenBtn}) {
-            LinearLayout.LayoutParams plp = new LinearLayout.LayoutParams(-2, dp(wide() ? 52 : 44));
-            plp.setMarginStart(wide() ? dp(10) : 0);
-            plp.setMarginEnd(wide() ? 0 : dp(10));
-            bar2.addView(pill, plp);
+            if (!roomy) pill.setPadding(dp(12), 0, dp(12), 0);
+            LinearLayout.LayoutParams plp = new LinearLayout.LayoutParams(-2, barH);
+            plp.setMarginStart(dp(roomy ? 10 : 7));
+            bar.addView(pill, plp);
         }
         LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(-1, -2);
         blp.bottomMargin = dp(4);
-        if (bar2 == bar) {
-            page.addView(bar, blp);
-        } else {
-            bar.setVisibility(View.VISIBLE);
-            LinearLayout wrap = new LinearLayout(this);
-            wrap.setOrientation(LinearLayout.VERTICAL);
-            wrap.setVisibility(View.GONE);
-            wrap.addView(bar, new LinearLayout.LayoutParams(-1, -2));
-            LinearLayout.LayoutParams l2 = new LinearLayout.LayoutParams(-1, -2);
-            l2.topMargin = dp(8);
-            wrap.addView(bar2, l2);
-            headerBar = wrap;
-            page.addView(wrap, blp);
-        }
-        // Long-press on the background or the status line also opens edit mode, so settings stay
-        // reachable even when no tile or widget is on screen (e.g. the connection is broken).
+        page.addView(bar, blp);
+        // Long-press on the background or the status line also opens edit mode, so the layout stays
+        // editable even when no tile or widget is on screen (e.g. the connection is broken).
         View.OnLongClickListener editLc = v -> {
             if (!editMode) enterEdit();
             return true;
@@ -1254,7 +1238,7 @@ public class MainActivity extends Activity {
                 alp.bottomMargin = dp(12);
                 right.addView(acCard, alp);
             }
-            ScrollView ts = new ScrollView(this);
+            ScrollView ts = new Dragger.EdgeScrollView(this);
             ts.setVerticalScrollBarEnabled(false);
             TileGrid grid = new TileGrid(this);
             grid.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
@@ -1286,7 +1270,7 @@ public class MainActivity extends Activity {
             tlp.setMarginStart(dp(14));
             row.addView(right, tlp);
         } else {
-            ScrollView s = new ScrollView(this);
+            ScrollView s = new Dragger.EdgeScrollView(this);
             LinearLayout col = column();
             col.setPadding(0, 0, 0, dp(24));
             buildWidgets(col, false);
@@ -1811,15 +1795,13 @@ public class MainActivity extends Activity {
         refresh();
     }
 
+    /**
+     * Wiggles every item of the page in edit mode. An item is the edit frame around a card (tiles, the air conditioner,
+     * quick actions, the vacuum, every cell of the custom layout) or a widget; it wiggles as one, so nothing inside it
+     * gets a second animation.
+     */
     private void startWiggle(View v) {
-        if (v instanceof ViewGroup) {
-            ViewGroup g = (ViewGroup) v;
-            for (int i = 0; i < g.getChildCount(); i++) {
-                View ch = g.getChildAt(i);
-                if (ch != null) startWiggle(ch);
-            }
-        }
-        if (v.getTag() instanceof TileView || "widget".equals(v.getTag())) {
+        if (v instanceof EditFrame || v.getTag() instanceof TileView || "widget".equals(v.getTag())) {
             ObjectAnimator a = ObjectAnimator.ofFloat(v, View.ROTATION, -0.9f, 0.9f);
             a.setDuration(130 + (int) (Math.random() * 60));
             a.setRepeatCount(ValueAnimator.INFINITE);
@@ -1827,6 +1809,14 @@ public class MainActivity extends Activity {
             a.setStartDelay((long) (Math.random() * 120));
             a.start();
             wiggles.add(a);
+            return;
+        }
+        if (v instanceof ViewGroup) {
+            ViewGroup g = (ViewGroup) v;
+            for (int i = 0; i < g.getChildCount(); i++) {
+                View ch = g.getChildAt(i);
+                if (ch != null) startWiggle(ch);
+            }
         }
     }
 
@@ -2531,6 +2521,7 @@ public class MainActivity extends Activity {
         TextView t = Views.text(this, text, 14, pal.text, true);
         t.setGravity(Gravity.CENTER);
         t.setPadding(dp(14), 0, dp(14), 0);
+        t.setSingleLine(true);
         t.setBackground(Glass.card(pal, dp(26), density()));
         return t;
     }
@@ -2740,13 +2731,17 @@ public class MainActivity extends Activity {
             empty.setPadding(dp(8), dp(24), dp(8), dp(8));
             grid.addView(empty, new FlowGrid.LP(grid.gridCols, 1));
         }
-        ScrollView sv = new ScrollView(this);
+        ScrollView sv = new Dragger.EdgeScrollView(this);
         sv.setVerticalScrollBarEnabled(false);
         // Room around the grid for the expand buttons that stick out of the cards' corners.
         sv.setPadding(dp(12), dp(12), dp(12), 0);
         sv.setClipToPadding(false);
         content.setClipChildren(false);
         if (content.getParent() instanceof ViewGroup) ((ViewGroup) content.getParent()).setClipChildren(false);
+        // The frame clips the scrolled grid to the scroll area: without it the cards scrolled up were drawn over the
+        // edit header above the page.
+        FrameLayout clip = new FrameLayout(this);
+        clip.addView(sv, new FrameLayout.LayoutParams(-1, -1));
         sv.addView(grid);
         sv.setOnScrollChangeListener((v, x, y, ox, oy) -> flowScrollY = y);
         // The visible height decides fill or scroll. It does not depend on the grid, so this settles after one render.
@@ -2761,7 +2756,7 @@ public class MainActivity extends Activity {
         sv.post(() -> sv.scrollTo(0, keep));
         LinearLayout.LayoutParams svlp = new LinearLayout.LayoutParams(-1, -1);
         svlp.setMargins(-dp(12), -dp(12), -dp(12), 0);
-        content.addView(sv, svlp);
+        content.addView(clip, svlp);
     }
 
     private int flowScrollY;
