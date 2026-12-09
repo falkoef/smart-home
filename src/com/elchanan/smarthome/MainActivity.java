@@ -2446,8 +2446,9 @@ public class MainActivity extends Activity {
                     cellFrame.setClipChildren(false);
                     cellFrame.addView(v, new FrameLayout.LayoutParams(-1, -1));
                     FrameLayout.LayoutParams exLp = new FrameLayout.LayoutParams(dp(30), dp(30), Gravity.TOP | Gravity.RIGHT);
-                    exLp.topMargin = -dp(6);
-                    exLp.rightMargin = -dp(6);
+                    // On a phone the screen edge clips what sticks out, so the button sits inside the corner there.
+                    exLp.topMargin = wide() ? -dp(6) : dp(4);
+                    exLp.rightMargin = wide() ? -dp(6) : dp(4);
                     cellFrame.addView(expandButton(id), exLp);
                     v = cellFrame;
                 }
@@ -3921,7 +3922,7 @@ public class MainActivity extends Activity {
             shadow(cond);
             tcol.addView(cond, new LinearLayout.LayoutParams(-1, -2));
         }
-        if (custom && tier == DashLayout.TIER_MEDIUM) tcol.setPaddingRelative(dp(30), 0, 0, 0);   // the expand button sits in the corner
+        if (custom && tier == DashLayout.TIER_MEDIUM) tcol.setPadding(dp(8), 0, dp(30), 0);   // the expand button sits in the corner
         if (showTitle) head.addView(tcol, new LinearLayout.LayoutParams(0, -2, 1));
         else head.setGravity(Gravity.CENTER);
         TextView temp = Views.text(this, Math.round(w.temp) + "°", lerp(sh ? 26 : 32, 40, g), pal.text, false);
