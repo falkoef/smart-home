@@ -950,6 +950,8 @@ public class ShotTest {
         org.junit.Assert.assertTrue(st.hiddenTiles.contains(Model.VACUUM_TILE) && st.hiddenTiles.contains("1/switch_1"));
     }
     boolean hiddenShot;
+    /** A narrow phone (360dp): the edit header still fits in one row with the hidden-items count. */
+    @Test public void editHiddenNarrowPhone() throws Exception { hiddenShot = true; editShot = true; run("iw-w360dp-h780dp-port-xxhdpi", 1080, 2340, "edit_hidden_narrow_phone"); }
     @Test public void flowEditHiddenPhone() throws Exception { hiddenShot = true; flow(PH, 1176, 2550, "flow_edit_hidden_phone", true, "w:ac=m"); }
     @Test public void editHiddenPhone() throws Exception { hiddenShot = true; editShot = true; run(PH, 1176, 2550, "edit_hidden_phone"); }
     /** An open popup does not survive a rebuilt root, and expand works again afterwards. */
