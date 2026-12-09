@@ -896,6 +896,25 @@ public class ShotTest {
         int[] def = DashLayout.span(DashLayout.TILE, "", true);
         org.junit.Assert.assertTrue("wider and taller than the default: " + got, g[0] > def[0] && g[1] > def[1]);
     }
+    /** The hide button of the custom layout maps every kind of item to the right hidden set. */
+    @Test public void flowHideOverlayMapping() throws Exception {
+        MainActivity a = sample(TAB);
+        UiStore st = (UiStore) get(a, "store");
+        st.flowOn = true;
+        java.lang.reflect.Method sm = MainActivity.class.getDeclaredMethod("showMain", boolean.class);
+        sm.setAccessible(true); sm.invoke(a, false);
+        java.lang.reflect.Method em = MainActivity.class.getDeclaredMethod("enterEdit"); em.setAccessible(true); em.invoke(a);
+        ShadowLooper.idleMainLooper();
+        for (String id : new String[]{"w:ac", "t:vacuum", T1, "w:weather"}) {
+            View root = (View) get(a, "root");
+            View h = root.findViewWithTag("hide:" + id);
+            org.junit.Assert.assertNotNull("hide button of " + id, h);
+            h.performClick();
+            ShadowLooper.idleMainLooper();
+        }
+        org.junit.Assert.assertTrue(st.hiddenWidgets.contains(UiStore.W_AC) && st.hiddenWidgets.contains(UiStore.W_WEATHER));
+        org.junit.Assert.assertTrue(st.hiddenTiles.contains(Model.VACUUM_TILE) && st.hiddenTiles.contains("1/switch_1"));
+    }
     boolean hiddenShot;
     @Test public void flowEditHiddenPhone() throws Exception { hiddenShot = true; flow(PH, 1176, 2550, "flow_edit_hidden_phone", true, "w:ac=m"); }
     @Test public void editHiddenPhone() throws Exception { hiddenShot = true; editShot = true; run(PH, 1176, 2550, "edit_hidden_phone"); }

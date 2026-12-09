@@ -1418,11 +1418,11 @@ public class MainActivity extends Activity {
                 lastH = h;
                 float d = getResources().getDisplayMetrics().density;
                 float hd = h / d, wd = w / d;
-                boolean narrow = wd < 110;   // one grid column: icon and a short name, no state line
+                boolean narrow = wd < 90;   // one grid column: icon and a short name, no state line
                 int pad = Math.round((narrow ? 7 : clamp(hd * 0.10f, 12, 22)) * d);
                 setPadding(pad, pad, pad, pad);
                 int ic = Math.round((narrow ? clamp(Math.min(hd * 0.42f, wd * 0.5f), 26, 60) : clamp(Math.min(hd * 0.42f, wd * 0.42f), 36, 104)) * d);
-                status.setVisibility(narrow && wd < 90 ? GONE : VISIBLE);
+                status.setVisibility(narrow ? GONE : VISIBLE);
                 ViewGroup.LayoutParams lp = icon.getLayoutParams();
                 lp.width = ic;
                 lp.height = ic;
@@ -1839,7 +1839,7 @@ public class MainActivity extends Activity {
         c.icon = Views.icon3d(this, vacIcon(), 36);
         head.addView(c.icon);
         c.head = head;
-        if (compact && !editMode) { head.setPaddingRelative(dp(24), 0, 0, 0); c.extraPadDp = 24; }   // the expand button sits in the corner
+        if (compact) { int rp = editMode ? 60 : 24; head.setPadding(0, 0, dp(rp), 0); c.extraPadDp = rp; }   // the expand button sits in the corner
         c.headGap = new View(this);
         c.headGap.setVisibility(View.GONE);
         head.addView(c.headGap, new LinearLayout.LayoutParams(0, 1, 1));
@@ -2402,6 +2402,7 @@ public class MainActivity extends Activity {
     private View hideOverlay(String id, float cellWDp) {
         TextView h = chip(cellWDp >= 130 ? "הסתר" : "✕");
         h.setContentDescription("הסתר");
+        h.setTag("hide:" + id);
         h.setOnClickListener(v -> hideItem(id));
         return h;
     }
@@ -4016,7 +4017,7 @@ public class MainActivity extends Activity {
             shadow(cond);
             tcol.addView(cond, new LinearLayout.LayoutParams(-1, -2));
         }
-        if (custom && showTitle && !editMode && tier != DashLayout.TIER_LARGE) tcol.setPadding(dp(8), 0, dp(30), 0);   // the expand button sits in the corner
+        if (custom && showTitle && tier != DashLayout.TIER_LARGE) tcol.setPadding(dp(8), 0, dp(editMode ? 64 : 30), 0);   // the expand button sits in the corner
         if (showTitle) head.addView(tcol, new LinearLayout.LayoutParams(0, -2, 1));
         else head.setGravity(Gravity.CENTER);
         TextView temp = Views.text(this, Math.round(w.temp) + "°", lerp(sh ? 26 : 32, 40, g), pal.text, false);
