@@ -3,6 +3,7 @@ package com.elchanan.smarthome;
 import android.app.Activity;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
+import android.view.MotionEvent;
 import android.view.View;
 import org.junit.Test;
 import org.junit.runner.RunWith;
@@ -855,6 +856,42 @@ public class ShotTest {
         st.flowOn = true; st.flowOrder.add("w:clock"); st.sizesPhone.put("w:clock", "l"); st.save();
         UiStore re2 = new UiStore(a);
         org.junit.Assert.assertTrue(re2.flowOn && re2.flowOrder.contains("w:clock") && "l".equals(re2.sizesPhone.get("w:clock")));
+    }
+    /** The corner handle: a drag to the left and down widens and heightens the card (RTL); a tap on an automatic card changes nothing. */
+    @Test public void flowResizeHandleDrag() throws Exception {
+        MainActivity a = sample(TAB);
+        UiStore st = (UiStore) get(a, "store");
+        st.flowOn = true;
+        st.flowOrder.addAll(Arrays.asList("w:clock", "w:weather", "w:ac", T1));
+        java.lang.reflect.Method sm = MainActivity.class.getDeclaredMethod("showMain", boolean.class);
+        sm.setAccessible(true); sm.invoke(a, false);
+        java.lang.reflect.Method em = MainActivity.class.getDeclaredMethod("enterEdit"); em.setAccessible(true); em.invoke(a);
+        ShadowLooper.idleMainLooper();
+        View root = (View) get(a, "root");
+        root.measure(View.MeasureSpec.makeMeasureSpec(1920, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(1040, View.MeasureSpec.EXACTLY));
+        root.layout(0, 0, 1920, 1040);
+        View h = root.findViewWithTag("resize:" + T1);
+        org.junit.Assert.assertNotNull("handle", h);
+        long t0 = android.os.SystemClock.uptimeMillis();
+        // a tap on a card that is still automatic keeps the custom layout
+        h.dispatchTouchEvent(MotionEvent.obtain(t0, t0, MotionEvent.ACTION_DOWN, 100, 100, 0));
+        h.dispatchTouchEvent(MotionEvent.obtain(t0, t0 + 50, MotionEvent.ACTION_UP, 100, 100, 0));
+        org.junit.Assert.assertTrue("tap on an automatic card keeps the layout", st.flowOn);
+        org.junit.Assert.assertNull(st.sizesWide.get(T1));
+        ShadowLooper.idleMainLooper();
+        root = (View) get(a, "root");
+        root.measure(View.MeasureSpec.makeMeasureSpec(1920, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(1040, View.MeasureSpec.EXACTLY));
+        root.layout(0, 0, 1920, 1040);
+        h = root.findViewWithTag("resize:" + T1);
+        long t1 = android.os.SystemClock.uptimeMillis();
+        h.dispatchTouchEvent(MotionEvent.obtain(t1, t1, MotionEvent.ACTION_DOWN, 1000, 500, 0));
+        h.dispatchTouchEvent(MotionEvent.obtain(t1, t1 + 20, MotionEvent.ACTION_MOVE, 1000 - 2 * 140, 500 + 130, 0));
+        h.dispatchTouchEvent(MotionEvent.obtain(t1, t1 + 40, MotionEvent.ACTION_UP, 1000 - 2 * 140, 500 + 130, 0));
+        String got = st.sizesWide.get(T1);
+        org.junit.Assert.assertNotNull("a size was stored", got);
+        int[] g = DashLayout.parse(got);
+        int[] def = DashLayout.span(DashLayout.TILE, "", true);
+        org.junit.Assert.assertTrue("wider and taller than the default: " + got, g[0] > def[0] && g[1] > def[1]);
     }
     boolean hiddenShot;
     @Test public void flowEditHiddenPhone() throws Exception { hiddenShot = true; flow(PH, 1176, 2550, "flow_edit_hidden_phone", true, "w:ac=m"); }

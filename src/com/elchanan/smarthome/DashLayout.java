@@ -104,7 +104,7 @@ final class DashLayout {
     /** Smallest span a kind can be given: its content has to stay usable. */
     static int[] minSpan(int kind, boolean wide) {
         switch (kind) {
-            case TILE: case SENSOR: case VAC: return new int[]{wide ? 2 : 3, 1};
+            case TILE: case SENSOR: case VAC: return new int[]{2, 1};
             case QUICK: return new int[]{wide ? 3 : 3, 1};
             default: return new int[]{wide ? 3 : 3, 1};
         }

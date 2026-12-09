@@ -2425,11 +2425,12 @@ public class MainActivity extends Activity {
     private View resizeHandle(String id, FlowGrid grid, View cell, int[] startSpan) {
         final int kind = DashLayout.kindOf(id);
         final boolean wide = wide();
-        TextView h = Views.text(this, DashLayout.sizeLabel(DashLayout.sizeOf(startSpan)) + " ⤡", 12, 0xFFFFFFFF, true);
+        TextView h = Views.text(this, DashLayout.sizeLabel(DashLayout.sizeOf(startSpan)), 12, 0xFFFFFFFF, true);
         h.setGravity(Gravity.CENTER);
         h.setPadding(dp(10), 0, dp(10), 0);
         h.setBackground(Views.shape(0xDD000000, 0xFFFFFFFF, dp(1), dp(16)));
         h.setContentDescription("שינוי גודל, גוררים");
+        h.setTag("resize:" + id);
         final float[] down = new float[2];
         final int[] cur = {startSpan[0], startSpan[1]};
         h.setOnTouchListener((v, e) -> {
@@ -2450,7 +2451,7 @@ public class MainActivity extends Activity {
                         cur[0] = n[0];
                         cur[1] = n[1];
                         cell.setLayoutParams(new FlowGrid.LP(n[0], n[1]));
-                        ((TextView) v).setText(DashLayout.sizeLabel(DashLayout.sizeOf(n)) + " ⤡");
+                        ((TextView) v).setText(DashLayout.sizeLabel(DashLayout.sizeOf(n)));
                         grid.requestLayout();
                     }
                     return true;
@@ -2459,9 +2460,12 @@ public class MainActivity extends Activity {
                     v.getParent().requestDisallowInterceptTouchEvent(false);
                     if (cur[0] != startSpan[0] || cur[1] != startSpan[1]) setSize(id, DashLayout.sizeOf(cur));
                     else if (Math.hypot(e.getRawX() - down[0], e.getRawY() - down[1]) < dp(8)) {
-                        // a tap, not a drag: back to the automatic size
-                        showToast("הגודל חזר לאוטומטי");
-                        setSize(id, DashLayout.AUTO);
+                        // a tap, not a drag: back to the automatic size (nothing to do when it already is)
+                        Map<String, String> sm = wide ? store.sizesWide : store.sizesPhone;
+                        if (sm.containsKey(id)) {
+                            showToast("הגודל חזר לאוטומטי");
+                            setSize(id, DashLayout.AUTO);
+                        } else showToast("גוררים את הפינה כדי לשנות גודל");
                     }
                     return true;
                 case MotionEvent.ACTION_CANCEL:
@@ -4007,7 +4011,7 @@ public class MainActivity extends Activity {
             shadow(cond);
             tcol.addView(cond, new LinearLayout.LayoutParams(-1, -2));
         }
-        if (custom && tier == DashLayout.TIER_MEDIUM) tcol.setPadding(dp(8), 0, dp(30), 0);   // the expand button sits in the corner
+        if (custom && showTitle && !editMode && tier != DashLayout.TIER_LARGE) tcol.setPadding(dp(8), 0, dp(30), 0);   // the expand button sits in the corner
         if (showTitle) head.addView(tcol, new LinearLayout.LayoutParams(0, -2, 1));
         else head.setGravity(Gravity.CENTER);
         TextView temp = Views.text(this, Math.round(w.temp) + "°", lerp(sh ? 26 : 32, 40, g), pal.text, false);
@@ -4019,6 +4023,7 @@ public class MainActivity extends Activity {
         LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(dp(lerp(sh ? 34 : 44, 56, g)), dp(lerp(sh ? 34 : 44, 56, g)));
         blp.setMarginStart(dp(8));
         head.addView(big, blp);
+        if (custom && tier == DashLayout.TIER_SMALL) c.addView(new View(this), new LinearLayout.LayoutParams(1, 0, 1));   // centre the short content
         c.addView(head);
         View gap1 = new View(this);
         c.addView(gap1, new LinearLayout.LayoutParams(1, 0, 1));
