@@ -125,6 +125,8 @@ public class ShotTest {
     /** Cold start before any answer: blinking placeholder cards for the tiles and the weather. */
     @Test public void skeletonTablet() throws Exception { skeletonShot = true; run("iw-w960dp-h520dp-land-xhdpi", 1920, 1040, "skeleton_tablet8"); }
     @Test public void skeletonPhone() throws Exception { skeletonShot = true; run("iw-w392dp-h850dp-port-xxhdpi", 1176, 2550, "skeleton_phone"); }
+    @Test public void skeletonLightTablet() throws Exception { skeletonShot = true; themeShot = "light"; run("iw-w960dp-h520dp-land-xhdpi", 1920, 1040, "skeleton_light_tablet8"); }
+    @Test public void skeletonLightPhone() throws Exception { skeletonShot = true; themeShot = "light"; run("iw-w392dp-h850dp-port-xxhdpi", 1176, 2550, "skeleton_light_phone"); }
     @Test public void phone() throws Exception { run("iw-w392dp-h850dp-port-xxhdpi", 1176, 2550, "phone"); }
     /** The whole phone dashboard on a very tall screen, to see the quick-actions pills at the bottom. */
     @Test public void phoneFull() throws Exception { run("iw-w392dp-h2000dp-port-xxhdpi", 1176, 6000, "phone_full"); }
@@ -777,6 +779,9 @@ public class ShotTest {
         if (skeletonShot) {
             set(a, "devices", new ArrayList<Device>()); set(a, "weather", null);
             set(a, "client", new TuyaClient("https://openapi.tuyaeu.com", "x", "y"));
+            set(a, "acKnown", false);
+            ((UiStore) store).widgetOrder.add(UiStore.sensorWidget("s1"));   // a saved sensor card whose device has not come yet
+            Vacuum sv = (Vacuum) get(a, "vac"); sv.battery = -1; sv.status = ""; sv.polled = false;
         }
         return a;
     }

@@ -37,6 +37,8 @@ final class Vacuum {
     volatile String error;
     /** A command (start / dock) is in flight: the buttons dim. A background poll never sets this. */
     volatile boolean busy;
+    /** The first read (or command) finished, so a missing battery or status means "unknown", not "still loading". */
+    volatile boolean polled;
     /** What the last successful command should lead to (see MiotClient.phase) and when it was sent. */
     private volatile int expected = -1;
     private volatile long expectedAt;
@@ -68,6 +70,11 @@ final class Vacuum {
     /** 0 start, 1 cleaning (stop button), 2 paused (continue button). */
     int phase() {
         return MiotClient.phase(status, expected, System.currentTimeMillis() - expectedAt);
+    }
+
+    /** Battery and status are not known yet (the first read is on its way): the tile blinks. */
+    boolean loading() {
+        return !polled && error == null && battery < 0 && status.isEmpty();
     }
 
     boolean signedIn() {
@@ -161,6 +168,10 @@ final class Vacuum {
 
     /** Reads battery and status. Quiet when not signed in, busy, or after a login failure. */
     void poll() {
+        if (client == null && !polled) {   // not signed in: nothing will arrive, so stop showing the placeholders
+            polled = true;
+            ui.post(changed);
+        }
         if (client == null || polling || busy || authFailed) return;
         run(false, () -> {
             ensureDevice();
@@ -236,7 +247,9 @@ final class Vacuum {
                 if (visible) busy = false;
                 else polling = false;
                 error = fe;
-                if (visible || !before.equals(sig())) changed.run();
+                boolean first = !polled;
+                polled = true;
+                if (visible || first || !before.equals(sig())) changed.run();
             });
         });
     }
