@@ -28,12 +28,19 @@ final class SharedAlbum {
     static final class Item {
         final String id, url;
         final int width, height;
+        /** When the photo was taken (ms since 1970); 0 when unknown. */
+        final long takenAt;
 
         Item(String id, String url, int width, int height) {
+            this(id, url, width, height, 0);
+        }
+
+        Item(String id, String url, int width, int height, long takenAt) {
             this.id = id;
             this.url = url;
             this.width = width;
             this.height = height;
+            this.takenAt = takenAt;
         }
     }
 
@@ -103,7 +110,7 @@ final class SharedAlbum {
             String url = media.optString(0, "");
             if (!url.startsWith("https://lh3.googleusercontent.com/")) continue;
             if (isVideo(it)) continue; // photos only: a video would only give its still frame
-            a.items.add(new Item(id, url, media.optInt(1), media.optInt(2)));
+            a.items.add(new Item(id, url, media.optInt(1), media.optInt(2), it.optLong(2, 0)));
         }
         return a;
     }

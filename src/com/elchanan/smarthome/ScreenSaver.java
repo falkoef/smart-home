@@ -59,6 +59,15 @@ final class ScreenSaver extends FrameLayout {
     }
 
     private NewsSource newsSource;
+    /** The date the photo on screen was taken, small, bottom right. */
+    private final TextView photoDate;
+    /** When a photo was taken (ms), 0 = unknown or switched off. Called on the UI thread each time a photo comes up. */
+    interface PhotoDates {
+        long of(File photo);
+    }
+
+    private PhotoDates photoDates;
+    private boolean dateShown;
     private final TextView shabbatEnd;   // "צאת השבת HH:mm", only on Saturdays, under the date
     /** For screenshots/tests: a fixed "now" (ms) instead of the real time; negative = real time. */
     static long fixedNow = -1;
@@ -163,6 +172,19 @@ final class ScreenSaver extends FrameLayout {
         clp.bottomMargin = dp(big ? 26 : 22);
         addView(col, clp);
 
+        photoDate = new TextView(c);
+        photoDate.setTextColor(0xCCFFFFFF);
+        photoDate.setTextSize(TypedValue.COMPLEX_UNIT_SP, big ? 14 : 11);
+        photoDate.setIncludeFontPadding(false);
+        photoDate.setSingleLine(true);
+        photoDate.setShadowLayer(dp(4), 0, dp(1), 0xB3000000);
+        photoDate.setTextDirection(View.TEXT_DIRECTION_RTL);
+        photoDate.setVisibility(View.GONE);
+        LayoutParams dtp = new LayoutParams(-2, -2, Gravity.BOTTOM | Gravity.RIGHT);
+        dtp.rightMargin = dp(big ? 36 : 14);
+        dtp.bottomMargin = dp(big ? 10 : 8);
+        addView(photoDate, dtp);
+
         // A headline (up to two lines): to the right of the clock on a tablet, above it on a phone.
         news = new TextView(c);
         news.setTextColor(Color.WHITE);
@@ -186,7 +208,8 @@ final class ScreenSaver extends FrameLayout {
             if (big) {
                 nlp.leftMargin = colLeft + (r - l) + gap;
                 nlp.rightMargin = dp(36);
-                nlp.bottomMargin = colBottom;
+                // The headline sits bottom right too: above the photo date when that is shown.
+                nlp.bottomMargin = dateShown ? dp(34) : colBottom;
             } else {
                 nlp.leftMargin = colLeft;
                 nlp.rightMargin = colLeft;
@@ -318,6 +341,32 @@ final class ScreenSaver extends FrameLayout {
     private String fittedFor = "";
 
     private float newsBaseSp;
+
+    /** Where the photo dates come from (null = no date line). */
+    void setPhotoDates(PhotoDates d) {
+        photoDates = d;
+    }
+
+    /** Date text for the photo on screen; hidden when the date is unknown. */
+    private void showPhotoDate(File f) {
+        long t = photoDates == null || f == null ? 0 : photoDates.of(f);
+        boolean has = t > 0;
+        if (has) {
+            java.util.Calendar c = java.util.Calendar.getInstance();
+            c.setTimeInMillis(t);
+            photoDate.setText(c.get(java.util.Calendar.DAY_OF_MONTH) + " ב" + MONTHS[c.get(java.util.Calendar.MONTH)]
+                    + " " + c.get(java.util.Calendar.YEAR));
+        }
+        photoDate.setVisibility(has ? View.VISIBLE : View.GONE);
+        if (has != dateShown) {
+            dateShown = has;
+            if (getResources().getConfiguration().screenWidthDp >= 700) { // tablet: the headline is bottom right too
+                LayoutParams nl = (LayoutParams) news.getLayoutParams();
+                nl.bottomMargin = has ? dp(34) : dp(26);
+                news.setLayoutParams(nl);
+            }
+        }
+    }
 
     void setOnShown(OnShown l) {
         onShown = l;
@@ -556,6 +605,7 @@ final class ScreenSaver extends FrameLayout {
                     if (!running || gen != generation) return;
                     if (b != null) {
                         show(b, w, h);
+                        showPhotoDate(shownFile);
                         if (onShown != null) onShown.shown(shownFile);
                     }
                     ui.postDelayed(advance, size > 1 || b == null ? SLIDE_MS : 60_000);

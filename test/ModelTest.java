@@ -370,6 +370,10 @@ public class ModelTest {
         check(items.size() == 2 && "AF1QipAAA_1".equals(fId.get(items.get(0))) && "https://lh3.googleusercontent.com/pw/BBB".equals(fUrl.get(items.get(1))),
                 "shared album: photos parsed, foreign hosts dropped");
         check("טיול \"צפון\"".equals(fTitle.get(album)), "shared album: title");
+        Field fTaken = items.get(0).getClass().getDeclaredField("takenAt");
+        fTaken.setAccessible(true);
+        check((Long) fTaken.get(items.get(0)) == 1700000000000L && (Long) fTaken.get(items.get(1)) == 1700000001000L,
+                "shared album: the taken-at time of each photo");
         check(albumParse.invoke(null, "<html>Not found</html>") == null && albumParse.invoke(null, "key: 'ds:1', data:{bad") == null,
                 "shared album: unreadable page gives null (keep the old photos)");
         Class<?>[] S = {String.class};

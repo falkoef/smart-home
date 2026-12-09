@@ -177,6 +177,7 @@ public class ShotTest {
         java.io.File dir = PhotoFrame.dir(a); dir.mkdirs();
         samplePhoto(new java.io.File(dir, "0000.jpg"), 1600, 1000);
         ScreenSaver s = new ScreenSaver(a, PhotoFrame.photos(a), () -> new java.util.HashSet<String>());
+        s.setPhotoDates(f -> 1_700_000_000_000L);   // demo: a photo taken on 14 November 2023
         android.widget.FrameLayout stage = new android.widget.FrameLayout(a);
         android.widget.ImageView back = new android.widget.ImageView(a);
         back.setImageBitmap(dash);
@@ -456,6 +457,7 @@ public class ShotTest {
         samplePhoto(new java.io.File(dir, "0000.jpg"), 1600, 1000);
         final int w = 1920, h = 1040, ow = 1280, oh = 693;
         ScreenSaver s = new ScreenSaver(a, PhotoFrame.photos(a), () -> new java.util.HashSet<String>());
+        s.setPhotoDates(f -> 1_700_000_000_000L);   // demo: a photo taken on 14 November 2023
         s.measure(View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(h, View.MeasureSpec.EXACTLY));
         s.layout(0, 0, w, h);
         ((android.view.ViewGroup) a.getWindow().getDecorView()).addView(s, new android.widget.FrameLayout.LayoutParams(w, h));   // attached: animations run only then
@@ -632,6 +634,7 @@ public class ShotTest {
         java.io.File dir = PhotoFrame.dir(a); dir.mkdirs();
         samplePhoto(new java.io.File(dir, "0000.jpg"), portraitPhoto ? 1000 : 1600, portraitPhoto ? 1600 : 1000);
         ScreenSaver s = new ScreenSaver(a, PhotoFrame.photos(a), () -> new java.util.HashSet<String>());
+        s.setPhotoDates(f -> 1_700_000_000_000L);   // demo: a photo taken on 14 November 2023
         if (saverFamily) s.setFamily(sampleFamily());
         s.measure(View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(h, View.MeasureSpec.EXACTLY));
         s.layout(0, 0, w, h);

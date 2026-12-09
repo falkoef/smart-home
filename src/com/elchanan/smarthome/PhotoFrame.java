@@ -136,6 +136,51 @@ final class PhotoFrame {
         d.delete();
     }
 
+    // ---------------- dates the photos were taken ----------------
+
+    /** File name to taken-at millis, one "name=millis" per line; in filesDir (not frame/, which is wiped per batch). */
+    private static final String DATES = "photo_dates.txt";
+    private static java.util.Map<String, Long> dateCache;
+
+    private static synchronized java.util.Map<String, Long> dates(Context c) {
+        if (dateCache != null) return dateCache;
+        java.util.Map<String, Long> m = new java.util.HashMap<>();
+        File f = new File(c.getFilesDir(), DATES);
+        try {
+            if (f.isFile()) {
+                for (String line : new String(java.nio.file.Files.readAllBytes(f.toPath()), "UTF-8").split("\n")) {
+                    int e = line.lastIndexOf('=');
+                    if (e > 0) m.put(line.substring(0, e), Long.parseLong(line.substring(e + 1).trim()));
+                }
+            }
+        } catch (Exception ignored) {
+            // damaged: carry on with what was read
+        }
+        dateCache = m;
+        return m;
+    }
+
+    /** When the photo was taken (ms), 0 when not known. */
+    static synchronized long takenAt(Context c, String name) {
+        Long t = dates(c).get(name);
+        return t == null ? 0 : t;
+    }
+
+    /** Remembers the dates ({@code name -> ms}, unknown = 0 is ignored) and forgets photos no longer in frame/. */
+    static synchronized void saveDates(Context c, java.util.Map<String, Long> fresh) {
+        java.util.Map<String, Long> m = dates(c);
+        for (java.util.Map.Entry<String, Long> e : fresh.entrySet()) if (e.getValue() > 0) m.put(e.getKey(), e.getValue());
+        String[] have = dir(c).list();
+        if (have != null) m.keySet().retainAll(Arrays.asList(have));
+        StringBuilder sb = new StringBuilder();
+        for (java.util.Map.Entry<String, Long> e : m.entrySet()) sb.append(e.getKey()).append('=').append(e.getValue()).append('\n');
+        try (FileOutputStream o = new FileOutputStream(new File(c.getFilesDir(), DATES))) {
+            o.write(sb.toString().getBytes("UTF-8"));
+        } catch (Exception ignored) {
+            // no dates this time: the photos show without one
+        }
+    }
+
     // ---------------- account ----------------
 
     static boolean signedIn(SharedPreferences prefs) {
@@ -561,6 +606,9 @@ final class PhotoFrame {
                 if (fs != null) for (File f : fs) {
                     if (!wanted.contains(f.getName()) && f.delete()) removed++;
                 }
+                java.util.Map<String, Long> taken = new java.util.HashMap<>();
+                for (String name : wanted) taken.put(name, byName.get(name).takenAt);
+                saveDates(app, taken);
                 if (!unsure) prefs.edit().putBoolean(PREF_VIDEO_SWEEP, true).apply(); // old video thumbnails are gone now
                 int now = count(app);
                 if (now == 0) throw new Msg("לא הצלחתי להוריד אף תמונה מהאלבום.");
@@ -634,7 +682,7 @@ final class PhotoFrame {
             JSONArray items = o.getJSONArray("items");
             for (int i = 0; i < items.length(); i++) {
                 JSONArray it = items.getJSONArray(i);
-                a.items.add(new SharedAlbum.Item(it.getString(0), it.getString(1), 0, 0));
+                a.items.add(new SharedAlbum.Item(it.getString(0), it.getString(1), 0, 0, it.optLong(2, 0)));
             }
             return a.items.isEmpty() ? null : a;
         } catch (Exception e) {
@@ -645,7 +693,7 @@ final class PhotoFrame {
     private static void saveAlbumCache(Context c, String link, SharedAlbum.Album a) {
         try {
             JSONArray items = new JSONArray();
-            for (SharedAlbum.Item it : a.items) items.put(new JSONArray().put(it.id).put(it.url));
+            for (SharedAlbum.Item it : a.items) items.put(new JSONArray().put(it.id).put(it.url).put(it.takenAt));
             JSONObject o = new JSONObject().put("link", sha256(link)).put("title", a.title).put("total", a.total)
                     .put("partial", a.partial).put("items", items);
             try (FileOutputStream out = new FileOutputStream(albumCacheFile(c))) {
@@ -761,6 +809,7 @@ final class PhotoFrame {
                 bringToFront.run();
 
                 List<String> urls = new ArrayList<>();
+                List<Long> times = new ArrayList<>();
                 String pageToken = null;
                 do {
                     String q = "/mediaItems?pageSize=100&sessionId=" + enc(session)
@@ -772,12 +821,17 @@ final class PhotoFrame {
                         JSONObject mf = it.optJSONObject("mediaFile");
                         if (!"PHOTO".equals(it.optString("type")) || mf == null || mf.optString("baseUrl").isEmpty()) continue;
                         urls.add(mf.getString("baseUrl"));
+                        times.add(parseTime(it.optString("createTime", "")));
                     }
                     pageToken = page.optString("nextPageToken", "");
                     if (pageToken.isEmpty()) pageToken = null;
                 } while (pageToken != null && urls.size() < MAX_PHOTOS);
                 if (urls.isEmpty()) throw new Msg("לא נבחרו תמונות (סרטונים לא נכללים).");
-                if (urls.size() > MAX_PHOTOS) urls = urls.subList(0, MAX_PHOTOS);
+                if (urls.size() > MAX_PHOTOS) {
+                    urls = urls.subList(0, MAX_PHOTOS);
+                    times = times.subList(0, MAX_PHOTOS);
+                }
+                java.util.Map<String, Long> taken = new java.util.HashMap<>();
 
                 File tmp = new File(app.getFilesDir(), DIR + ".new");
                 deleteDir(tmp);
@@ -790,6 +844,7 @@ final class PhotoFrame {
                         try (FileOutputStream o = new FileOutputStream(new File(tmp, String.format(java.util.Locale.US, "%04d.jpg", i)))) {
                             o.write(img);
                         }
+                        taken.put(String.format(java.util.Locale.US, "%04d.jpg", i), times.get(i));
                         ok++;
                     } catch (Exception e) {
                         if (e instanceof Http && ((Http) e).code == 401) token = accessToken(prefs);
@@ -803,6 +858,10 @@ final class PhotoFrame {
                 deleteDir(dir(app));
                 if (!tmp.renameTo(dir(app))) throw new Msg("לא הצלחתי לשמור את התמונות.");
                 resetShown(app, PICKED_LOG, new java.util.HashSet<String>()); // new photos (same file names)
+                synchronized (PhotoFrame.class) {
+                    dates(app).clear(); // same file names, other photos
+                }
+                saveDates(app, taken);
                 report("נשמרו " + ok + " תמונות לשומר המסך.", false, true);
             } catch (Exception e) {
                 bringToFront.run();
@@ -817,6 +876,18 @@ final class PhotoFrame {
                 busy = false;
             }
         }, "google-pick").start();
+    }
+
+    /** "2024-05-01T10:20:30Z" (RFC 3339, fraction ignored) to ms; 0 when it cannot be read. */
+    static long parseTime(String s) {
+        if (s == null || s.length() < 19) return 0;
+        try {
+            java.text.SimpleDateFormat f = new java.text.SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss", java.util.Locale.US);
+            f.setTimeZone(java.util.TimeZone.getTimeZone("UTC"));
+            return f.parse(s.substring(0, 19)).getTime();
+        } catch (Exception e) {
+            return 0;
+        }
     }
 
     private static double seconds(String v, double fallback) {

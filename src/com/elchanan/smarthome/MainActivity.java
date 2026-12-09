@@ -596,6 +596,7 @@ public class MainActivity extends Activity {
         java.io.File last = lastSaverPhoto == null ? null : new java.io.File(PhotoFrame.dir(this), lastSaverPhoto);
         saver = new ScreenSaver(this, photos, () -> PhotoFrame.shownCopy(this, PhotoFrame.logFor(prefs)), last);
         saver.setFamily(family());
+        saver.setPhotoDates(f -> store.saverDate ? PhotoFrame.takenAt(this, f.getName()) : 0);
         saver.setOnShown(f -> {
             lastSaverPhoto = f.getName();
             if (PhotoFrame.albumLink(prefs).isEmpty()) {
@@ -4529,6 +4530,11 @@ public class MainActivity extends Activity {
             store.save();
             fillSaverSection(box);
         }), topLp(-1, dp(64), dp(10)));
+        box.addView(toggleRow("תאריך התמונה בפינה", store.saverDate, on -> {
+            store.saverDate = on;
+            store.save();
+            fillSaverSection(box);
+        }), topLp(-1, dp(64), dp(4)));
 
         TextView cl = Views.text(this, "בלי מטען: " + (store.chargeOnly
                 ? "המסך לא נשאר דלוק והשומר לא מופיע, והמסך נכבה לפי הגדרות המערכת."
