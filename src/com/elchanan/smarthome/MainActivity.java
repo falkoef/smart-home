@@ -91,6 +91,19 @@ public class MainActivity extends Activity {
     private final Map<String, int[]> sensorScales = new java.util.concurrent.ConcurrentHashMap<>();
     private TuyaClient.Rooms rooms = new TuyaClient.Rooms();
     private boolean roomsFresh, loading, onMain, resumed, editMode, inManage;
+    /** The first device list answer (or failure) came in: until then an empty grid shows blinking placeholders. */
+    private boolean devicesAnswered;
+    /** The slower lookups of the first refresh (sensor scales, AC state) are done: until then those values blink. */
+    private boolean detailsLoaded;
+
+    /** Cold start: the device list is still on its way. */
+    private boolean waitingForDevices() {
+        return client != null && !devicesAnswered;
+    }
+
+    private boolean acLoading() {
+        return client != null && !detailsLoaded && !acKnown && acError == null;
+    }
     private Weather.Report weather;
     private String weatherError;
     private boolean weatherLoading;
@@ -1156,7 +1169,7 @@ public class MainActivity extends Activity {
             LinearLayout wcol = column();
             buildWidgets(wcol, true);
             left.addView(wcol, new LinearLayout.LayoutParams(-1, 0, 1));
-            if (!tiles.isEmpty()) {
+            if (!tiles.isEmpty() || waitingForDevices()) {
                 LinearLayout.LayoutParams elp = new LinearLayout.LayoutParams(-1, -2);
                 elp.topMargin = dp(shortScreen() ? 8 : 12);
                 left.addView(exitCard(), elp);
@@ -1166,7 +1179,7 @@ public class MainActivity extends Activity {
             // The AC card sits above the tiles; the tiles' ScrollView below it measures only what is left.
             LinearLayout right = new LinearLayout(this);
             right.setOrientation(LinearLayout.VERTICAL);
-            View acCard = acAvailable() && !store.hiddenWidgets.contains(UiStore.W_AC) ? acWidget(true) : null;
+            View acCard = (acAvailable() || acExpected()) && !store.hiddenWidgets.contains(UiStore.W_AC) ? acWidget(true) : null;
             if (acCard != null) {
                 LinearLayout.LayoutParams alp = new LinearLayout.LayoutParams(-1, -2);
                 alp.bottomMargin = dp(12);
@@ -1207,7 +1220,7 @@ public class MainActivity extends Activity {
             LinearLayout col = column();
             col.setPadding(0, 0, 0, dp(24));
             buildWidgets(col, false);
-            if (acAvailable() && !store.hiddenWidgets.contains(UiStore.W_AC)) {
+            if ((acAvailable() || acExpected()) && !store.hiddenWidgets.contains(UiStore.W_AC)) {
                 LinearLayout.LayoutParams alp = new LinearLayout.LayoutParams(-1, -2);
                 alp.topMargin = dp(12);
                 col.addView(acWidget(false), alp);
@@ -1221,7 +1234,7 @@ public class MainActivity extends Activity {
             LinearLayout.LayoutParams glp = new LinearLayout.LayoutParams(-1, -2);
             glp.topMargin = dp(12);
             col.addView(grid, glp);
-            if (!tiles.isEmpty()) {
+            if (!tiles.isEmpty() || waitingForDevices()) {
                 LinearLayout.LayoutParams elp = new LinearLayout.LayoutParams(-1, -2);
                 elp.topMargin = dp(12);
                 col.addView(exitCard(), elp);
@@ -1292,6 +1305,20 @@ public class MainActivity extends Activity {
     }
 
     private void buildTiles(TileGrid grid, List<Model.Tile> tiles) {
+        if (tiles.isEmpty() && client != null && !devicesAnswered && !editMode) {
+            // Cold start: blink until the device list arrives (the vacuum tile has its own source, so it stays real).
+            // As many placeholders as the saved order has tiles, so the grid does not reflow when the real ones arrive.
+            List<String> saved = new ArrayList<>();
+            for (String id : store.tileOrder) if (!Model.VACUUM_TILE.equals(id) && !store.hiddenTiles.contains(id)) saved.add(id);
+            int n = saved.isEmpty() ? 6 : saved.size();
+            int vacAt = vacTileShown() ? Model.vacuumSlot(store.tileOrder, saved) : -2;
+            if (vacAt == -1) vacAt = n;
+            for (int i = 0; i <= n; i++) {
+                if (i == vacAt) grid.addView(vacuumTile());
+                if (i < n) grid.addView(new Skeleton(this, pal, Skeleton.TILE));
+            }
+            return;
+        }
         if (tiles.isEmpty() && vacTileShown()) {
             grid.addView(vacuumTile());
             return;
@@ -1538,6 +1565,10 @@ public class MainActivity extends Activity {
      * then the tablet goes off like at the start of the quiet hours.
      */
     private void nightMode() {
+        if (waitingForDevices()) {
+            showToast("המכשירים עדיין נטענים");
+            return;
+        }
         List<String> names = new ArrayList<>(), ids = new ArrayList<>();
         for (Model.Tile t : visibleTiles()) { names.add(nameOf(t)); ids.add(t.id()); }
         if (!store.nightTile.isEmpty() && !ids.contains(store.nightTile)) {
@@ -1761,6 +1792,8 @@ public class MainActivity extends Activity {
         c.status.setEllipsize(android.text.TextUtils.TruncateAt.END);
         c.status.setTextAlignment(View.TEXT_ALIGNMENT_VIEW_START);
         names.addView(c.status, new LinearLayout.LayoutParams(-1, -2));
+        boolean vacLoading = vac.loading();
+        if (vacLoading) Skeleton.blink(c.status, pal, "בטעינה");
         head.addView(names, new LinearLayout.LayoutParams(0, -2, 1));
         if (editMode) {
             TextView hide = Views.text(this, "הסתר", 13, 0xFFFFFFFF, true);
@@ -1781,6 +1814,7 @@ public class MainActivity extends Activity {
             c.battery.setTextDirection(View.TEXT_DIRECTION_LTR);
             c.battery.setContentDescription("סוללה");
             shadow(c.battery);
+            if (vacLoading) Skeleton.blink(c.battery, pal, "00%");
             head.addView(c.battery);
             c.side = c.battery;
         }
@@ -1789,7 +1823,7 @@ public class MainActivity extends Activity {
         MiotClient.Spec sp = vac.spec;
         if ((sp == null || sp.usable()) && !RELOGIN.equals(vac.error)) {
             LinearLayout row = new LinearLayout(this);
-            boolean live = !vac.busy && !editMode;
+            boolean live = !vac.busy && !editMode && !vacLoading;
             int phase = vac.phase();
             boolean canHalt = sp == null || sp.canHalt();
             if (phase == 1 && canHalt) {
@@ -1814,6 +1848,7 @@ public class MainActivity extends Activity {
             l1.setMarginEnd(dp(6));
             row.addView(c.go, l1);
             row.addView(c.home, new LinearLayout.LayoutParams(0, -2, 1));   // equal widths
+            if (vacLoading) Skeleton.pulse(row);   // start / continue depends on a status that is not known yet
             c.addView(row, new LinearLayout.LayoutParams(-1, -2));
         }
         c.setContentDescription("שואב" + (vac.battery >= 0 ? ", סוללה " + vac.battery + "%" : "") + ", " + line
@@ -2107,8 +2142,8 @@ public class MainActivity extends Activity {
             else if (UiStore.W_WEATHER.equals(id)) card = weatherWidget(wideColumn);
             else if (id.startsWith(UiStore.SENSOR_PREFIX)) {
                 Device sd = sensorDevice(id);
-                if (sd == null) continue;
-                card = sensorWidget(sd);
+                if (sd == null && !waitingForDevices()) continue;
+                card = sd == null ? new Skeleton(this, pal, Skeleton.SENSOR) : sensorWidget(sd);
             } else continue;
             FrameLayout wrap = new FrameLayout(this);
             wrap.setTag("widget");
@@ -2766,6 +2801,11 @@ public class MainActivity extends Activity {
         return null;
     }
 
+    /** Cold start: the AC card is saved to exist, its device list has not come yet. */
+    private boolean acExpected() {
+        return waitingForDevices() && !store.acRemote.isEmpty();
+    }
+
     private boolean acAvailable() {
         return acRemoteDevice(devices) != null;
     }
@@ -2819,6 +2859,7 @@ public class MainActivity extends Activity {
 
     /** A tap: change the local state at once, send one IR command shortly after the last tap. */
     private void acChange(Runnable change, long delayMs) {
+        if (acLoading()) return;   // the state is not known yet: a tap would send made-up defaults to the real AC
         change.run();
         acKnown = true;
         acError = null;
@@ -2901,6 +2942,14 @@ public class MainActivity extends Activity {
         slp.setMarginEnd(dp(4));
         bar.addView(speed, slp);
         bar.addView(plus, new LinearLayout.LayoutParams(0, -1, 0.8f));
+        if (acLoading()) {   // mode and speed are data, not controls: they blink until the state is read (−/+ stay)
+            for (View cell : new View[]{mode, speed}) {
+                ViewGroup g = (ViewGroup) cell;
+                g.getChildAt(0).setVisibility(View.INVISIBLE);
+                TextView lb = (TextView) g.getChildAt(1);
+                Skeleton.blink(lb, pal, lb.getText().toString());
+            }
+        }
         return bar;
     }
 
@@ -2973,6 +3022,12 @@ public class MainActivity extends Activity {
         title.setSingleLine(true);
         title.setTextAlignment(View.TEXT_ALIGNMENT_VIEW_START);
         left.addView(title, new LinearLayout.LayoutParams(-1, -2));
+        if (d == null && acExpected()) {   // the device list has not come: keep the line's place
+            TextView sub = Views.text(this, "מזגן ראשי", 13, pal.text, true);
+            sub.setTextAlignment(View.TEXT_ALIGNMENT_VIEW_START);
+            Skeleton.blink(sub, pal, "מזגן ראשי");
+            left.addView(sub, new LinearLayout.LayoutParams(-2, -2));
+        }
         if (d != null && !d.name.isEmpty()) {
             TextView sub = Views.text(this, d.name, 13, pal.text, true);
             sub.setSingleLine(true);
@@ -2995,6 +3050,11 @@ public class MainActivity extends Activity {
         deg.setTextDirection(View.TEXT_DIRECTION_LTR);
         shadow(deg);
         temps.addView(temp);
+        boolean acBlink = acLoading();
+        if (acBlink) {
+            Skeleton.blink(temp, pal, "24");
+            deg.setVisibility(View.INVISIBLE);
+        }
         LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(-2, -2);
         dlp.gravity = Gravity.TOP;
         temps.addView(deg, dlp);
@@ -3008,7 +3068,10 @@ public class MainActivity extends Activity {
         cap.setTextAlignment(View.TEXT_ALIGNMENT_VIEW_START);
         cap.setSingleLine(true);
         cap.setEllipsize(android.text.TextUtils.TruncateAt.END);
-        left.addView(cap, new LinearLayout.LayoutParams(-2, -2));
+        LinearLayout.LayoutParams caplp = new LinearLayout.LayoutParams(-2, -2);
+        if (acBlink) caplp.topMargin = dp(6);   // two blinking bars need a gap, text has its own leading
+        left.addView(cap, caplp);
+        if (acBlink) Skeleton.blink(cap, pal, "טמפרטורה מוגדרת");
 
         // The indoor unit, big, with vapour coming out of it: colour = kind of air, amount = fan speed.
         LinearLayout mid = column();
@@ -3028,7 +3091,7 @@ public class MainActivity extends Activity {
 
         FrameLayout power = new FrameLayout(this);
         int pw = wide ? 52 : 46;
-        if (acPower) {
+        if (acPower && !acBlink) {
             GradientDrawable g = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, new int[]{0xFFC99A3C, 0xFF8A6420});
             g.setShape(GradientDrawable.OVAL);
             g.setStroke(dp(2.5f), 0xFFF3C35A);
@@ -3040,7 +3103,7 @@ public class MainActivity extends Activity {
             g.setStroke(dp(1.5f), pal.dark ? 0x66FFFFFF : 0x40000000);
             power.setBackground(g);
         }
-        power.addView(Views.icon(this, "power", 24, acPower || pal.dark ? Color.WHITE : 0xFF2A2F38),
+        power.addView(Views.icon(this, "power", 24, acPower && !acBlink || pal.dark ? Color.WHITE : 0xFF2A2F38),
                 new FrameLayout.LayoutParams(dp(24), dp(24), Gravity.CENTER));
         power.setContentDescription(acPower ? "כיבוי המזגן" : "הפעלת המזגן");
         power.setOnClickListener(v -> { if (!editMode) acChange(() -> acPower = !acPower, 0); });
@@ -3069,6 +3132,10 @@ public class MainActivity extends Activity {
         }
         float dim = acPower || !acKnown ? 1f : 0.55f;
         for (View v : new View[]{left, bar}) v.setAlpha(dim);
+        if (acBlink) {
+            Skeleton.pulse(bar);
+            Skeleton.pulse(power);
+        }
 
         FrameLayout wrap = new FrameLayout(this);
         wrap.addView(card, new FrameLayout.LayoutParams(-1, -2));
@@ -3118,6 +3185,8 @@ public class MainActivity extends Activity {
         shadow(temp);
         now.addView(temp, new LinearLayout.LayoutParams(0, -2, 1));
         c.addView(now);
+        boolean scalesPending = !detailsLoaded;   // the decimal scale of the readings is looked up after the device list
+        if (scalesPending) Skeleton.blink(temp, pal, "00.0°");
         LinearLayout facts = new LinearLayout(this);
         int n = 0;
         if (d.humidity() >= 0) {
@@ -3132,6 +3201,15 @@ public class MainActivity extends Activity {
             n++;
         }
         if (n > 0) c.addView(facts);
+        if (scalesPending) {   // the values may still use the wrong decimal scale: blink them, keep the labels
+            for (int i = 0; i < facts.getChildCount(); i++) {
+                View f = facts.getChildAt(i);
+                if (f instanceof ViewGroup && ((ViewGroup) f).getChildCount() == 2) {
+                    TextView val = (TextView) ((ViewGroup) f).getChildAt(1);
+                    Skeleton.blink(val, pal, val.getText().toString());
+                }
+            }
+        }
         if (!d.online) {
             TextView off = Views.text(this, "החיישן לא מחובר כרגע, מוצגת המדידה האחרונה", 12, pal.sub, false);
             off.setPadding(0, dp(6), 0, 0);
@@ -3183,7 +3261,13 @@ public class MainActivity extends Activity {
             return c;
         }
         if (weather == null) {
-            c.addView(Views.text(this, weatherError != null ? "מזג האוויר לא זמין כרגע" : "טוען מזג אוויר…", 15, pal.sub, false));
+            if (weatherError != null) {
+                c.addView(Views.text(this, "מזג האוויר לא זמין כרגע", 15, pal.sub, false));
+            } else {
+                c.setBackground(null);   // the placeholder draws its own card
+                c.setPadding(0, 0, 0, 0);
+                c.addView(new Skeleton(this, pal, Skeleton.WEATHER), fill ? new LinearLayout.LayoutParams(-1, 0, 1) : new LinearLayout.LayoutParams(-1, dp(150)));
+            }
             return c;
         }
         Weather.Report w = weather;
@@ -3417,6 +3501,7 @@ public class MainActivity extends Activity {
         updateOnChip();
         chip.setPadding(dp(10), dp(2), dp(10), dp(2));
         chip.setBackground(Views.shape(0, pal.dark ? 0x73FFFFFF : 0x40000000, dp(1.5f), dp(12)));
+        if (waitingForDevices()) Skeleton.blink(chip, pal, "הכול כבוי");   // the count of lights on is not known yet
         head.addView(chip);
         c.addView(head);
 
@@ -3544,6 +3629,7 @@ public class MainActivity extends Activity {
                     ui.post(() -> {
                         if (!devices.isEmpty() || editMode || !onMain) return;
                         devices = fresh;
+                        devicesAnswered = true;
                         setStatus("טוען פרטים...", false);
                         render();
                     });
@@ -3615,6 +3701,8 @@ public class MainActivity extends Activity {
                 final boolean saveNames = !fetched.isEmpty();
                 ui.post(() -> {
                     loading = false;
+                    devicesAnswered = true;
+                    detailsLoaded = true;
                     devices = fresh;
                     if (acIds[0] != null && (!acIds[0].equals(store.acHub) || !acIds[1].equals(store.acRemote))) {
                         store.acHub = acIds[0];
@@ -3658,6 +3746,10 @@ public class MainActivity extends Activity {
             } catch (Exception e) {
                 ui.post(() -> {
                     loading = false;
+                    boolean changed = !devicesAnswered || !detailsLoaded;
+                    devicesAnswered = true;
+                    detailsLoaded = true;
+                    if (changed && !editMode) render();   // the placeholders must not blink forever
                     setStatus(describe(e), true);
                 });
             }
