@@ -387,7 +387,7 @@ public class ShotTest {
         java.util.TimeZone.setDefault(DEFAULT_TZ);
     }
 
-    /** The games tray and Falquarium in play, on the tablet and the phone (sample game, fixed seed). */
+    /** The games tray and Falquarium (zoom, title, map, play, whirlpool, menu, win, lose), on the tablet and the phone. */
     @Test public void gameShots() throws Exception {
         gameShot("iw-w960dp-h520dp-land-xhdpi", 1920, 1040, "tablet8");
     }
@@ -403,29 +403,64 @@ public class ShotTest {
         settle(a, w, h);
         call(a, "openTray");
         settle(a, w, h);
-        View stage = a.findViewById(android.R.id.content);
+        View stage = a.getWindow().getDecorView();
         save(stage, w, h, "games_tray_" + name);
         call(a, "openGame");
-        settle(a, w, h);
+        GameZoom z = (GameZoom) get(a, "gameFrame");
+        z.freeze();
         AquaView v = (AquaView) get(a, "aquaView");
         v.freeze();
-        for (int i = 0; i < 60; i++) v.advance(0.04f);
-        v.tapAt(v.hardRect().centerX(), v.hardRect().centerY());
-        for (int i = 0; i < 25; i++) v.advance(0.04f);
+        for (int i = 0; i < 30; i++) v.advance(0.04f);
+        z.setProgress(0.45f);
+        save(stage, w, h, "game_zoom_" + name);
+        z.finish();
+        for (int i = 0; i < 40; i++) v.advance(0.04f);
+        save(stage, w, h, "game_title_" + name);
+        // the map in challenge mode with four levels done
+        v.save().unlocked[1] = 5;
+        v.startGame(true);
+        for (int i = 0; i < 40; i++) v.advance(0.04f);
+        save(stage, w, h, "game_map_" + name);
+        // level 6 (the reef): corals, the chest a third full, a rich tank
+        v.tapAt(v.nodeRect(4).centerX(), v.nodeRect(4).centerY());
         AquaSim g = v.sim();
         g.invaderT = 1e9f;
-        for (AquaSim.Fish f : g.fish) { f.stage = 1; f.hunger = 0f; f.coinT = 0.5f; }
-        g.money = 1200;
-        v.tapAt(v.shopRect(1).centerX(), v.shopRect(1).centerY());
-        for (int i = 0; i < 50; i++) v.advance(0.04f);
-        v.tapAt(v.screenX(g.width * 0.5f), v.screenY(300f));
+        g.money = 5000;
+        v.tapAt(v.shopFor(AquaSim.BUY_CORAL).centerX(), v.shopFor(AquaSim.BUY_CORAL).centerY());
+        v.tapAt(v.shopFor(AquaSim.BUY_CORAL).centerX(), v.shopFor(AquaSim.BUY_CORAL).centerY());
+        v.tapAt(v.shopFor(AquaSim.BUY_LANTERN).centerX(), v.shopFor(AquaSim.BUY_LANTERN).centerY());
+        for (int i = 0; i < 3; i++) v.tapAt(v.shopFor(AquaSim.BUY_ZARZIR).centerX(), v.shopFor(AquaSim.BUY_ZARZIR).centerY());
+        for (AquaSim.Coral k : g.corals) { k.stage = 2; k.grow = 1f; }
+        g.money = 640;
+        g.chest = g.goal() / 3;
+        for (int i = 0; i < 90; i++) v.advance(0.04f);
+        for (AquaSim.Fish f : g.fish) { f.stage = Math.max(f.stage, 1); f.hunger = 0f; f.coinT = 0.4f; }
+        for (int i = 0; i < 30; i++) v.advance(0.04f);
+        v.tapAt(v.screenX(g.width * 0.45f), v.screenY(320f));
         for (int i = 0; i < 6; i++) v.advance(0.04f);
-        settle(a, w, h);
         save(stage, w, h, "game_" + name);
-        g.spawnInvader();
+        g.spawnInvader(AquaSim.WHIRL);
         for (int i = 0; i < 40; i++) v.advance(0.04f);
-        settle(a, w, h);
         save(stage, w, h, "game_invader_" + name);
+        v.toggleMenu();
+        for (int i = 0; i < 10; i++) v.advance(0.04f);
+        save(stage, w, h, "game_menu_" + name);
+        v.toggleMenu();
+        // a full chest: the level is won
+        g.invader = null;
+        g.money = 1_000_000;
+        for (int i = 0; i < 200 && !g.won; i++) { v.tapAt(v.shopFor(-1).centerX(), v.shopFor(-1).centerY()); v.advance(0.04f); }
+        for (int i = 0; i < 45; i++) v.advance(0.04f);
+        save(stage, w, h, "game_win_" + name);
+        // an empty tank in challenge mode: lost
+        v.startLevel(2);
+        AquaSim l = v.sim();
+        l.invaderT = 1e9f;
+        l.fish.clear();
+        l.coins.clear();
+        l.money = 10;
+        for (int i = 0; i < 60; i++) v.advance(0.04f);
+        save(stage, w, h, "game_lose_" + name);
         ScreenSaver.fixedNow = -1;
         java.util.TimeZone.setDefault(DEFAULT_TZ);
     }
@@ -439,9 +474,10 @@ public class ShotTest {
     }
 
     /**
-     * Falquarium video (GAME_VIDEO=1; tools/screenshot/game-video.sh): the card button, the games tray, the title card,
-     * feeding, growing, coins, buying a lantern fish, the ink shadow and night. Runs the real AquaView at 25 fps and
-     * writes the sounds it played to sound.wav next to the frames.
+     * Falquarium video (GAME_VIDEO=1; tools/screenshot/game-video.sh): the card button, the games tray, the game zooming
+     * out of its icon, the title, the level map, a level played to a full chest (feeding, growing, coins, the shop, a
+     * coral, the whirlpool), the menu, and the game closing back into its icon. Runs the real views at 25 fps and writes
+     * the sounds played to sound.wav next to the frames.
      */
     @Test public void gameVideoFrames() throws Exception {
         org.junit.Assume.assumeTrue("GAME_VIDEO=1 only", "1".equals(System.getenv("GAME_VIDEO")));
@@ -456,69 +492,86 @@ public class ShotTest {
         int[] n = {0};
         final java.util.List<int[]> sounds = new java.util.ArrayList<>();
         AquaSound.recorder = k -> sounds.add(new int[]{n[0], k});
-        View stage = a.findViewById(android.R.id.content);
-        hold(stage, w, h, ow, oh, out, n, "כפתור הקלף ליד גלגל השיניים", 30);
-        // dashboard -> tray, tray -> game: the app's page slide
-        for (String step : new String[]{"openTray", "openGame"}) {
-            call(a, step);
-            PageSlide ps = (PageSlide) get(a, "pageSlide");
-            if (ps != null) {
-                ps.freeze();
-                for (int k = 0; k <= 10; k++) { ps.setProgress(k / 10f); frame(stage, w, h, ow, oh, out, n, step.equals("openTray") ? "מגש המשחקים" : "Falquarium"); }
-                ps.finish();
-            }
-            settle(a, w, h);
-            if (step.equals("openTray")) hold(stage, w, h, ow, oh, out, n, "מגש המשחקים", 25);
+        View stage = a.getWindow().getDecorView();
+        hold(stage, w, h, ow, oh, out, n, "כפתור הקלף ליד גלגל השיניים", 25);
+        call(a, "openTray");
+        PageSlide ps = (PageSlide) get(a, "pageSlide");
+        if (ps != null) {
+            ps.freeze();
+            for (int k = 0; k <= 10; k++) { ps.setProgress(k / 10f); frame(stage, w, h, ow, oh, out, n, "מגש המשחקים"); }
+            ps.finish();
         }
+        settle(a, w, h);
+        hold(stage, w, h, ow, oh, out, n, "מגש המשחקים", 20);
+        // the game grows out of its icon
+        call(a, "openGame");
+        GameZoom z = (GameZoom) get(a, "gameFrame");
+        z.freeze();
         AquaView v = (AquaView) get(a, "aquaView");
         v.freeze();
-        play(v, stage, w, h, ow, oh, out, n, "מסך הפתיחה", 80);
-        v.tapAt(v.hardRect().centerX(), v.hardRect().centerY());
-        play(v, stage, w, h, ow, oh, out, n, "מצב אתגר", 30);
+        for (int k = 0; k <= 11; k++) {
+            float t = k / 11f;
+            z.setProgress(1f - (float) Math.pow(1f - t, 3));
+            v.advance(0.04f);
+            frame(stage, w, h, ow, oh, out, n, "זום פנימה");
+        }
+        z.finish();
+        play(v, stage, w, h, ow, oh, out, n, "מסך הפתיחה", 70);
+        v.tapAt(v.calmRect().centerX(), v.calmRect().centerY());
+        play(v, stage, w, h, ow, oh, out, n, "מפת השלבים", 45);
+        v.save().unlocked[0] = 5;
+        v.openMap();
+        play(v, stage, w, h, ow, oh, out, n, "מפת השלבים", 35);
+        v.tapAt(v.nodeRect(4).centerX(), v.nodeRect(4).centerY());
+        play(v, stage, w, h, ow, oh, out, n, "שלב 5 · שונית", 70);
         AquaSim g = v.sim();
         g.invaderT = 1e9f;
-        AquaSim.Fish f0 = g.fish.get(0), f1 = g.fish.get(1);
-        // feeding: both are hungry and one meal from growing
+        AquaSim.Fish f0 = g.fish.get(0);
         for (AquaSim.Fish f : g.fish) { f.hunger = 8f; f.fed = 2; }
         v.tapAt(v.screenX(f0.x + f0.face * 70f), v.screenY(f0.y - 60f));
-        play(v, stage, w, h, ow, oh, out, n, "האכלה", 6);
-        v.tapAt(v.screenX(f1.x + f1.face * 70f), v.screenY(f1.y - 60f));
-        playUntil(v, stage, w, h, ow, oh, out, n, "האכלה וגדילה", 90, () -> f0.stage >= 1 && f1.stage >= 1);
-        play(v, stage, w, h, ow, oh, out, n, "גדילה", 20);
-        f0.hunger = 8f; f0.fed = 4;
-        v.tapAt(v.screenX(f0.x + f0.face * 70f), v.screenY(f0.y - 60f));
-        playUntil(v, stage, w, h, ow, oh, out, n, "גדל שוב", 90, () -> f0.stage >= 2);
-        play(v, stage, w, h, ow, oh, out, n, "גדל שוב", 20);
-        // coins: drop, catch one in the water, let one land
-        f0.hunger = 0f; f1.hunger = 0f; f0.coinT = 0.1f; f1.coinT = 1.0f;
-        play(v, stage, w, h, ow, oh, out, n, "מטבעות", 25);
-        if (!g.coins.isEmpty()) { AquaSim.Coin c = g.coins.get(0); v.tapAt(v.screenX(c.x), v.screenY(c.y)); }
-        playUntil(v, stage, w, h, ow, oh, out, n, "מטבע נוחת", 150, () -> { for (AquaSim.Coin c : g.coins) if (c.landT > 0.7f) return true; return false; });
+        playUntil(v, stage, w, h, ow, oh, out, n, "האכלה וגדילה", 90, () -> f0.stage >= 1);
+        play(v, stage, w, h, ow, oh, out, n, "גדילה", 15);
+        // coins
+        for (AquaSim.Fish f : g.fish) { f.hunger = 0f; f.coinT = 0.2f; }
+        play(v, stage, w, h, ow, oh, out, n, "מטבעות", 30);
         for (AquaSim.Coin c : new java.util.ArrayList<>(g.coins)) { v.tapAt(v.screenX(c.x), v.screenY(c.y)); play(v, stage, w, h, ow, oh, out, n, "איסוף", 4); }
-        play(v, stage, w, h, ow, oh, out, n, "איסוף", 20);
-        // the shop: a lantern fish
-        g.money += 900;
-        play(v, stage, w, h, ow, oh, out, n, "חנות", 20);
-        v.tapAt(v.shopRect(1).centerX(), v.shopRect(1).centerY());
-        play(v, stage, w, h, ow, oh, out, n, "קניית דג-מנורה", 75);
-        // the ink shadow
-        g.spawnInvader();
-        play(v, stage, w, h, ow, oh, out, n, "פולש!", 80);
+        // the shop: a coral, a lantern fish
+        g.money += 1500;
+        play(v, stage, w, h, ow, oh, out, n, "חנות", 12);
+        v.tapAt(v.shopFor(AquaSim.BUY_CORAL).centerX(), v.shopFor(AquaSim.BUY_CORAL).centerY());
+        play(v, stage, w, h, ow, oh, out, n, "אלמוג", 40);
+        v.tapAt(v.shopFor(AquaSim.BUY_LANTERN).centerX(), v.shopFor(AquaSim.BUY_LANTERN).centerY());
+        play(v, stage, w, h, ow, oh, out, n, "דג-מנורה", 50);
+        for (AquaSim.Coral k : g.corals) { k.stage = 2; k.grow = 1f; }
+        play(v, stage, w, h, ow, oh, out, n, "האלמוג גדל", 25);
+        // the whirlpool
+        g.spawnInvader(AquaSim.WHIRL);
+        play(v, stage, w, h, ow, oh, out, n, "מערבולת!", 60);
         for (int k = 0; k < 40 && g.invader != null && !g.invader.fleeing(); k++) {
             v.tapAt(v.screenX(g.invader.x), v.screenY(g.invader.y));
-            play(v, stage, w, h, ow, oh, out, n, "מגרשים את הפולש", 3);
+            play(v, stage, w, h, ow, oh, out, n, "מפרקים את המערבולת", 4);
         }
-        play(v, stage, w, h, ow, oh, out, n, "הפולש ברח", 35);
-        for (AquaSim.Coin c : new java.util.ArrayList<>(g.coins)) { v.tapAt(v.screenX(c.x), v.screenY(c.y)); play(v, stage, w, h, ow, oh, out, n, "שלל", 3); }
-        play(v, stage, w, h, ow, oh, out, n, "שלל", 15);
-        // night: the lantern fish lights the water
-        ScreenSaver.fixedNow = new java.util.GregorianCalendar(2026, 11, 10, 20, 30).getTimeInMillis();
-        for (AquaSim.Fish f : g.fish) f.hunger = 0f;
-        play(v, stage, w, h, ow, oh, out, n, "לילה: דג-מנורה זוהר", 110);
-        ScreenSaver.fixedNow = -1;
-        call(a, "closeGame");
-        PageSlide ps = (PageSlide) get(a, "pageSlide");
-        if (ps != null) { ps.freeze(); for (int k = 0; k <= 10; k++) { ps.setProgress(k / 10f); frame(stage, w, h, ow, oh, out, n, "חזרה למגש"); } ps.finish(); }
+        play(v, stage, w, h, ow, oh, out, n, "המערבולת נעלמה", 30);
+        // the chest fills: the level is won
+        g.money += 6000;
+        for (int k = 0; k < 60 && !g.won; k++) {
+            v.tapAt(v.shopFor(-1).centerX(), v.shopFor(-1).centerY());
+            play(v, stage, w, h, ow, oh, out, n, "מילוי התיבה", 6);
+        }
+        play(v, stage, w, h, ow, oh, out, n, "השלב הושלם!", 90);
+        // the floating menu, then out
+        v.tapAt(v.cardRect(1).centerX(), v.cardRect(1).centerY());
+        play(v, stage, w, h, ow, oh, out, n, "למפה", 45);
+        v.tapAt(v.menuRect().centerX(), v.menuRect().centerY());
+        play(v, stage, w, h, ow, oh, out, n, "תפריט", 25);
+        v.tapAt(v.cardRect(3).centerX(), v.cardRect(3).centerY());   // "יציאה מהמשחק": closes into the icon
+        settle(a, w, h);
+        for (int k = 0; k <= 9; k++) {
+            float t = k / 9f;
+            z.setProgress(1f - t * t * (3f - 2f * t));
+            frame(stage, w, h, ow, oh, out, n, "זום החוצה");
+        }
+        z.finish();
         settle(a, w, h);
         hold(stage, w, h, ow, oh, out, n, "חזרה למגש", 20);
         AquaSound.recorder = null;

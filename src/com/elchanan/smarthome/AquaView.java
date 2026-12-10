@@ -983,12 +983,12 @@ final class AquaView extends View implements Choreographer.FrameCallback {
         drawCaustics(c);
         drawKelp(c, true);
         drawCorals(c);
-        if (screen == SCR_PLAY) drawChest(c);
         drawPellets(c);
         drawCoins(c);
         drawFish(c);
         drawInvader(c);
         drawKelp(c, false);
+        if (screen == SCR_PLAY) drawChest(c);   // in front of the kelp: its ring must be readable
         drawParticles(c);
         drawSurface(c);
         if (darkK > 0.01f) {
@@ -1009,13 +1009,22 @@ final class AquaView extends View implements Choreographer.FrameCallback {
             c.drawRect(0, 0, w, tankH, p);
         }
         c.restore();
+        if (screen != SCR_PLAY && tankH < h) {   // no shop on the title and the map: the sand goes on to the bottom
+            p.setShader(new LinearGradient(0, tankH, 0, h, SAND[world][1], SAND[world][2], Shader.TileMode.CLAMP));
+            p.setAlpha(255);
+            c.drawRect(0, tankH, w, h, p);
+            p.setShader(null);
+            p.setColor(0xFF02101A);
+            p.setAlpha(70);
+            c.drawRect(0, tankH, w, h, p);
+        }
         drawFloatTexts(c);
         if (screen == SCR_PLAY) {
             drawBar(c);
             drawCounter(c);
             drawFlyingCoins(c);
             if (alarmT >= 0f) drawAlarmBanner(c);
-            if (introT >= 0f) drawIntro(c);
+            if (introT >= 0f && endT < 0f) drawIntro(c);
             drawConfettiTop(c);
             if (endT >= 0f) drawEnd(c);
         }
@@ -1419,6 +1428,9 @@ final class AquaView extends View implements Choreographer.FrameCallback {
 
     private void drawBar(Canvas c) {
         float slide = introT >= 0f ? barH * (float) Math.pow(Math.max(0f, 1f - introT / 0.6f), 3) : 0f;   // slides up as a level starts
+        p.setShader(null);   // an opaque floor: the game is over the tray, nothing may show through
+        p.setColor(0xFF051520);
+        c.drawRect(0, tankH, w, h, p);
         c.save();
         c.translate(0, slide);
         p.setShader(barShader);
