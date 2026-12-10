@@ -461,6 +461,17 @@ public class ShotTest {
         l.money = 10;
         for (int i = 0; i < 60; i++) v.advance(0.04f);
         save(stage, w, h, "game_lose_" + name);
+        // night in the lagoon: three lantern fish light the water; and one sick fish
+        ScreenSaver.fixedNow = new java.util.GregorianCalendar(2026, 11, 10, 20, 30).getTimeInMillis();
+        v.save().challenge = false;
+        v.startLevel(1);
+        AquaSim nt = v.sim();
+        for (int i = 0; i < 3; i++) nt.addFish(AquaSim.LANTERN, nt.width * (0.25f + 0.25f * i), 350f + 120f * i);
+        for (int i = 0; i < 150; i++) { for (AquaSim.Fish f : nt.fish) if (f.kind == AquaSim.LANTERN) f.hunger = 0f; v.advance(0.04f); }
+        AquaSim.Fish sickF = nt.fish.get(0);
+        sickF.hunger = 55f;
+        for (int i = 0; i < 20; i++) v.advance(0.04f);
+        save(stage, w, h, "game_night_" + name);
         ScreenSaver.fixedNow = -1;
         java.util.TimeZone.setDefault(DEFAULT_TZ);
     }

@@ -230,9 +230,9 @@ final class AquaArt {
         stroke.setStrokeWidth(0.02f);
         c.drawPath(tmp, stroke);
         float pulse = 0.85f + 0.15f * (float) Math.sin(time * 5f);
-        float gr = (0.16f + 0.22f * glowK) * pulse;
+        float gr = (0.14f + 0.12f * glowK) * pulse;
         glow.setShader(orbGlow);
-        glow.setAlpha((int) (alpha * (0.55f + 0.45f * glowK)));
+        glow.setAlpha((int) (alpha * (0.5f + 0.3f * glowK)));
         c.save();
         c.translate(tx, ty);
         c.scale(gr, gr);

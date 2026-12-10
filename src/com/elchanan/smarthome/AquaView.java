@@ -1323,8 +1323,8 @@ final class AquaView extends View implements Choreographer.FrameCallback {
             float size = f.size() * s;
             c.save();
             c.translate(f.x * s + f.face * size * 0.6f, f.y * s - size * 0.36f);
-            c.scale(size * 3.2f, size * 3.2f);
-            art.softGlow(c, (int) (darkK * 190));
+            c.scale(size * 2.1f, size * 2.1f);
+            art.softGlow(c, (int) (darkK * 85));
             c.restore();
         }
     }
