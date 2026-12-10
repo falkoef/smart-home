@@ -1769,6 +1769,7 @@ final class AquaView extends View implements Choreographer.FrameCallback {
         text.setTextSize(b.height() * 0.3f);
         c.drawText(label, b.centerX(), b.centerY() - b.height() * 0.02f, text);
         text.setTextSize(b.height() * 0.19f);
+        while (text.getTextSize() > 8 * dp && text.measureText(sub) > b.width() - b.height() * 0.7f) text.setTextSize(text.getTextSize() * 0.92f);   // clear of the round ends
         text.setAlpha(a * 210 / 255);
         c.drawText(sub, b.centerX(), b.centerY() + b.height() * 0.28f, text);
         c.restore();
