@@ -749,7 +749,7 @@ final class AquaSim {
                 JSONArray a = fa.getJSONArray(i);
                 Fish f = s.addFish(a.getInt(0) == LANTERN ? LANTERN : ZARZIR, (float) a.getDouble(2) * kx, (float) a.getDouble(3));
                 f.stage = Math.max(0, Math.min(2, a.getInt(1)));
-                f.hunger = (float) a.getDouble(4);
+                f.hunger = Math.min((float) a.getDouble(4), 10f);   // a save from before fish could die: hungry, not dead
                 f.fed = a.getInt(5);
                 f.coinT = (float) a.getDouble(6);
             }

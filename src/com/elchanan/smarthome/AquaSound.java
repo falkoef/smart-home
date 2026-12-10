@@ -51,18 +51,39 @@ final class AquaSound {
     }
 
     private AudioTrack music;
-    private static short[] musicPcm;
+    private static volatile short[] musicPcm;
+    private static boolean composing;
+    private boolean wantMusic;
+    private final android.os.Handler main = new android.os.Handler(android.os.Looper.getMainLooper());
 
-    /** The background loop (AquaMusic): plays while `on`, paused (kept, same place) otherwise. */
+    /**
+     * The background loop (AquaMusic): plays while `on`, paused (kept, same place) otherwise.
+     * The loop is composed once, on a background thread (about half a second of work): the game opens
+     * at once and the music joins when it is ready, if it is still wanted then.
+     */
     void music(boolean on) {
+        wantMusic = on;
         try {
             if (!on) {
                 if (music != null && music.getPlayState() == AudioTrack.PLAYSTATE_PLAYING) music.pause();
                 return;
             }
+            if (musicPcm == null) {
+                if (!composing) {
+                    composing = true;
+                    new Thread(() -> {
+                        short[] pcm = AquaMusic.pcm();
+                        main.post(() -> {
+                            musicPcm = pcm;
+                            composing = false;
+                            if (wantMusic) music(true);
+                        });
+                    }, "aqua-music").start();
+                }
+                return;
+            }
             if (music == null) {
-                if (musicPcm == null) musicPcm = AquaMusic.pcm();
-                music = new AudioTrack.Builder()
+                AudioTrack t = new AudioTrack.Builder()
                         .setAudioAttributes(new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_GAME)
                                 .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC).build())
                         .setAudioFormat(new AudioFormat.Builder().setEncoding(AudioFormat.ENCODING_PCM_16BIT)
@@ -70,9 +91,13 @@ final class AquaSound {
                         .setTransferMode(AudioTrack.MODE_STATIC)
                         .setBufferSizeInBytes(musicPcm.length * 2)
                         .build();
-                music.write(musicPcm, 0, musicPcm.length);
-                music.setLoopPoints(0, musicPcm.length, -1);
-                music.setVolume(0.6f);
+                if (t.write(musicPcm, 0, musicPcm.length) != musicPcm.length || t.getState() != AudioTrack.STATE_INITIALIZED
+                        || t.setLoopPoints(0, musicPcm.length, -1) != AudioTrack.SUCCESS) {
+                    t.release();   // no room for the loop on this device: the game goes on without music
+                    return;
+                }
+                t.setVolume(0.6f);
+                music = t;
             }
             if (music.getPlayState() != AudioTrack.PLAYSTATE_PLAYING) music.play();
         } catch (RuntimeException ignored) {
@@ -81,6 +106,7 @@ final class AquaSound {
     }
 
     void release() {
+        wantMusic = false;
         try {
             if (music != null) music.release();
         } catch (RuntimeException ignored) {

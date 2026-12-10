@@ -111,6 +111,13 @@ public class AquaSimTest {
         byte[] w = AquaSfx.wav(AquaSfx.mix(new int[]{AquaSfx.PICK}, new float[]{0.1f}, 1f));
         check(w.length == 44 + AquaSfx.RATE * 2 && w[0] == 'R', "wav");
 
+        // an old calm save with endless hunger loads with hungry fish, not dead ones
+        AquaSim old = AquaSim.start(1700f, 5, false);
+        for (AquaSim.Fish f0 : old.fish) f0.hunger = 500f;
+        AquaSim oldBack = AquaSim.fromJson(old.toJson(), 1700f, 1f, 9);
+        run(oldBack, 1f);
+        check(oldBack.countAliveFish() == old.fish.size(), "an old save's starving fish come back alive, " + oldBack.countAliveFish());
+
         // the background loop: the right length, quiet, and it joins its own start without a click
         short[] mu = AquaMusic.pcm();
         check(mu.length == (int) (AquaMusic.seconds() * AquaSfx.RATE), "music length");
@@ -129,8 +136,8 @@ public class AquaSimTest {
             check(t > 90f && t < 15 * 60f, "calm level " + (lv + 1) + " won by the bot in 1.5..15 min, " + t + " s");
         }
         check(calmT[8] > calmT[2] * 1.4f && calmT[5] > calmT[0] * 2f, "the levels get longer, " + calmT[0] + " " + calmT[2] + " " + calmT[5] + " " + calmT[8]);
-        // and the first levels of the challenge too (invaders tapped away)
-        for (int lv = 0; lv < 4; lv++) {
+        // and every challenge level too (invaders tapped away)
+        for (int lv = 0; lv < AquaSim.LEVELS.length; lv++) {
             float t = bot(lv, true);
             check(t > 0f, "challenge level " + (lv + 1) + " won by the bot, " + t + " s");
         }
