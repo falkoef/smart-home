@@ -533,7 +533,11 @@ public class ShotTest {
         play(v, stage, w, h, ow, oh, out, n, "מפת השלבים", 45);
         v.save().unlocked[0] = 5;
         v.openMap();
-        play(v, stage, w, h, ow, oh, out, n, "מפת השלבים", 35);
+        play(v, stage, w, h, ow, oh, out, n, "מפת השלבים", 30);
+        v.tapAt(v.modeRect(true).centerX(), v.modeRect(true).centerY());
+        play(v, stage, w, h, ow, oh, out, n, "מעבר למצב אתגר", 35);
+        v.tapAt(v.modeRect(false).centerX(), v.modeRect(false).centerY());
+        play(v, stage, w, h, ow, oh, out, n, "חזרה למצב רגוע", 35);
         v.tapAt(v.nodeRect(4).centerX(), v.nodeRect(4).centerY());
         play(v, stage, w, h, ow, oh, out, n, "שלב 5 · שונית", 70);
         AquaSim g = v.sim();
@@ -547,6 +551,13 @@ public class ShotTest {
         for (AquaSim.Fish f : g.fish) { f.hunger = 0f; f.coinT = 0.2f; }
         play(v, stage, w, h, ow, oh, out, n, "מטבעות", 30);
         for (AquaSim.Coin c : new java.util.ArrayList<>(g.coins)) { v.tapAt(v.screenX(c.x), v.screenY(c.y)); play(v, stage, w, h, ow, oh, out, n, "איסוף", 4); }
+        // a fish nobody fed gets sick: pale, slow, sinking, a warning mark; food makes it well
+        AquaSim.Fish sk = g.fish.get(g.fish.size() - 1);
+        sk.hunger = 45f;
+        play(v, stage, w, h, ow, oh, out, n, "דג חולה: לא האכילו אותו", 50);
+        v.tapAt(v.screenX(sk.x + sk.face * 70f), v.screenY(sk.y - 60f));
+        playUntil(v, stage, w, h, ow, oh, out, n, "האכלה מבריאה אותו", 90, () -> sk.sick == 0f);
+        play(v, stage, w, h, ow, oh, out, n, "בריא", 20);
         // the shop: a coral, a lantern fish
         g.money += 1500;
         play(v, stage, w, h, ow, oh, out, n, "חנות", 12);
@@ -576,7 +587,7 @@ public class ShotTest {
         play(v, stage, w, h, ow, oh, out, n, "למפה", 45);
         v.tapAt(v.menuRect().centerX(), v.menuRect().centerY());
         play(v, stage, w, h, ow, oh, out, n, "תפריט", 25);
-        v.tapAt(v.cardRect(3).centerX(), v.cardRect(3).centerY());   // "יציאה מהמשחק": closes into the icon
+        v.tapAt(v.cardRect(4).centerX(), v.cardRect(4).centerY());   // "יציאה מהמשחק": closes into the icon
         settle(a, w, h);
         for (int k = 0; k <= 9; k++) {
             float t = k / 9f;
@@ -594,8 +605,8 @@ public class ShotTest {
         short[] mu = AquaMusic.pcm();   // the background loop under the effects, at the tablet's relative volume (0.6 / 0.7)
         int musicFrom = (int) (musicAt / 25f * AquaSfx.RATE);
         for (int i = musicFrom; i < fx.length; i++) {
-            int v = fx[i] + Math.round(mu[(i - musicFrom) % mu.length] * (0.6f / 0.7f));
-            fx[i] = (short) Math.max(-32768, Math.min(32767, v));
+            int sv = fx[i] + Math.round(mu[(i - musicFrom) % mu.length] * (0.6f / 0.7f));
+            fx[i] = (short) Math.max(-32768, Math.min(32767, sv));
         }
         java.nio.file.Files.write(new java.io.File(out, "sound.wav").toPath(), AquaSfx.wav(fx));
         java.util.TimeZone.setDefault(DEFAULT_TZ);

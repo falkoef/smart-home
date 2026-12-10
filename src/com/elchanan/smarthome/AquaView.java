@@ -418,7 +418,7 @@ final class AquaView extends View implements Choreographer.FrameCallback {
     private static final int[][] REEF = {{0xFFFF8A7A, 0xFFFFB35C}, {0xFFFF7AB8, 0xFFB78CFF}, {0xFF5BC8D8, 0xFF7D6BE0}};
 
     private void buildLayers(int wd) {
-        if (wd == world && far != null) return;
+        if (wd == world && far != null && far.getHeight() == tankH) return;   // the tank height changes with the shop's rows
         world = wd;
         int bw = w + (int) (2 * pad);
         Random rnd = new Random(3);
