@@ -681,8 +681,7 @@ public class MainActivity extends Activity {
         } else if (schoolOpen) {
             closeSchool();
         } else if (gameOpen) {
-            if (aquaView != null && aquaView.menuOpen()) aquaView.toggleMenu();
-            else closeGame();
+            if (aquaView == null || !aquaView.dismiss()) closeGame();
         } else if (trayOpen) {
             closeTray();
         } else if (editMode) {

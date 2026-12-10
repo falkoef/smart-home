@@ -153,6 +153,20 @@ final class AquaView extends View implements Choreographer.FrameCallback {
         host.sfx(AquaSfx.CLICK);
     }
 
+    /** Back: closes the reset question or the menu; false when there was nothing to close. */
+    boolean dismiss() {
+        if (confirmReset) {
+            confirmReset = false;
+            host.sfx(AquaSfx.CLICK);
+            return true;
+        }
+        if (menu) {
+            toggleMenu();
+            return true;
+        }
+        return false;
+    }
+
     AquaSim sim() { return screen == SCR_PLAY ? sim : null; }
 
     /** Tests: stop the frame loop; time moves only through advance(). */
