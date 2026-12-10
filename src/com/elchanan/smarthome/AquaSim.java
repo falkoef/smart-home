@@ -50,7 +50,8 @@ final class AquaSim {
         float born;               // seconds alive (entry splash)
         float dieT = -1f;         // >= 0: dying, seconds since
         boolean alive = true;
-        float size() { return (kind == LANTERN ? 1.0f : (stage == 0 ? 0.62f : stage == 1 ? 0.86f : 1.12f)) * 62f; }
+        float look = 1f;          // drawn size factor (the view makes creatures bigger on a wide, short tank)
+        float size() { return (kind == LANTERN ? 1.0f : (stage == 0 ? 0.62f : stage == 1 ? 0.86f : 1.12f)) * 62f * look; }
         boolean hungry() { return hunger > (kind == LANTERN ? 10f : 7f); }
         boolean starving() { return hunger > 26f; }
     }
@@ -89,6 +90,7 @@ final class AquaSim {
     float time;
     float invaderT = 55f;         // seconds to the next invader (challenge only)
     float hitPower = 1f;
+    float look = 1f;              // see Fish.look: taps and bites follow the drawn size
     private float acc;
 
     AquaSim(float width, long seed) {
@@ -109,6 +111,7 @@ final class AquaSim {
     Fish addFish(int kind, float x, float y) {
         Fish f = new Fish();
         f.kind = kind;
+        f.look = look;
         f.x = x;
         f.y = y;
         f.face = rnd.nextBoolean() ? 1f : -1f;
@@ -126,12 +129,12 @@ final class AquaSim {
     /** A tap in world units: hit the invader, else pick a coin, else drop food. Returns the event kind it caused, or -1. */
     int tap(float x, float y) {
         Invader v = invader;
-        if (v != null && v.alive && !v.fleeing() && dist2(x, y, v.x, v.y) < sq(110f)) {
+        if (v != null && v.alive && !v.fleeing() && dist2(x, y, v.x, v.y) < sq(110f * look)) {
             hitInvader(x, y);
             return EV_HIT;
         }
         Coin best = null;
-        float bd = sq(70f);
+        float bd = sq(70f * look);
         for (Coin c : coins) {
             if (!c.alive) continue;
             float d = dist2(x, y, c.x, c.y);
@@ -422,7 +425,7 @@ final class AquaSim {
         v.y += v.vy * dt;
         v.y = clamp(v.y, H * 0.12f, floor - 80f);
         if (Math.abs(v.vx) > 10f) v.face += (Math.signum(v.vx) - v.face) * Math.min(1f, dt * 3f);
-        if (prey != null && challenge && bd < sq(55f + prey.size() * 0.3f)) {
+        if (prey != null && challenge && bd < sq(55f * look + prey.size() * 0.3f)) {
             prey.alive = false;
             emit(EV_CHOMP, prey.x, prey.y, prey.kind);
         }

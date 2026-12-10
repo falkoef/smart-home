@@ -13,9 +13,12 @@ final class AquaSound {
     private final int[] next = new int[AquaSfx.COUNT];
     private long[] lastAt = new long[AquaSfx.COUNT];
     boolean muted;
+    /** Tests: told about every sound that would play (the video soundtrack). */
+    static java.util.function.IntConsumer recorder;
 
     void play(int kind) {
         if (muted || kind < 0 || kind >= AquaSfx.COUNT) return;
+        if (recorder != null) recorder.accept(kind);
         long now = android.os.SystemClock.uptimeMillis();
         if (now - lastAt[kind] < 45) return;   // a burst of the same sound in one frame plays once
         lastAt[kind] = now;

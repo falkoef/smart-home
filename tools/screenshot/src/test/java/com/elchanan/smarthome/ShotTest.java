@@ -387,6 +387,156 @@ public class ShotTest {
         java.util.TimeZone.setDefault(DEFAULT_TZ);
     }
 
+    /** The games tray and Falquarium in play, on the tablet and the phone (sample game, fixed seed). */
+    @Test public void gameShots() throws Exception {
+        gameShot("iw-w960dp-h520dp-land-xhdpi", 1920, 1040, "tablet8");
+    }
+    @Test public void gameShotsPhone() throws Exception {
+        gameShot("iw-w392dp-h850dp-port-xxhdpi", 1176, 2550, "phone");
+    }
+
+    void gameShot(String q, int w, int h, String name) throws Exception {
+        shabbat(2026, 11, 10, 10, 15);
+        MainActivity a = sample(q);
+        java.lang.reflect.Method sm = MainActivity.class.getDeclaredMethod("showMain", boolean.class);
+        sm.setAccessible(true); sm.invoke(a, false);
+        settle(a, w, h);
+        call(a, "openTray");
+        settle(a, w, h);
+        View stage = a.findViewById(android.R.id.content);
+        save(stage, w, h, "games_tray_" + name);
+        call(a, "openGame");
+        settle(a, w, h);
+        AquaView v = (AquaView) get(a, "aquaView");
+        v.freeze();
+        for (int i = 0; i < 60; i++) v.advance(0.04f);
+        v.tapAt(v.hardRect().centerX(), v.hardRect().centerY());
+        for (int i = 0; i < 25; i++) v.advance(0.04f);
+        AquaSim g = v.sim();
+        g.invaderT = 1e9f;
+        for (AquaSim.Fish f : g.fish) { f.stage = 1; f.hunger = 0f; f.coinT = 0.5f; }
+        g.money = 1200;
+        v.tapAt(v.shopRect(1).centerX(), v.shopRect(1).centerY());
+        for (int i = 0; i < 50; i++) v.advance(0.04f);
+        v.tapAt(v.screenX(g.width * 0.5f), v.screenY(300f));
+        for (int i = 0; i < 6; i++) v.advance(0.04f);
+        settle(a, w, h);
+        save(stage, w, h, "game_" + name);
+        g.spawnInvader();
+        for (int i = 0; i < 40; i++) v.advance(0.04f);
+        settle(a, w, h);
+        save(stage, w, h, "game_invader_" + name);
+        ScreenSaver.fixedNow = -1;
+        java.util.TimeZone.setDefault(DEFAULT_TZ);
+    }
+
+    static void save(View v, int w, int h, String name) throws Exception {
+        v.measure(View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(h, View.MeasureSpec.EXACTLY));
+        v.layout(0, 0, w, h);
+        Bitmap bm = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
+        v.draw(new Canvas(bm));
+        try (FileOutputStream o = new FileOutputStream(System.getProperty("shot.dir", "target") + "/" + name + ".png")) { bm.compress(Bitmap.CompressFormat.PNG, 100, o); }
+    }
+
+    /**
+     * Falquarium video (GAME_VIDEO=1; tools/screenshot/game-video.sh): the card button, the games tray, the title card,
+     * feeding, growing, coins, buying a lantern fish, the ink shadow and night. Runs the real AquaView at 25 fps and
+     * writes the sounds it played to sound.wav next to the frames.
+     */
+    @Test public void gameVideoFrames() throws Exception {
+        org.junit.Assume.assumeTrue("GAME_VIDEO=1 only", "1".equals(System.getenv("GAME_VIDEO")));
+        final int w = 1920, h = 1040, ow = 1280, oh = 692;
+        shabbat(2026, 11, 10, 10, 15);
+        MainActivity a = sample("iw-w960dp-h520dp-land-xhdpi");
+        java.lang.reflect.Method sm = MainActivity.class.getDeclaredMethod("showMain", boolean.class);
+        sm.setAccessible(true); sm.invoke(a, false);
+        settle(a, w, h);
+        java.io.File out = new java.io.File(System.getProperty("shot.dir", "target"), "game"); out.mkdirs();
+        for (java.io.File f : out.listFiles()) f.delete();
+        int[] n = {0};
+        final java.util.List<int[]> sounds = new java.util.ArrayList<>();
+        AquaSound.recorder = k -> sounds.add(new int[]{n[0], k});
+        View stage = a.findViewById(android.R.id.content);
+        hold(stage, w, h, ow, oh, out, n, "כפתור הקלף ליד גלגל השיניים", 30);
+        // dashboard -> tray, tray -> game: the app's page slide
+        for (String step : new String[]{"openTray", "openGame"}) {
+            call(a, step);
+            PageSlide ps = (PageSlide) get(a, "pageSlide");
+            if (ps != null) {
+                ps.freeze();
+                for (int k = 0; k <= 10; k++) { ps.setProgress(k / 10f); frame(stage, w, h, ow, oh, out, n, step.equals("openTray") ? "מגש המשחקים" : "Falquarium"); }
+                ps.finish();
+            }
+            settle(a, w, h);
+            if (step.equals("openTray")) hold(stage, w, h, ow, oh, out, n, "מגש המשחקים", 25);
+        }
+        AquaView v = (AquaView) get(a, "aquaView");
+        v.freeze();
+        play(v, stage, w, h, ow, oh, out, n, "מסך הפתיחה", 80);
+        v.tapAt(v.hardRect().centerX(), v.hardRect().centerY());
+        play(v, stage, w, h, ow, oh, out, n, "מצב אתגר", 30);
+        AquaSim g = v.sim();
+        g.invaderT = 1e9f;
+        AquaSim.Fish f0 = g.fish.get(0), f1 = g.fish.get(1);
+        // feeding: both are hungry and one meal from growing
+        for (AquaSim.Fish f : g.fish) { f.hunger = 8f; f.fed = 2; }
+        v.tapAt(v.screenX(f0.x + f0.face * 70f), v.screenY(f0.y - 60f));
+        play(v, stage, w, h, ow, oh, out, n, "האכלה", 6);
+        v.tapAt(v.screenX(f1.x + f1.face * 70f), v.screenY(f1.y - 60f));
+        playUntil(v, stage, w, h, ow, oh, out, n, "האכלה וגדילה", 90, () -> f0.stage >= 1 && f1.stage >= 1);
+        play(v, stage, w, h, ow, oh, out, n, "גדילה", 20);
+        f0.hunger = 8f; f0.fed = 4;
+        v.tapAt(v.screenX(f0.x + f0.face * 70f), v.screenY(f0.y - 60f));
+        playUntil(v, stage, w, h, ow, oh, out, n, "גדל שוב", 90, () -> f0.stage >= 2);
+        play(v, stage, w, h, ow, oh, out, n, "גדל שוב", 20);
+        // coins: drop, catch one in the water, let one land
+        f0.hunger = 0f; f1.hunger = 0f; f0.coinT = 0.1f; f1.coinT = 1.0f;
+        play(v, stage, w, h, ow, oh, out, n, "מטבעות", 25);
+        if (!g.coins.isEmpty()) { AquaSim.Coin c = g.coins.get(0); v.tapAt(v.screenX(c.x), v.screenY(c.y)); }
+        playUntil(v, stage, w, h, ow, oh, out, n, "מטבע נוחת", 150, () -> { for (AquaSim.Coin c : g.coins) if (c.landT > 0.7f) return true; return false; });
+        for (AquaSim.Coin c : new java.util.ArrayList<>(g.coins)) { v.tapAt(v.screenX(c.x), v.screenY(c.y)); play(v, stage, w, h, ow, oh, out, n, "איסוף", 4); }
+        play(v, stage, w, h, ow, oh, out, n, "איסוף", 20);
+        // the shop: a lantern fish
+        g.money += 900;
+        play(v, stage, w, h, ow, oh, out, n, "חנות", 20);
+        v.tapAt(v.shopRect(1).centerX(), v.shopRect(1).centerY());
+        play(v, stage, w, h, ow, oh, out, n, "קניית דג-מנורה", 75);
+        // the ink shadow
+        g.spawnInvader();
+        play(v, stage, w, h, ow, oh, out, n, "פולש!", 80);
+        for (int k = 0; k < 40 && g.invader != null && !g.invader.fleeing(); k++) {
+            v.tapAt(v.screenX(g.invader.x), v.screenY(g.invader.y));
+            play(v, stage, w, h, ow, oh, out, n, "מגרשים את הפולש", 3);
+        }
+        play(v, stage, w, h, ow, oh, out, n, "הפולש ברח", 35);
+        for (AquaSim.Coin c : new java.util.ArrayList<>(g.coins)) { v.tapAt(v.screenX(c.x), v.screenY(c.y)); play(v, stage, w, h, ow, oh, out, n, "שלל", 3); }
+        play(v, stage, w, h, ow, oh, out, n, "שלל", 15);
+        // night: the lantern fish lights the water
+        ScreenSaver.fixedNow = new java.util.GregorianCalendar(2026, 11, 10, 20, 30).getTimeInMillis();
+        for (AquaSim.Fish f : g.fish) f.hunger = 0f;
+        play(v, stage, w, h, ow, oh, out, n, "לילה: דג-מנורה זוהר", 110);
+        ScreenSaver.fixedNow = -1;
+        call(a, "closeGame");
+        PageSlide ps = (PageSlide) get(a, "pageSlide");
+        if (ps != null) { ps.freeze(); for (int k = 0; k <= 10; k++) { ps.setProgress(k / 10f); frame(stage, w, h, ow, oh, out, n, "חזרה למגש"); } ps.finish(); }
+        settle(a, w, h);
+        hold(stage, w, h, ow, oh, out, n, "חזרה למגש", 20);
+        AquaSound.recorder = null;
+        int[] kinds = new int[sounds.size()];
+        float[] at = new float[sounds.size()];
+        for (int i = 0; i < kinds.length; i++) { kinds[i] = sounds.get(i)[1]; at[i] = sounds.get(i)[0] / 25f; }
+        java.nio.file.Files.write(new java.io.File(out, "sound.wav").toPath(), AquaSfx.wav(AquaSfx.mix(kinds, at, n[0] / 25f + 0.5f)));
+        java.util.TimeZone.setDefault(DEFAULT_TZ);
+    }
+
+    static void play(AquaView v, View stage, int w, int h, int ow, int oh, java.io.File out, int[] n, String label, int frames) throws Exception {
+        for (int i = 0; i < frames; i++) { v.advance(0.04f); frame(stage, w, h, ow, oh, out, n, label); }
+    }
+
+    static void playUntil(AquaView v, View stage, int w, int h, int ow, int oh, java.io.File out, int[] n, String label, int max, java.util.function.BooleanSupplier done) throws Exception {
+        for (int i = 0; i < max && !done.getAsBoolean(); i++) { v.advance(0.04f); frame(stage, w, h, ow, oh, out, n, label); }
+    }
+
     /** Moves inside the calendar (days, views) and the school menu (days) as video frames; tools/screenshot/video.sh withinVideoFrames WITHIN_VIDEO within. */
     @Test public void withinVideoFrames() throws Exception {
         org.junit.Assume.assumeTrue("WITHIN_VIDEO=1 only", "1".equals(System.getenv("WITHIN_VIDEO")));

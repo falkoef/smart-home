@@ -46,6 +46,7 @@ final class AquaView extends View implements Choreographer.FrameCallback {
     // layout
     private int w, h, tankH, barH;
     private float s;                      // px per world unit
+    private float look = 1f;              // creatures drawn bigger than the world scale on a wide, short tank
     private float pad;
     private Bitmap far, mid, sand;
     private final Paint bmp = new Paint(Paint.FILTER_BITMAP_FLAG);
@@ -97,7 +98,6 @@ final class AquaView extends View implements Choreographer.FrameCallback {
         text.setTextAlign(Paint.Align.CENTER);
         ray.setXfermode(new PorterDuffXfermode(PorterDuff.Mode.SCREEN));
         caustic.setXfermode(new PorterDuffXfermode(PorterDuff.Mode.SCREEN));
-        setLayerType(LAYER_TYPE_HARDWARE, null);
         setContentDescription("Falquarium: נגיעה במים מפילה מזון, נגיעה במטבע אוספת אותו");
     }
 
@@ -163,6 +163,7 @@ final class AquaView extends View implements Choreographer.FrameCallback {
         barH = (int) Math.max(64 * dp, Math.min(96 * dp, h * 0.15f));
         tankH = h - barH;
         s = tankH / AquaSim.H;
+        look = Math.max(1f, Math.min(2.6f, (w / 1100f) / s));
         pad = 24 * dp;
         float worldW = w / s;
         if (sim == null || title) sim = attract(worldW);
@@ -178,13 +179,34 @@ final class AquaView extends View implements Choreographer.FrameCallback {
         surfaceShader = new LinearGradient(0, 0, 0, tankH * 0.07f, 0x66E8FFFF, 0x00E8FFFF, Shader.TileMode.CLAMP);
         logoShader = new LinearGradient(0, tankH * 0.25f, 0, tankH * 0.42f, new int[]{0xFFFFF3B0, 0xFFFFC23D, 0xFFFF7A4A},
                 new float[]{0f, 0.5f, 1f}, Shader.TileMode.CLAMP);
+        layoutHud();
         if (causticTile == null) causticTile = makeCaustics(160);
         causticShader = new BitmapShader(causticTile, Shader.TileMode.REPEAT, Shader.TileMode.REPEAT);
         caustic.setShader(causticShader);
     }
 
+    /** Where the mode buttons and the shop buttons are (taps can come before the first draw). */
+    private void layoutHud() {
+        float size = Math.min(w / 7.5f, tankH * 0.17f);
+        float cy = tankH * 0.36f;
+        float bw = Math.min(250 * dp, w * 0.4f), bh = Math.min(78 * dp, tankH * 0.16f), gap = 18 * dp;
+        float by = Math.min(h - bh - 16 * dp, cy + size * 0.8f);
+        float rightL = w / 2f + gap / 2f;
+        btnCalm.set(rightL, by, rightL + bw, by + bh);           // RTL: calm on the right
+        btnHard.set(w / 2f - gap / 2f - bw, by, w / 2f - gap / 2f, by + bh);
+        float sg = 10 * dp, sw = Math.min(260 * dp, (w - sg * 4) / 3f);
+        float x0 = (w + sw * 3 + sg * 2) / 2f;   // RTL: the first item on the right
+        for (int i = 0; i < 3; i++) {
+            float right = x0 - i * (sw + sg);
+            shop[i].set(right - sw, tankH + 8 * dp, right, h - 8 * dp);
+        }
+    }
+
     private AquaSim attract(float worldW) {
-        AquaSim a = AquaSim.start(worldW, 11, false);
+        AquaSim a = new AquaSim(worldW, 11);
+        a.look = look;
+        a.addFish(AquaSim.ZARZIR, worldW * 0.35f, 450f);
+        a.addFish(AquaSim.ZARZIR, worldW * 0.62f, 550f);
         a.money = 0;
         AquaSim.Fish b = a.addFish(AquaSim.ZARZIR, worldW * 0.2f, 300f);
         b.stage = 2;
@@ -195,7 +217,11 @@ final class AquaView extends View implements Choreographer.FrameCallback {
 
     /** Starts a game in the chosen mode (also used by the video test). */
     void startGame(boolean challenge) {
-        AquaSim g = AquaSim.start(w / s, 42, challenge);
+        AquaSim g = new AquaSim(w / s, 42);
+        g.challenge = challenge;
+        g.look = look;
+        g.addFish(AquaSim.ZARZIR, g.width * 0.35f, AquaSim.H * 0.45f);
+        g.addFish(AquaSim.ZARZIR, g.width * 0.62f, AquaSim.H * 0.55f);
         sim = g;
         shown = g.money;
         titleOutT = 0f;
@@ -373,6 +399,7 @@ final class AquaView extends View implements Choreographer.FrameCallback {
     // ---------------- time ----------------
 
     void advance(float dt) {
+        invalidate();
         t += dt;
         if (w == 0) return;
         if (title) titleT += dt;
@@ -811,7 +838,7 @@ final class AquaView extends View implements Choreographer.FrameCallback {
         for (AquaSim.Pellet q : sim.pellets) {
             if (!q.alive) continue;
             float pop = Math.min(1f, q.age / 0.2f);
-            float sc = 6.5f * s * (pop < 1f ? 1f + 0.4f * (float) Math.sin(pop * Math.PI) : 1f);
+            float sc = 6.5f * s * look * (pop < 1f ? 1f + 0.4f * (float) Math.sin(pop * Math.PI) : 1f);
             int a = q.age > 12f ? (int) (255 * Math.max(0f, (14f - q.age) / 2f)) : 255;
             c.save();
             c.translate(q.x * s, q.y * s);
@@ -836,7 +863,7 @@ final class AquaView extends View implements Choreographer.FrameCallback {
             int a = 255;
             if (k.floorT > 5f) a = ((int) (k.floorT * 8) % 2 == 0) ? 255 : 90;   // blinking: about to sink away
             float glint = (float) Math.max(0.0, Math.sin(k.age * 2.3f + k.x) - 0.82f) / 0.18f;
-            float r = (k.kind == AquaSim.GOLD ? 19f : k.kind == AquaSim.PEARL ? 15f : 16f) * s;
+            float r = (k.kind == AquaSim.GOLD ? 19f : k.kind == AquaSim.PEARL ? 15f : 16f) * s * look;
             // glow halo for gold
             if (k.kind == AquaSim.GOLD) {
                 c.save();
@@ -913,8 +940,8 @@ final class AquaView extends View implements Choreographer.FrameCallback {
             float size = f.size() * s;
             c.save();
             c.translate(f.x * s + f.face * size * 0.6f, f.y * s - size * 0.36f);
-            c.scale(size * 2.2f, size * 2.2f);
-            art.softGlow(c, (int) (darkK * 110));
+            c.scale(size * 3.2f, size * 3.2f);
+            art.softGlow(c, (int) (darkK * 190));
             c.restore();
         }
     }
@@ -922,7 +949,7 @@ final class AquaView extends View implements Choreographer.FrameCallback {
     private void drawInvader(Canvas c) {
         AquaSim.Invader v = sim.invader;
         if (v == null || !v.alive) return;
-        float size = 210f * s;
+        float size = 210f * s * look;
         float in = Math.min(1f, v.t / 0.6f);
         float flee = v.fleeing() ? v.fleeT / 1.6f : 0f;
         int a = (int) (255 * in * (1f - flee));
@@ -1090,14 +1117,9 @@ final class AquaView extends View implements Choreographer.FrameCallback {
         p.setShader(null);
         p.setColor(0x55FFFFFF);
         c.drawRect(0, tankH, w, tankH + 1.5f * dp, p);
-        float gap = 10 * dp, bw = Math.min(260 * dp, (w - gap * 4) / 3f);
-        float total = bw * 3 + gap * 2;
-        float x0 = (w + total) / 2f;   // RTL: the first item on the right
         for (int i = 0; i < 3; i++) {
-            float right = x0 - i * (bw + gap);
-            shop[i].set(right - bw, tankH + 8 * dp + slide, right, h - 8 * dp + slide);
             int item = i == 0 ? AquaSim.BUY_ZARZIR : i == 1 ? AquaSim.BUY_LANTERN : AquaSim.BUY_FOOD;
-            drawShopButton(c, i, item, right - bw, tankH + 8 * dp, right, h - 8 * dp);
+            drawShopButton(c, i, item, shop[i].left, shop[i].top, shop[i].right, shop[i].bottom);
         }
         c.restore();
     }
@@ -1156,13 +1178,16 @@ final class AquaView extends View implements Choreographer.FrameCallback {
             else art.zarzir(c, t * 6f, 60f, 0f, 0f, 0f, 1f, 0f, a);
         }
         c.restore();
-        String name = item == AquaSim.BUY_ZARZIR ? "זרזיר" : item == AquaSim.BUY_LANTERN ? "דג-מנורה" : "מזון " + sim.food + "/" + AquaSim.FOOD_MAX;
-        float tx0 = (l + rt - icon * 1.5f - 6 * dp) / 2f;
+        String name = item == AquaSim.BUY_ZARZIR ? "זרזיר" : item == AquaSim.BUY_LANTERN ? "דג-מנורה"
+                : "מזון \u2066" + sim.food + "/" + AquaSim.FOOD_MAX + "\u2069";
+        float room = (rt - l) - icon * 1.5f - 18 * dp;
+        float tx0 = l + 8 * dp + room / 2f;
         text.setShader(null);
         text.setLetterSpacing(0f);
         text.setColor(0xFFFFFFFF);
         text.setAlpha(a);
         text.setTextSize(Math.min(18 * dp, bh * 0.27f));
+        while (text.getTextSize() > 9 * dp && text.measureText(name) > room) text.setTextSize(text.getTextSize() * 0.92f);
         c.drawText(name, tx0, cy - bh * 0.04f, text);
         text.setColor(0xFFFFD66B);
         text.setAlpha(a);
@@ -1195,7 +1220,7 @@ final class AquaView extends View implements Choreographer.FrameCallback {
         c.save();
         c.translate(counter.left + hgt / 2, counter.centerY());
         c.scale(hgt * 0.34f, hgt * 0.34f);
-        art.coin(c, AquaSim.GOLD, t * 2.2f, 1f, 1f, 255, 0f);
+        art.coin(c, AquaSim.GOLD, (float) Math.sin(t * 1.6f) * 0.8f, 1f, 1f, 255, 0f);
         c.restore();
         text.setColor(0xFFFFFFFF);
         text.setTextAlign(Paint.Align.LEFT);
@@ -1204,7 +1229,7 @@ final class AquaView extends View implements Choreographer.FrameCallback {
         if (sim.challenge) {   // the mode, small, beside the counter
             text.setTextSize(13 * dp);
             text.setColor(0xFFFFB0B8);
-            c.drawText("מצב אתגר", counter.right + 42 * dp, counter.centerY() + 5 * dp, text);
+            c.drawText("מצב אתגר", counter.centerX(), counter.bottom + 18 * dp, text);
         }
         c.restore();
     }
@@ -1218,7 +1243,7 @@ final class AquaView extends View implements Choreographer.FrameCallback {
             float cx = (fx0[i] + ex) / 2f, cy = Math.min(fy0[i], ey) - 120 * dp;   // an arc up and over
             float x = (1 - e) * (1 - e) * fx0[i] + 2 * (1 - e) * e * cx + e * e * ex;
             float y = (1 - e) * (1 - e) * fy0[i] + 2 * (1 - e) * e * cy + e * e * ey;
-            float r = 16 * s * (1f + 0.4f * (float) Math.sin(k * Math.PI)) * (1f - 0.35f * k);
+            float r = 16 * s * look * (1f + 0.4f * (float) Math.sin(k * Math.PI)) * (1f - 0.35f * k);
             // a short trail
             for (int j = 1; j <= 3; j++) {
                 float kj = Math.max(0f, k - j * 0.05f);
@@ -1234,7 +1259,7 @@ final class AquaView extends View implements Choreographer.FrameCallback {
             c.save();
             c.translate(x, y);
             c.scale(r, r);
-            art.coin(c, fk[i], t * 14f, 1f, 1f, 255, 0f);
+            art.coin(c, fk[i], (float) Math.sin(k * 9f) * 0.9f, 1f, 1f, 255, 0f);
             c.restore();
         }
     }
@@ -1310,11 +1335,6 @@ final class AquaView extends View implements Choreographer.FrameCallback {
         text.setAlpha((int) (230 * tag));
         c.drawText("האקווריום של הבית", w / 2f, cy + size * 0.55f, text);
         // the two modes
-        float bw = Math.min(250 * dp, w * 0.4f), bh = Math.min(78 * dp, tankH * 0.16f), gap = 18 * dp;
-        float by = Math.min(h - bh - 16 * dp, cy + size * 0.8f);
-        float rightL = w / 2f + gap / 2f;
-        btnCalm.set(rightL, by, rightL + bw, by + bh);           // RTL: calm on the right
-        btnHard.set(w / 2f - gap / 2f - bw, by, w / 2f - gap / 2f, by + bh);
         modeButton(c, btnCalm, "מצב רגוע", "בלי פולשים, בקצב שלכם", 0xFF2E9C8A, titleT - 1.2f, out);
         modeButton(c, btnHard, "מצב אתגר", "דגים רעבים ופולשים", 0xFFC2413A, titleT - 1.35f, out);
     }
@@ -1354,12 +1374,17 @@ final class AquaView extends View implements Choreographer.FrameCallback {
         private final AquaArt art = new AquaArt();
         private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final RectF r = new RectF();
+        private final Path clip = new Path();
         float time;
 
         @Override public void draw(Canvas c) {
             android.graphics.Rect b = getBounds();
             float s = Math.min(b.width(), b.height());
             r.set(b.left, b.top, b.left + s, b.top + s);
+            c.save();
+            clip.rewind();
+            clip.addRoundRect(r, s * 0.24f, s * 0.24f, Path.Direction.CW);
+            c.clipPath(clip);
             p.setShader(new LinearGradient(0, r.top, 0, r.bottom, new int[]{0xFF7FE0D8, 0xFF2A93A8, 0xFF0F4C68},
                     new float[]{0f, 0.45f, 1f}, Shader.TileMode.CLAMP));
             c.drawRoundRect(r, s * 0.24f, s * 0.24f, p);
@@ -1367,10 +1392,7 @@ final class AquaView extends View implements Choreographer.FrameCallback {
             c.drawRoundRect(r, s * 0.24f, s * 0.24f, p);
             p.setShader(null);
             p.setColor(0xFFE9CC94);
-            c.save();
-            c.clipRect(r);
             c.drawOval(r.left - s * 0.2f, r.top + s * 0.8f, r.right + s * 0.2f, r.bottom + s * 0.3f, p);
-            c.restore();
             p.setStyle(Paint.Style.STROKE);
             p.setStrokeWidth(s * 0.018f);
             p.setColor(0xCCFFFFFF);
@@ -1383,6 +1405,7 @@ final class AquaView extends View implements Choreographer.FrameCallback {
             c.rotate(-8f);
             c.scale(-s * 0.62f, s * 0.62f);
             art.zarzir(c, time * 6f, 60f, 0f, 0f, 0f, 1f, 0f, 255);
+            c.restore();
             c.restore();
             p.setStyle(Paint.Style.STROKE);
             p.setStrokeWidth(s * 0.012f);
