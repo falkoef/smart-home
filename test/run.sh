@@ -12,7 +12,7 @@ if [ ! -f "$JSON" ]; then
   [ -f "$JSON" ] || { echo "could not download org.json" >&2; exit 1; }
 fi
 OUT="$(mktemp -d)"
-javac -d "$OUT" -cp "$JSON" src/com/elchanan/smarthome/{Device,Model,Weather,MetNo,SharedAlbum,Shabbat,NewsFeed,AdminPin,QuietHours,HolidayMode,YomTov,HolidayGreeting,HolidayCopies,TuyaClient,SchoolMenu,RedAlert,HebrewDate,CalendarHolidays,CalendarTimes,CalendarEvents,FamilyEvents,CalendarAgenda,SettingsBackup,MiotClient,DashLayout,AppLog,FaceFocus}.java test/ModelTest.java test/SchoolMenuTest.java test/RedAlertTest.java test/NewsTest.java test/CalendarTest.java test/FamilyEventsTest.java test/SettingsBackupTest.java test/MiotTest.java test/DashLayoutTest.java test/AppLogTest.java test/FaceFocusTest.java
+javac -d "$OUT" -cp "$JSON" src/com/elchanan/smarthome/{Device,Model,Weather,MetNo,SharedAlbum,Shabbat,NewsFeed,AdminPin,QuietHours,HolidayMode,YomTov,HolidayGreeting,HolidayCopies,TuyaClient,SchoolMenu,RedAlert,HebrewDate,CalendarHolidays,CalendarTimes,CalendarEvents,FamilyEvents,CalendarAgenda,SettingsBackup,MiotClient,DashLayout,AppLog,FaceFocus,AquaSim,AquaSfx}.java test/ModelTest.java test/SchoolMenuTest.java test/RedAlertTest.java test/NewsTest.java test/CalendarTest.java test/FamilyEventsTest.java test/SettingsBackupTest.java test/MiotTest.java test/DashLayoutTest.java test/AppLogTest.java test/FaceFocusTest.java test/AquaSimTest.java
 java -cp "$OUT:$JSON" ModelTest
 java -cp "$OUT:$JSON" com.elchanan.smarthome.SchoolMenuTest
 java -cp "$OUT:$JSON" com.elchanan.smarthome.RedAlertTest
@@ -24,3 +24,4 @@ java -cp "$OUT:$JSON" com.elchanan.smarthome.MiotTest
 java -cp "$OUT:$JSON" com.elchanan.smarthome.DashLayoutTest
 java -cp "$OUT:$JSON" com.elchanan.smarthome.AppLogTest
 java -cp "$OUT:$JSON" com.elchanan.smarthome.FaceFocusTest
+java -cp "$OUT:$JSON" com.elchanan.smarthome.AquaSimTest
