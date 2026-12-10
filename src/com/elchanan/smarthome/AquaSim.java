@@ -1,5 +1,8 @@
 package com.elchanan.smarthome;
 
+import org.json.JSONArray;
+import org.json.JSONObject;
+
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Random;
@@ -9,27 +12,65 @@ import java.util.Random;
  * The world is 1000 units high and `width` units wide; the view scales it to the screen.
  * Time goes forward only through step(dt), in fixed substeps, so a video and a test replay the same game.
  * The view reads the public fields to draw, and drains `events` for particles and sound.
+ *
+ * Levels: 3 worlds (lagoon, reef, deep) of 3 levels. A level is won by filling the treasure chest with coins.
+ * Everything (creatures, invaders, worlds) is Falquarium's own design.
  */
 final class AquaSim {
     static final float H = 1000f;
     static final float STEP = 1f / 60f;
 
-    // Creature kinds (original Falquarium roster; this slice has the first two).
+    // Creature kinds.
     static final int ZARZIR = 0, LANTERN = 1;
     // Coin kinds and their worth.
     static final int COPPER = 0, SILVER = 1, GOLD = 2, PEARL = 3;
     static final int[] COIN_VALUE = {15, 35, 120, 250};
     // Shop items.
-    static final int BUY_ZARZIR = 0, BUY_LANTERN = 1, BUY_FOOD = 2;
-    static final int[] PRICE = {100, 750, 300};
+    static final int BUY_ZARZIR = 0, BUY_LANTERN = 1, BUY_FOOD = 2, BUY_CORAL = 3, BUY_NET = 4, BUY_CURRENT = 5;
+    static final int ITEMS = 6;
+    static final int[] PRICE = {100, 750, 300, 400, 500, 600};
+    static final String[] ITEM_NAME = {"זרזיר", "דג-מנורה", "מזון", "אלמוג", "רשת", "זרם"};
     static final int FOOD_COST = 5;
-    static final int FOOD_MAX = 3;
-    static final int MAX_FISH = 24;
+    static final int FOOD_MAX = 3, NET_MAX = 3, CORAL_MAX = 3;
     static final int MAX_PELLETS = 12;
+    // Invader kinds.
+    static final int SHADOW = 0, WHIRL = 1;
 
-    // Event kinds (particles and sound in the view).
+    /** One level: its world (0 lagoon, 1 reef, 2 deep), the chest goal, the shop, the invaders (challenge only). */
+    static final class Level {
+        final int world, goal, startMoney;
+        final int[] items;
+        final boolean shadow, whirl;
+        final float invaderEvery;
+
+        Level(int world, int goal, int startMoney, int[] items, boolean shadow, boolean whirl, float invaderEvery) {
+            this.world = world;
+            this.goal = goal;
+            this.startMoney = startMoney;
+            this.items = items;
+            this.shadow = shadow;
+            this.whirl = whirl;
+            this.invaderEvery = invaderEvery;
+        }
+    }
+
+    static final String[] WORLD_NAME = {"לגונה", "שונית", "מעמקים"};
+    static final Level[] LEVELS = {
+            new Level(0, 400, 200, new int[]{BUY_ZARZIR, BUY_FOOD}, false, false, 0f),
+            new Level(0, 750, 200, new int[]{BUY_ZARZIR, BUY_FOOD, BUY_LANTERN}, false, false, 0f),
+            new Level(0, 1100, 250, new int[]{BUY_ZARZIR, BUY_FOOD, BUY_LANTERN, BUY_CORAL}, true, false, 95f),
+            new Level(1, 1600, 300, new int[]{BUY_ZARZIR, BUY_FOOD, BUY_LANTERN, BUY_CORAL, BUY_NET}, true, false, 80f),
+            new Level(1, 2200, 300, new int[]{BUY_ZARZIR, BUY_FOOD, BUY_LANTERN, BUY_CORAL, BUY_NET, BUY_CURRENT}, true, false, 70f),
+            new Level(1, 2800, 350, new int[]{BUY_ZARZIR, BUY_FOOD, BUY_LANTERN, BUY_CORAL, BUY_NET, BUY_CURRENT}, true, true, 65f),
+            new Level(2, 3500, 400, new int[]{BUY_ZARZIR, BUY_FOOD, BUY_LANTERN, BUY_CORAL, BUY_NET, BUY_CURRENT}, true, true, 60f),
+            new Level(2, 4300, 400, new int[]{BUY_ZARZIR, BUY_FOOD, BUY_LANTERN, BUY_CORAL, BUY_NET, BUY_CURRENT}, true, true, 55f),
+            new Level(2, 5200, 450, new int[]{BUY_ZARZIR, BUY_FOOD, BUY_LANTERN, BUY_CORAL, BUY_NET, BUY_CURRENT}, true, true, 50f),
+    };
+
+    // Event kinds (particles and sound in the view; the sound numbers match AquaSfx).
     static final int EV_DROP = 0, EV_EAT = 1, EV_GROW = 2, EV_COIN = 3, EV_PICK = 4, EV_BUY = 5,
-            EV_ALARM = 6, EV_HIT = 7, EV_FLEE = 8, EV_DIE = 9, EV_LAND = 10, EV_SPLASH = 11, EV_DENY = 12, EV_CHOMP = 13;
+            EV_ALARM = 6, EV_HIT = 7, EV_FLEE = 8, EV_DIE = 9, EV_LAND = 10, EV_SPLASH = 11, EV_DENY = 12, EV_CHOMP = 13,
+            EV_DEPOSIT = 15, EV_WIN = 16, EV_LOSE = 17, EV_CORAL = 18, EV_SWIRL = 19;
 
     static final class Event {
         int kind, value;
@@ -56,6 +97,12 @@ final class AquaSim {
         boolean starving() { return hunger > 26f; }
     }
 
+    /** A coral on the sand: grows in three steps, slows hunger and makes room for more fish; full grown it makes pearls. */
+    static final class Coral {
+        float x, t, pearlT, grow;
+        int stage, seed;
+    }
+
     static final class Pellet {
         float x, y, vy, age, wob;
         boolean alive = true;
@@ -63,13 +110,14 @@ final class AquaSim {
 
     static final class Coin {
         int kind;
-        float x, y, vy, spin, age, floorT = -1f, landT = -1f;
+        float x, y, vy, spin, age, floorT = -1f, landT = -1f, swirl;
         boolean alive = true;
         int value() { return COIN_VALUE[kind]; }
     }
 
     static final class Invader {
-        float x, y, vx, vy, t, hitT = -1f, fleeT = -1f, face = 1f;
+        int kind;
+        float x, y, vx, vy, t, hitT = -1f, fleeT = -1f, face = 1f, spin;
         int hp, maxHp;
         boolean alive = true;
         boolean fleeing() { return fleeT >= 0f; }
@@ -78,20 +126,26 @@ final class AquaSim {
     final float width, floor;
     final Random rnd;
     final List<Fish> fish = new ArrayList<>();
+    final List<Coral> corals = new ArrayList<>();
     final List<Pellet> pellets = new ArrayList<>();
     final List<Coin> coins = new ArrayList<>();
     final List<Event> events = new ArrayList<>();
     Invader invader;
 
+    int level;                    // index into LEVELS
     int money = 200;
+    int chest;                    // coins deposited toward the goal
     int food = 1;                 // food level 1..FOOD_MAX: each pellet counts this many meals
-    boolean challenge;            // calm: no invaders, fish only stop dropping coins when hungry
+    int net = 1;                  // tap power on invaders, 1..NET_MAX
+    boolean current;              // the current: coins on the sand drift to you by themselves
+    boolean challenge;            // calm: no invaders, fish never die, food is free when you are broke
     boolean dark;                 // set by the view from the local clock (after sunset): the lantern fish shines
+    boolean won, lost;
     float time;
     float invaderT = 55f;         // seconds to the next invader (challenge only)
-    float hitPower = 1f;
     float look = 1f;              // see Fish.look: taps and bites follow the drawn size
     private float acc;
+    private int nextInvader;      // alternates the kinds where both may come
 
     AquaSim(float width, long seed) {
         this.width = Math.max(400f, width);
@@ -99,14 +153,27 @@ final class AquaSim {
         this.rnd = new Random(seed);
     }
 
-    /** A fresh tank: two small fish. */
+    /** A fresh tank: two small fish (the first level). */
     static AquaSim start(float width, long seed, boolean challenge) {
+        return start(width, seed, challenge, 0, 1f);
+    }
+
+    static AquaSim start(float width, long seed, boolean challenge, int level, float look) {
         AquaSim s = new AquaSim(width, seed);
         s.challenge = challenge;
+        s.look = look;
+        s.level = Math.max(0, Math.min(LEVELS.length - 1, level));
+        Level lv = s.lv();
+        s.money = lv.startMoney;
+        s.invaderT = lv.invaderEvery > 0f ? Math.max(40f, lv.invaderEvery * 0.7f) : 1e9f;
         s.addFish(ZARZIR, s.width * 0.35f, H * 0.45f);
         s.addFish(ZARZIR, s.width * 0.62f, H * 0.55f);
         return s;
     }
+
+    Level lv() { return LEVELS[level]; }
+    int goal() { return lv().goal; }
+    int world() { return lv().world; }
 
     Fish addFish(int kind, float x, float y) {
         Fish f = new Fish();
@@ -124,14 +191,22 @@ final class AquaSim {
         return f;
     }
 
+    /** Where the chest sits (world units), on the sand at the left. */
+    float chestX() { return Math.max(150f, width * 0.1f); }
+    float chestY() { return floor + 10f; }
+
     // ---------------- input ----------------
 
-    /** A tap in world units: hit the invader, else pick a coin, else drop food. Returns the event kind it caused, or -1. */
+    /** A tap in world units: hit an invader, else pick a coin, else the chest, else drop food. Returns the event kind, or -1. */
     int tap(float x, float y) {
+        if (won || lost) return -1;
         Invader v = invader;
-        if (v != null && v.alive && !v.fleeing() && dist2(x, y, v.x, v.y) < sq(110f * look)) {
-            hitInvader(x, y);
-            return EV_HIT;
+        if (v != null && v.alive && !v.fleeing()) {
+            float r = v.kind == WHIRL ? 90f : 110f;
+            if (dist2(x, y, v.x, v.y) < sq(r * look)) {
+                hitInvader(x, y);
+                return EV_HIT;
+            }
         }
         Coin best = null;
         float bd = sq(70f * look);
@@ -144,18 +219,18 @@ final class AquaSim {
             }
         }
         if (best != null) {
-            best.alive = false;
-            money += best.value();
-            emit(EV_PICK, best.x, best.y, best.value());
+            pick(best);
             return EV_PICK;
         }
-        if (v != null && v.alive && !v.fleeing()) return -1;   // no feeding while the shadow is in the tank: tap it
+        if (Math.abs(x - chestX()) < 90f * look && y > floor - 120f * look) return deposit() > 0 ? EV_DEPOSIT : EV_DENY;
+        if (v != null && v.alive && !v.fleeing() && v.kind == SHADOW) return -1;   // tap the shadow, no feeding now
         if (y < H * 0.08f || y > floor) return -1;
-        if (countAlive(pellets) >= MAX_PELLETS || money < FOOD_COST) {
+        boolean free = !challenge && money < FOOD_COST;   // calm mode never gets stuck
+        if (countAlivePellets() >= MAX_PELLETS || (money < FOOD_COST && !free)) {
             emit(EV_DENY, x, y, 0);
             return EV_DENY;
         }
-        money -= FOOD_COST;
+        if (!free) money -= FOOD_COST;
         Pellet p = new Pellet();
         p.x = clamp(x, 20f, width - 20f);
         p.y = y;
@@ -166,60 +241,158 @@ final class AquaSim {
         return EV_DROP;
     }
 
+    private void pick(Coin c) {
+        c.alive = false;
+        money += c.value();
+        emit(EV_PICK, c.x, c.y, c.value());
+    }
+
+    /** Puts coins in the chest (a handful per tap); filling it wins the level. Returns the amount put in. */
+    int deposit() {
+        if (won || lost) return 0;
+        int need = goal() - chest;
+        int amount = Math.min(money, Math.min(need, 100 + goal() / 20));
+        if (amount <= 0) {
+            emit(EV_DENY, chestX(), chestY(), 0);
+            return 0;
+        }
+        money -= amount;
+        chest += amount;
+        emit(EV_DEPOSIT, chestX(), chestY(), amount);
+        if (chest >= goal()) {
+            won = true;
+            emit(EV_WIN, chestX(), chestY(), level);
+        }
+        return amount;
+    }
+
+    boolean offers(int item) {
+        for (int i : lv().items) if (i == item) return true;
+        return false;
+    }
+
+    int price(int item) {
+        if (item == BUY_FOOD) return PRICE[item] * food;
+        if (item == BUY_NET) return PRICE[item] * net;
+        return PRICE[item];
+    }
+
+    boolean maxed(int item) {
+        switch (item) {
+            case BUY_FOOD: return food >= FOOD_MAX;
+            case BUY_NET: return net >= NET_MAX;
+            case BUY_CURRENT: return current;
+            case BUY_CORAL: return corals.size() >= CORAL_MAX;
+            default: return countAliveFish() >= maxFish();
+        }
+    }
+
     boolean canBuy(int item) {
-        if (money < PRICE[item]) return false;
-        if (item == BUY_FOOD) return food < FOOD_MAX;
-        return countAliveFish() < MAX_FISH;
+        return !won && !lost && offers(item) && !maxed(item) && money >= price(item);
+    }
+
+    int maxFish() {
+        int n = 10;
+        for (Coral c : corals) n += 2 + c.stage;
+        return n;
+    }
+
+    /** Hunger runs slower with coral in the tank. */
+    float hungerRate() {
+        float k = 0f;
+        for (Coral c : corals) k += 0.12f * (1 + c.stage);
+        return 1f / (1f + k);
     }
 
     /** Buys an item from the shop. A bought fish drops in from the surface. */
     boolean buy(int item) {
         if (!canBuy(item)) {
-            emit(EV_DENY, width / 2, H / 2, item);
+            emit(EV_DENY, width / 2, H, item);
             return false;
         }
-        money -= PRICE[item];
-        if (item == BUY_FOOD) {
-            food++;
-        } else {
-            Fish f = addFish(item == BUY_LANTERN ? LANTERN : ZARZIR, width * (0.2f + 0.6f * rnd.nextFloat()), -40f);
-            f.vy = 260f;
-            f.ty = H * 0.35f + rnd.nextFloat() * H * 0.3f;
-            f.tx = f.x;
-            f.retarget = 1.5f;
-            emit(EV_SPLASH, f.x, 0f, item);
+        money -= price(item);
+        switch (item) {
+            case BUY_FOOD:
+                food++;
+                break;
+            case BUY_NET:
+                net++;
+                break;
+            case BUY_CURRENT:
+                current = true;
+                break;
+            case BUY_CORAL: {
+                Coral c = new Coral();
+                c.x = coralSpot();
+                c.seed = rnd.nextInt(1000);
+                c.grow = 1f;
+                corals.add(c);
+                emit(EV_CORAL, c.x, floor, 0);
+                break;
+            }
+            default: {
+                Fish f = addFish(item == BUY_LANTERN ? LANTERN : ZARZIR, width * (0.2f + 0.6f * rnd.nextFloat()), -40f);
+                f.vy = 260f;
+                f.ty = H * 0.35f + rnd.nextFloat() * H * 0.3f;
+                f.tx = f.x;
+                f.retarget = 1.5f;
+                emit(EV_SPLASH, f.x, 0f, item);
+            }
         }
         emit(EV_BUY, width / 2, H, item);
         return true;
     }
 
-    /** Brings the shadow in now (challenge mode; the demo and tests use it). */
+    private float coralSpot() {
+        float[] spots = {0.32f, 0.58f, 0.8f};
+        for (float s : spots) {
+            float x = width * s;
+            boolean taken = false;
+            for (Coral c : corals) if (Math.abs(c.x - x) < 50f) taken = true;
+            if (!taken) return x;
+        }
+        return width * (0.25f + 0.6f * rnd.nextFloat());
+    }
+
+    /** Brings an invader in now (the demo and the tests use it). */
     void spawnInvader() {
+        spawnInvader(SHADOW);
+    }
+
+    void spawnInvader(int kind) {
         if (invader != null && invader.alive) return;
         Invader v = new Invader();
-        boolean left = rnd.nextBoolean();
-        v.x = left ? -160f : width + 160f;
-        v.y = H * 0.4f;
-        v.face = left ? 1f : -1f;
-        v.maxHp = 12;
+        v.kind = kind;
+        if (kind == WHIRL) {
+            v.x = width * (0.3f + 0.4f * rnd.nextFloat());
+            v.y = H * 0.45f;
+            v.maxHp = 6;
+        } else {
+            boolean left = rnd.nextBoolean();
+            v.x = left ? -160f : width + 160f;
+            v.y = H * 0.4f;
+            v.face = left ? 1f : -1f;
+            v.maxHp = 12;
+        }
         v.hp = v.maxHp;
         invader = v;
-        emit(EV_ALARM, v.x, v.y, 0);
+        emit(EV_ALARM, v.x, v.y, kind);
     }
 
     private void hitInvader(float x, float y) {
         Invader v = invader;
-        v.hp -= (int) hitPower;
+        v.hp -= net;
         v.hitT = 0f;
-        float dx = v.x - x, dy = v.y - y;
-        float d = (float) Math.max(1.0, Math.sqrt(dx * dx + dy * dy));
-        v.vx += dx / d * 260f;
-        v.vy += dy / d * 260f;
-        emit(EV_HIT, x, y, v.hp);
+        if (v.kind == SHADOW) {
+            float dx = v.x - x, dy = v.y - y;
+            float d = (float) Math.max(1.0, Math.sqrt(dx * dx + dy * dy));
+            v.vx += dx / d * 260f;
+            v.vy += dy / d * 260f;
+        }
+        emit(EV_HIT, x, y, Math.max(0, v.hp));
         if (v.hp <= 0) {
             v.fleeT = 0f;
-            emit(EV_FLEE, v.x, v.y, 0);
-            // a shower of coins as it bursts away
+            emit(EV_FLEE, v.x, v.y, v.kind);
             for (int i = 0; i < 6; i++) dropCoin(i < 2 ? GOLD : SILVER, v.x + (rnd.nextFloat() - 0.5f) * 120f, v.y + (rnd.nextFloat() - 0.5f) * 60f);
         }
     }
@@ -236,18 +409,30 @@ final class AquaSim {
 
     private void tick(float dt) {
         time += dt;
+        if (won || lost) {   // the tank keeps living behind the end card, nothing else happens
+            for (int i = 0; i < fish.size(); i++) moveFish(fish.get(i), dt, true);
+            return;
+        }
         for (Pellet p : pellets) movePellet(p, dt);
-        for (int i = 0; i < fish.size(); i++) moveFish(fish.get(i), dt);
+        for (int i = 0; i < fish.size(); i++) moveFish(fish.get(i), dt, false);
+        for (Coral c : corals) growCoral(c, dt);
         for (Coin c : coins) moveCoin(c, dt);
         moveInvader(dt);
-        if (challenge && (invader == null || !invader.alive)) {
+        Level lv = lv();
+        if (challenge && (lv.shadow || lv.whirl) && (invader == null || !invader.alive)) {
             invaderT -= dt;
             if (invaderT <= 0f) {
-                spawnInvader();
-                invaderT = 70f + rnd.nextFloat() * 40f;
+                int kind = lv.whirl && (!lv.shadow || nextInvader % 2 == 1) ? WHIRL : SHADOW;
+                nextInvader++;
+                spawnInvader(kind);
+                invaderT = lv.invaderEvery * (0.85f + 0.3f * rnd.nextFloat());
             }
         }
         sweep();
+        if (challenge && !lost && countAliveFish() == 0 && money < PRICE[BUY_ZARZIR] && coins.isEmpty()) {
+            lost = true;
+            emit(EV_LOSE, width / 2, H / 2, level);
+        }
     }
 
     private void movePellet(Pellet p, float dt) {
@@ -263,7 +448,24 @@ final class AquaSim {
         }
     }
 
-    private void moveFish(Fish f, float dt) {
+    private void growCoral(Coral c, float dt) {
+        c.t += dt;
+        c.grow = Math.max(0f, c.grow - dt * 1.2f);
+        if (c.stage < 2 && c.t > 35f * (c.stage + 1)) {
+            c.stage++;
+            c.grow = 1f;
+            emit(EV_GROW, c.x, floor - 60f, 9);
+        }
+        if (c.stage == 2) {
+            c.pearlT += dt;
+            if (c.pearlT > 25f) {
+                c.pearlT = 0f;
+                dropCoin(PEARL, c.x, floor - 90f * look);
+            }
+        }
+    }
+
+    private void moveFish(Fish f, float dt, boolean idle) {
         if (!f.alive) return;
         f.born += dt;
         f.gulp = Math.max(0f, f.gulp - dt * 3f);
@@ -276,17 +478,24 @@ final class AquaSim {
             if (f.dieT > 2.6f) f.alive = false;
             return;
         }
-        f.hunger += dt;
-        if (challenge && f.starving()) {
+        if (!idle) f.hunger += dt * hungerRate();
+        if (!idle && challenge && f.starving()) {
             f.dieT = 0f;
             emit(EV_DIE, f.x, f.y, f.kind);
             return;
         }
         float speed;
         float gx, gy;
-        Pellet food = f.hungry() ? nearestPellet(f.x, f.y) : null;
-        Invader v = invader != null && invader.alive && !invader.fleeing() ? invader : null;
-        if (v != null && dist2(f.x, f.y, v.x, v.y) < sq(260f)) {   // flee the shadow
+        Pellet food = !idle && f.hungry() ? nearestPellet(f.x, f.y) : null;
+        Invader v = !idle && invader != null && invader.alive && !invader.fleeing() ? invader : null;
+        float pullX = 0f, pullY = 0f;
+        if (v != null && v.kind == WHIRL && f.kind == ZARZIR && f.stage == 0 && dist2(f.x, f.y, v.x, v.y) < sq(380f)) {
+            float dx = v.x - f.x, dy = v.y - f.y;
+            float d = (float) Math.max(1.0, Math.sqrt(dx * dx + dy * dy));
+            pullX = dx / d * 70f - dy / d * 60f;   // drawn in and around
+            pullY = dy / d * 70f + dx / d * 60f;
+        }
+        if (v != null && v.kind == SHADOW && dist2(f.x, f.y, v.x, v.y) < sq(260f)) {   // flee the shadow
             float dx = f.x - v.x, dy = f.y - v.y;
             float d = (float) Math.max(1.0, Math.sqrt(dx * dx + dy * dy));
             gx = f.x + dx / d * 200f;
@@ -309,16 +518,17 @@ final class AquaSim {
             speed = f.kind == LANTERN ? 55f : 80f;
         }
         steer(f, gx, gy, speed, dt);
-        f.x = clamp(f.x + f.vx * dt, 30f, width - 30f);
-        f.y = clamp(f.y + f.vy * dt, H * 0.1f, floor - f.size() * 0.35f);
+        f.x = clamp(f.x + (f.vx + pullX) * dt, 30f, width - 30f);
+        f.y = clamp(f.y + (f.vy + pullY) * dt, H * 0.1f, floor - f.size() * 0.35f);
         float want = Math.abs(f.vx) > 8f ? Math.signum(f.vx) : f.face >= 0f ? 1f : -1f;
         f.face += (want - f.face) * Math.min(1f, dt * 5f);
         float sp = (float) Math.sqrt(f.vx * f.vx + f.vy * f.vy);
         f.phase += dt * (4f + sp * 0.045f);
+        if (idle) return;
         // coins: medium and big zarzir, and the lantern fish; not while hungry
         boolean drops = f.kind == LANTERN || f.stage >= 1;
         if (drops && !f.hungry()) {
-            f.coinT -= dt * (f.kind == LANTERN && dark ? 2.5f : 1f);
+            f.coinT -= dt * (f.kind == LANTERN && (dark || world() == 2) ? 2.5f : 1f);
             if (f.coinT <= 0f) {
                 int kind = f.kind == LANTERN ? GOLD : f.stage == 1 ? COPPER : SILVER;
                 dropCoin(kind, f.x, f.y + f.size() * 0.2f);
@@ -371,6 +581,21 @@ final class AquaSim {
         if (!c.alive) return;
         c.age += dt;
         c.spin += dt * 5f;
+        Invader v = invader;
+        if (v != null && v.alive && !v.fleeing() && v.kind == WHIRL && dist2(c.x, c.y, v.x, v.y) < sq(380f)) {
+            // the whirlpool pulls coins in, round and round, and swallows them
+            float dx = v.x - c.x, dy = v.y - c.y;
+            float d = (float) Math.max(1.0, Math.sqrt(dx * dx + dy * dy));
+            c.x += (dx / d * 110f - dy / d * 140f) * dt;
+            c.y += (dy / d * 110f + dx / d * 140f) * dt;
+            c.floorT = -1f;
+            c.swirl += dt;
+            if (d < 30f) {
+                c.alive = false;
+                emit(EV_SWIRL, c.x, c.y, c.kind);
+            }
+            return;
+        }
         if (c.floorT < 0f) {
             c.vy = Math.min(95f, c.vy + 60f * dt);
             c.y += c.vy * dt;
@@ -383,7 +608,8 @@ final class AquaSim {
         } else {
             c.floorT += dt;
             c.landT += dt;
-            if (c.floorT > 7f) c.alive = false;   // lost in the sand
+            if (current && c.floorT > 1.5f) pick(c);   // the current brings it home
+            else if (c.floorT > 7f) c.alive = false;   // lost in the sand
         }
     }
 
@@ -391,16 +617,37 @@ final class AquaSim {
         Invader v = invader;
         if (v == null || !v.alive) return;
         v.t += dt;
+        v.spin += dt * (v.fleeing() ? 14f : 4f);
         if (v.hitT >= 0f) {
             v.hitT += dt;
             if (v.hitT > 0.35f) v.hitT = -1f;
         }
         if (v.fleeing()) {
             v.fleeT += dt;
-            v.vy -= 400f * dt;
-            v.x += v.vx * dt;
-            v.y += v.vy * dt;
+            if (v.kind == SHADOW) {
+                v.vy -= 400f * dt;
+                v.x += v.vx * dt;
+                v.y += v.vy * dt;
+            }
             if (v.fleeT > 1.6f) v.alive = false;
+            return;
+        }
+        if (v.kind == WHIRL) {
+            // drifts slowly; swallows the small fish that reach its eye; gives up after a while
+            v.x += (float) Math.sin(v.t * 0.5f) * 40f * dt;
+            v.y += (float) Math.cos(v.t * 0.37f) * 25f * dt;
+            if (challenge) {
+                for (Fish f : fish) {
+                    if (f.alive && f.dieT < 0f && f.kind == ZARZIR && f.stage == 0 && dist2(f.x, f.y, v.x, v.y) < sq(40f)) {
+                        f.alive = false;
+                        emit(EV_CHOMP, f.x, f.y, f.kind);
+                    }
+                }
+            }
+            if (v.t > 32f) {
+                v.fleeT = 0f;
+                emit(EV_FLEE, v.x, v.y, -1);
+            }
             return;
         }
         Fish prey = null;
@@ -438,6 +685,85 @@ final class AquaSim {
         if (invader != null && !invader.alive) invader = null;
     }
 
+    // ---------------- save ----------------
+
+    /** The level in progress as JSON (fish, corals, coins on the way, upgrades). Pellets and an invader are not kept. */
+    JSONObject toJson() {
+        JSONObject o = new JSONObject();
+        try {
+            o.put("level", level).put("challenge", challenge).put("money", money).put("chest", chest).put("food", food)
+                    .put("net", net).put("current", current).put("time", (double) time).put("invaderT", (double) invaderT)
+                    .put("width", (double) width).put("won", won).put("lost", lost);
+            JSONArray fa = new JSONArray();
+            for (Fish f : fish) {
+                if (!f.alive || f.dieT >= 0f) continue;
+                fa.put(new JSONArray().put(f.kind).put(f.stage).put((double) f.x).put((double) f.y).put((double) f.hunger)
+                        .put(f.fed).put((double) f.coinT));
+            }
+            o.put("fish", fa);
+            JSONArray ca = new JSONArray();
+            for (Coral c : corals) ca.put(new JSONArray().put((double) c.x).put(c.stage).put((double) c.t).put((double) c.pearlT).put(c.seed));
+            o.put("corals", ca);
+            JSONArray ka = new JSONArray();
+            for (Coin c : coins) if (c.alive) ka.put(new JSONArray().put(c.kind).put((double) c.x).put((double) c.y));
+            o.put("coins", ka);
+        } catch (org.json.JSONException ignored) {
+        }
+        return o;
+    }
+
+    /** A level back from toJson, in a tank `width` wide (positions are scaled if the screen changed). Null if unreadable. */
+    static AquaSim fromJson(JSONObject o, float width, float look, long seed) {
+        try {
+            AquaSim s = new AquaSim(width, seed);
+            s.look = look;
+            s.level = Math.max(0, Math.min(LEVELS.length - 1, o.getInt("level")));
+            s.challenge = o.getBoolean("challenge");
+            s.money = Math.max(0, o.getInt("money"));
+            s.chest = Math.max(0, o.getInt("chest"));
+            s.food = Math.max(1, Math.min(FOOD_MAX, o.optInt("food", 1)));
+            s.net = Math.max(1, Math.min(NET_MAX, o.optInt("net", 1)));
+            s.current = o.optBoolean("current", false);
+            s.time = (float) o.optDouble("time", 0);
+            s.invaderT = (float) o.optDouble("invaderT", 60);
+            s.won = o.optBoolean("won", false);
+            s.lost = o.optBoolean("lost", false);
+            float kx = s.width / (float) Math.max(400.0, o.optDouble("width", s.width));
+            JSONArray fa = o.getJSONArray("fish");
+            for (int i = 0; i < fa.length(); i++) {
+                JSONArray a = fa.getJSONArray(i);
+                Fish f = s.addFish(a.getInt(0) == LANTERN ? LANTERN : ZARZIR, (float) a.getDouble(2) * kx, (float) a.getDouble(3));
+                f.stage = Math.max(0, Math.min(2, a.getInt(1)));
+                f.hunger = (float) a.getDouble(4);
+                f.fed = a.getInt(5);
+                f.coinT = (float) a.getDouble(6);
+            }
+            JSONArray ca = o.optJSONArray("corals");
+            for (int i = 0; ca != null && i < ca.length() && i < CORAL_MAX; i++) {
+                JSONArray a = ca.getJSONArray(i);
+                Coral c = new Coral();
+                c.x = (float) a.getDouble(0) * kx;
+                c.stage = Math.max(0, Math.min(2, a.getInt(1)));
+                c.t = (float) a.getDouble(2);
+                c.pearlT = (float) a.getDouble(3);
+                c.seed = a.getInt(4);
+                s.corals.add(c);
+            }
+            JSONArray ka = o.optJSONArray("coins");
+            for (int i = 0; ka != null && i < ka.length(); i++) {
+                JSONArray a = ka.getJSONArray(i);
+                Coin c = new Coin();
+                c.kind = Math.max(0, Math.min(PEARL, a.getInt(0)));
+                c.x = (float) a.getDouble(1) * kx;
+                c.y = (float) a.getDouble(2);
+                s.coins.add(c);
+            }
+            return s;
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
     // ---------------- helpers ----------------
 
     int countAliveFish() {
@@ -446,9 +772,9 @@ final class AquaSim {
         return n;
     }
 
-    private static int countAlive(List<Pellet> ps) {
+    private int countAlivePellets() {
         int n = 0;
-        for (Pellet p : ps) if (p.alive) n++;
+        for (Pellet p : pellets) if (p.alive) n++;
         return n;
     }
 

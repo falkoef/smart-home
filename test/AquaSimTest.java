@@ -58,7 +58,7 @@ public class AquaSimTest {
         check(g.coins.isEmpty(), "coin on the sand disappears");
 
         // the shop
-        AquaSim shop = AquaSim.start(1700f, 3, false);
+        AquaSim shop = AquaSim.start(1700f, 3, false, 1, 1f);
         shop.money = 50;
         check(!shop.buy(AquaSim.BUY_ZARZIR), "no buying without money");
         check(shop.fish.size() == 2, "nothing added");
@@ -71,7 +71,7 @@ public class AquaSimTest {
         check(dark > light, "lantern: more coins in the dark, " + light + " vs " + dark);
 
         // food costs money; no food without it
-        AquaSim fd = AquaSim.start(1700f, 4, false);
+        AquaSim fd = AquaSim.start(1700f, 4, true);
         fd.money = 3;
         check(fd.tap(500f, 400f) == AquaSim.EV_DENY && fd.pellets.isEmpty(), "no food without money");
 
@@ -100,8 +100,119 @@ public class AquaSimTest {
         byte[] w = AquaSfx.wav(AquaSfx.mix(new int[]{AquaSfx.PICK}, new float[]{0.1f}, 1f));
         check(w.length == 44 + AquaSfx.RATE * 2 && w[0] == 'R', "wav");
 
+        // every level can be won in calm mode by a simple player, in reasonable time
+        for (int lv = 0; lv < AquaSim.LEVELS.length; lv++) {
+            float t = bot(lv, false);
+            check(t > 0f && t < 25 * 60f, "calm level " + (lv + 1) + " won by the bot, " + t + " s");
+        }
+        // and the first levels of the challenge too (invaders tapped away)
+        for (int lv = 0; lv < 4; lv++) {
+            float t = bot(lv, true);
+            check(t > 0f, "challenge level " + (lv + 1) + " won by the bot, " + t + " s");
+        }
+
+        // calm mode never gets stuck: free food when broke
+        AquaSim broke = AquaSim.start(1700f, 12, false);
+        broke.money = 0;
+        check(broke.tap(800f, 400f) == AquaSim.EV_DROP && broke.money == 0, "calm: free food when broke");
+
+        // the chest: a full chest wins
+        AquaSim ch = AquaSim.start(1700f, 13, false);
+        ch.money = 10000;
+        for (int i = 0; i < 50 && !ch.won; i++) ch.deposit();
+        check(ch.won && ch.chest == ch.goal(), "full chest wins, " + ch.chest);
+
+        // challenge: no fish and no money is a loss
+        AquaSim lose = AquaSim.start(1700f, 14, true);
+        lose.invaderT = 1e9f;
+        lose.money = 0;
+        run(lose, 40f);
+        check(lose.lost, "challenge: lost with no fish and no money");
+
+        // coral: slows hunger, grows, makes room
+        AquaSim co = AquaSim.start(1700f, 15, false, 2, 1f);
+        co.money = 1000;
+        int cap = co.maxFish();
+        check(co.buy(AquaSim.BUY_CORAL), "buy coral on level 3");
+        check(co.hungerRate() < 1f && co.maxFish() > cap, "coral slows hunger and adds room");
+        run(co, 80f);
+        check(co.corals.get(0).stage == 2, "coral grows to full, " + co.corals.get(0).stage);
+        check(!AquaSim.start(1700f, 1, false, 0, 1f).offers(AquaSim.BUY_CORAL), "no coral on level 1");
+
+        // whirlpool swallows coins, and taps on its eye drive it off
+        AquaSim wh = AquaSim.start(1700f, 16, true, 5, 1f);
+        wh.invaderT = 1e9f;
+        wh.spawnInvader(AquaSim.WHIRL);
+        wh.dropCoin(AquaSim.GOLD, wh.invader.x + 120f, wh.invader.y);
+        run(wh, 4f);
+        check(wh.coins.isEmpty(), "whirlpool swallows a coin");
+        int whHits = 0;
+        while (wh.invader != null && !wh.invader.fleeing() && whHits < 20) { wh.tap(wh.invader.x, wh.invader.y); whHits++; }
+        check(whHits == 6, "whirlpool leaves after 6 hits, " + whHits);
+
+        // the current collects coins from the sand
+        AquaSim cu = AquaSim.start(1700f, 17, false, 4, 1f);
+        cu.money = 600;
+        check(cu.buy(AquaSim.BUY_CURRENT) && cu.current, "buy the current");
+        cu.dropCoin(AquaSim.SILVER, 500f, 820f);
+        int m0 = cu.money;
+        run(cu, 3f);
+        check(cu.money == m0 + 35, "the current picks coins up, " + (cu.money - m0));
+
+        // save: a round trip keeps the level; a broken save is a fresh start
+        AquaSim sv = AquaSim.start(1700f, 18, true, 4, 1f);
+        sv.money = 777; sv.chest = 300; sv.food = 2; sv.current = true;
+        sv.fish.get(0).stage = 2;
+        sv.corals.add(new AquaSim.Coral());
+        AquaSim back = AquaSim.fromJson(new org.json.JSONObject(sv.toJson().toString()), 1700f, 1f, 1);
+        check(back != null && back.level == 4 && back.money == 777 && back.chest == 300 && back.food == 2 && back.current
+                && back.challenge && back.fish.size() == 2 && back.fish.get(0).stage == 2 && back.corals.size() == 1, "sim json round trip");
+        AquaSim wide = AquaSim.fromJson(sv.toJson(), 3400f, 1f, 1);
+        check(wide != null && Math.abs(wide.fish.get(0).x - sv.fish.get(0).x * 2) < 0.01f, "positions follow a wider screen");
+        check(AquaSim.fromJson(new org.json.JSONObject("{\"level\":\"x\"}"), 1700f, 1f, 1) == null, "bad sim json is null");
+        AquaSave save = new AquaSave();
+        save.challenge = true;
+        save.won(2);
+        save.game = sv.toJson();
+        AquaSave sb = AquaSave.parse(save.toJson());
+        check(sb.challenge && sb.unlocked() == 4 && sb.unlocked[0] == 1 && sb.game != null, "save round trip");
+        check(AquaSave.parse("{broken").unlocked() == 1 && AquaSave.parse("{broken").game == null, "broken save: fresh start");
+        check(AquaSave.parse("{\"v\":99}").unlocked() == 1, "unknown version: fresh start");
+        save.won(8);
+        check(save.unlocked() == AquaSim.LEVELS.length, "last level does not overflow");
+
         if (fails > 0) { System.out.println(fails + " AquaSim checks failed"); System.exit(1); }
         System.out.println("AquaSim ok");
+    }
+
+    /** A plain player: picks every coin, feeds hungry fish, buys a few fish, deposits the rest. Seconds to win, or -1. */
+    static float bot(int level, boolean challenge) {
+        AquaSim s = AquaSim.start(1700f, 100 + level, challenge, level, 1f);
+        float t = 0f;
+        while (t < 40 * 60f) {
+            for (int i = 0; i < 15; i++) s.step(1f / 60f);
+            t += 0.25f;
+            s.events.clear();
+            if (s.won) return t;
+            if (s.lost) return -1f;
+            if (s.invader != null && !s.invader.fleeing()) s.tap(s.invader.x, s.invader.y);
+            for (AquaSim.Coin c : new java.util.ArrayList<>(s.coins)) if (c.alive) s.tap(c.x, c.y);
+            if (s.pellets.size() < 2) {
+                for (AquaSim.Fish f : s.fish) {
+                    if (f.alive && f.hungry()) { s.tap(f.x, Math.max(120f, f.y - 50f)); break; }
+                }
+            }
+            int fishN = s.countAliveFish();
+            if (fishN < 5 && s.canBuy(AquaSim.BUY_ZARZIR) && s.money >= 160) s.buy(AquaSim.BUY_ZARZIR);   // keep some for food
+            else if (s.canBuy(AquaSim.BUY_LANTERN) && fishN < 8) s.buy(AquaSim.BUY_LANTERN);
+            else if (s.canBuy(AquaSim.BUY_FOOD)) s.buy(AquaSim.BUY_FOOD);
+            else if (s.canBuy(AquaSim.BUY_NET) && challenge) s.buy(AquaSim.BUY_NET);
+            else if (s.canBuy(AquaSim.BUY_CORAL) && s.corals.isEmpty()) s.buy(AquaSim.BUY_CORAL);
+            else if (s.canBuy(AquaSim.BUY_CURRENT)) s.buy(AquaSim.BUY_CURRENT);
+            int keep = s.offers(AquaSim.BUY_LANTERN) && fishN < 8 ? 800 : 150;
+            if (s.money > keep) s.deposit();
+        }
+        return -1f;
     }
 
     static int lanternCoins(boolean dark) {

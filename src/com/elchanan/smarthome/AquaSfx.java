@@ -7,14 +7,15 @@ package com.elchanan.smarthome;
 final class AquaSfx {
     static final int RATE = 22050;
     static final int DROP = 0, EAT = 1, GROW = 2, COIN = 3, PICK = 4, BUY = 5, ALARM = 6, HIT = 7, FLEE = 8, DIE = 9,
-            LAND = 10, SPLASH = 11, DENY = 12, CHOMP = 13, START = 14;
-    static final int COUNT = 15;
+            LAND = 10, SPLASH = 11, DENY = 12, CHOMP = 13, START = 14, DEPOSIT = 15, WIN = 16, LOSE = 17, CORAL = 18,
+            SWIRL = 19, CLICK = 20;
+    static final int COUNT = 21;
 
     private AquaSfx() {}
 
     /** The sound for an AquaSim event kind (the numbers match), or -1. */
     static int forEvent(int ev) {
-        return ev >= 0 && ev <= 13 ? ev : -1;
+        return ev >= 0 && ev <= 19 && ev != 14 ? ev : -1;
     }
 
     static short[] pcm(int kind) {
@@ -39,6 +40,15 @@ final class AquaSfx {
             case SPLASH: return render(0.45f, (t, d) -> (noise(t) * 0.6f + sweep(t, 1200, 200, d) * 0.4f) * env(t, d, 0.005f, 0.35f) * 0.4f);
             case DENY: return render(0.16f, (t, d) -> sq(t * 160) * env(t, d, 0.002f, 0.1f) * 0.2f);
             case CHOMP: return render(0.3f, (t, d) -> (sweep(t, 260, 70, d) + noise(t) * 0.7f) * env(t, d, 0.002f, 0.22f) * 0.55f);
+            case DEPOSIT: return render(0.4f, (t, d) -> {   // a little cascade of coins into wood
+                float k = (int) (t * 22) % 2 == 0 ? 1f : 0.6f;
+                return (sin(t * (1600 + 400 * (float) Math.sin(t * 40))) * 0.5f * k + noise(t) * 0.15f) * env(t, d, 0.002f, 0.3f) * 0.3f;
+            });
+            case WIN: return arp(new float[]{523.25f, 659.25f, 783.99f, 1046.5f, 783.99f, 1046.5f, 1318.5f}, 0.11f, 0.9f, 0.42f);
+            case LOSE: return arp(new float[]{392f, 349.23f, 311.13f, 261.63f}, 0.22f, 0.8f, 0.35f);
+            case CORAL: return render(0.5f, (t, d) -> (sweep(t, 300, 900, d) * 0.6f + sin(t * 1200) * 0.2f) * env(t, d, 0.02f, 0.4f) * 0.3f);
+            case SWIRL: return render(0.3f, (t, d) -> (noise(t) * 0.4f + sweep(t, 1400, 500, d) * 0.4f) * env(t, d, 0.005f, 0.2f) * 0.3f);
+            case CLICK: return render(0.05f, (t, d) -> sin(t * 1400) * env(t, d, 0.001f, 0.03f) * 0.25f);
             case START: return arp(new float[]{261.63f, 392f, 523.25f, 659.25f, 783.99f}, 0.09f, 0.6f, 0.35f);
             default: return new short[0];
         }
