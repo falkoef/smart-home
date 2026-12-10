@@ -456,6 +456,12 @@ public class ShotTest {
         for (int i = 0; i < 10; i++) v.advance(0.04f);
         save(stage, w, h, "game_menu_" + name);
         v.toggleMenu();
+        // the squid shadow hunting: the fish it is after carries a red ring
+        g.invader = null;
+        g.spawnInvader(AquaSim.SHADOW);
+        for (int i = 0; i < 80 && !(g.invader != null && g.invader.hunting() && g.invader.target != null); i++) { for (AquaSim.Fish f : g.fish) f.hunger = 0f; v.advance(0.04f); }
+        for (int i = 0; i < 12; i++) { for (AquaSim.Fish f : g.fish) f.hunger = 0f; v.advance(0.04f); }
+        save(stage, w, h, "game_hunt_" + name);
         // a full chest: the level is won
         g.invader = null;
         g.money = 1_000_000;

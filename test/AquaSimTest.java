@@ -111,6 +111,26 @@ public class AquaSimTest {
         byte[] w = AquaSfx.wav(AquaSfx.mix(new int[]{AquaSfx.PICK}, new float[]{0.1f}, 1f));
         check(w.length == 44 + AquaSfx.RATE * 2 && w[0] == 'R', "wav");
 
+        // invaders are a real threat in the challenge: left alone they take fish; a quick player with a strong net loses none
+        check(invaderLoss(AquaSim.SHADOW, -1f, 1) >= 1, "an untouched shadow takes a fish");
+        check(invaderLoss(AquaSim.SHADOW, 1.2f, 3) == 0, "a quick player with net 3 loses nothing to the shadow");
+        check(invaderLoss(AquaSim.WHIRL, -1f, 1) >= 1, "an untouched whirlpool takes a fish");
+        check(invaderLoss(AquaSim.WHIRL, 1.2f, 3) == 0, "a quick player with net 3 loses nothing to the whirlpool");
+        AquaSim wp = AquaSim.start(1700f, 31, true, 6, 1f);
+        wp.invaderT = 1e9f;
+        wp.fish.clear();
+        AquaSim.Fish med = wp.addFish(AquaSim.ZARZIR, 850f, 450f), big = wp.addFish(AquaSim.ZARZIR, 860f, 455f), lan = wp.addFish(AquaSim.LANTERN, 840f, 445f);
+        med.stage = 1;
+        big.stage = 2;
+        wp.spawnInvader(AquaSim.WHIRL);
+        wp.invader.x = 850f;
+        wp.invader.y = 450f;
+        for (int i = 0; i < 60 * 20 && wp.invader != null; i++) { for (AquaSim.Fish f0 : wp.fish) f0.hunger = 0f; wp.invader.x = 850f; wp.invader.y = 450f; wp.step(1f / 60f); }
+        check(!med.alive && big.alive && lan.alive, "the whirlpool swallows a medium zarzir, not a big one or a lantern");
+        AquaSim calmInv = AquaSim.start(1700f, 3, false, 8, 1f);
+        run(calmInv, 200f);
+        check(calmInv.invader == null, "calm mode: no invaders on the last level either");
+
         // an old calm save with endless hunger loads with hungry fish, not dead ones
         AquaSim old = AquaSim.start(1700f, 5, false);
         for (AquaSim.Fish f0 : old.fish) f0.hunger = 500f;
@@ -244,6 +264,32 @@ public class AquaSimTest {
             if (s.money > keep) s.deposit();
         }
         return -1f;
+    }
+
+    /** Fish lost to one invader visit in a mixed tank; firstTap < 0: never tapped, else a tap every 0.4 s from then. */
+    static int invaderLoss(int kind, float firstTap, int net) {
+        AquaSim s = AquaSim.start(1700f, 300, true, 6, 1f);
+        s.invaderT = 1e9f;
+        s.fish.clear();
+        int[][] tank = {{0, 0}, {0, 0}, {0, 1}, {0, 1}, {0, 2}, {1, 0}};
+        for (int i = 0; i < tank.length; i++) {
+            AquaSim.Fish f = s.addFish(tank[i][0], 250f + i * 240f, 300f + (i % 3) * 150f);
+            f.stage = tank[i][1];
+            f.born = 5f;
+        }
+        s.net = net;
+        java.util.List<AquaSim.Fish> start = new java.util.ArrayList<>(s.fish);
+        s.spawnInvader(kind);
+        float t = 0f, next = firstTap;
+        while (t < 40f && s.invader != null) {
+            for (AquaSim.Fish f : s.fish) { f.hunger = 0f; f.coinT = 99f; }
+            s.step(1f / 60f);
+            t += 1f / 60f;
+            if (firstTap >= 0f && t >= next && s.invader != null && !s.invader.fleeing()) { s.tap(s.invader.x, s.invader.y); next += 0.4f; }
+        }
+        int lost = 0;
+        for (AquaSim.Fish f : start) if (!f.alive) lost++;
+        return lost;
     }
 
     static int lanternCoins(boolean dark) {

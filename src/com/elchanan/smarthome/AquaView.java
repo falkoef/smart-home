@@ -786,19 +786,29 @@ final class AquaView extends View implements Choreographer.FrameCallback {
                     spawn(RING, x, y, 0, 0, 0.3f, 50 * dp, 0xFFFFFFFF);
                     break;
                 case AquaSim.EV_FLEE:
+                    if (e.value < 0) {   // it left on its own (full, or tired): no celebration
+                        burst(INK, x, y, 14, 0xFF1C0C30);
+                        break;
+                    }
                     shake = 1f;
                     flash = 0.6f;
                     burst(INK, x, y, 26, 0xFF1C0C30);
                     burst(SPARK, x, y, 22, 0xFFFFC247);
                     burst(RING, x, y, 3, 0xFFFFFFFF);
                     break;
+                case AquaSim.EV_CHOMP:   // an invader took a fish: impossible to miss
+                    burst(INK, x, y, 18, 0xFF203040);
+                    spawn(RING, x, y, 0, 0, 0.45f, 70 * dp, 0xFFFF4040);
+                    floatLabel(x, y - 30 * dp, "נטרף!", -1);
+                    shake = Math.max(shake, 0.8f);
+                    flash = Math.max(flash, 0.25f);
+                    break;
                 case AquaSim.EV_DIE:
-                case AquaSim.EV_CHOMP:
                     burst(INK, x, y, 8, 0xFF203040);
                     shake = Math.max(shake, 0.4f);
                     break;
                 case AquaSim.EV_GIFT:
-                    floatLabel(x, y - 40 * dp, "זרזיר במתנה");
+                    floatLabel(x, y - 40 * dp, "זרזיר במתנה", 999);
                     burst(SPARK, x, y, 14, 0xFFFFE07A);
                     break;
                 case AquaSim.EV_SICK:
@@ -910,12 +920,12 @@ final class AquaView extends View implements Choreographer.FrameCallback {
     }
 
     /** A word instead of a number ("זרזיר במתנה"). */
-    private void floatLabel(float x, float y, String label) {
+    private void floatLabel(float x, float y, String label, int tone) {
         for (int i = 0; i < NT; i++) {
             if (tl[i] > 0f) continue;
             tx[i] = x;
             ty[i] = y;
-            tv[i] = 999;
+            tv[i] = tone;   // 999 gold, -1 red
             ts[i] = label;
             tl[i] = 0.0001f;
             return;
@@ -1083,6 +1093,7 @@ final class AquaView extends View implements Choreographer.FrameCallback {
         drawPellets(c);
         drawCoins(c);
         drawFish(c);
+        drawTargetMark(c);
         drawInvader(c);
         drawKelp(c, false);
         if (screen == SCR_PLAY) drawChest(c);   // in front of the kelp: its ring must be readable
@@ -1382,6 +1393,24 @@ final class AquaView extends View implements Choreographer.FrameCallback {
             art.softGlow(c, (int) (darkK * 85));
             c.restore();
         }
+    }
+
+    /** The fish the shadow is hunting: a pulsing red ring, so the player knows whom to save. */
+    private void drawTargetMark(Canvas c) {
+        AquaSim.Invader v = sim.invader;
+        if (screen != SCR_PLAY || v == null || !v.hunting() || v.target == null || !v.target.alive) return;
+        AquaSim.Fish f = v.target;
+        float rr = f.size() * s * 0.75f * (1f + 0.12f * (float) Math.sin(t * 12f));
+        p.setShader(null);
+        p.setStyle(Paint.Style.STROKE);
+        p.setStrokeWidth(3 * dp);
+        p.setColor(0xFFFF4848);
+        p.setAlpha((int) (170 + 80 * Math.sin(t * 12f)));
+        c.drawCircle(f.x * s, f.y * s, rr, p);
+        p.setStrokeWidth(1.5f * dp);
+        p.setAlpha(110);
+        c.drawCircle(f.x * s, f.y * s, rr * 1.3f, p);
+        p.setStyle(Paint.Style.FILL);
     }
 
     private void drawInvader(Canvas c) {
@@ -1813,7 +1842,7 @@ final class AquaView extends View implements Choreographer.FrameCallback {
             String v = ts[i] != null ? ts[i] : "⁦+" + tv[i] + "⁩";
             float y = ty[i] - 40 * dp * k - 18 * dp;
             c.drawText(v, tx[i] + 1.5f * dp, y + 1.5f * dp, text);
-            text.setColor(tv[i] >= 120 ? 0xFFFFE36B : 0xFFFFFFFF);
+            text.setColor(tv[i] < 0 ? 0xFFFF6060 : tv[i] >= 120 ? 0xFFFFE36B : 0xFFFFFFFF);
             text.setAlpha((int) (255 * (1f - k)));
             c.drawText(v, tx[i], y, text);
         }

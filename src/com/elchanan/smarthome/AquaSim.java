@@ -123,8 +123,19 @@ final class AquaSim {
         float x, y, vx, vy, t, hitT = -1f, fleeT = -1f, face = 1f, spin;
         int hp, maxHp;
         boolean alive = true;
+        Fish target;              // the shadow's prey once it hunts (the view marks it)
+        int ate;                  // fish taken this visit; full, it leaves
         boolean fleeing() { return fleeT >= 0f; }
+        /** The shadow comes in for GRACE seconds before it hunts: time to see it and start tapping. */
+        boolean hunting() { return kind == SHADOW && !fleeing() && t >= GRACE; }
+        /** The whirlpool spins up for GRACE seconds before it pulls. */
+        boolean pulling() { return kind == WHIRL && !fleeing() && t >= GRACE; }
     }
+    static final float GRACE = 2f;
+    /** Shadow speeds: cruising after its prey, and the lunge when close. Fleeing fish are slower than the lunge. */
+    static final float HUNT_SPEED = 215f, LUNGE_SPEED = 330f, LUNGE_RANGE = 230f, FISH_FLEE = 190f;
+    /** Fish an invader takes before it leaves on its own: the shadow, the whirlpool. */
+    static final int SHADOW_FULL = 2, WHIRL_FULL = 3;
 
     final float width, floor;
     final Random rnd;
@@ -504,7 +515,7 @@ final class AquaSim {
         Pellet food = !idle && f.hungry() ? nearestPellet(f.x, f.y) : null;
         Invader v = !idle && invader != null && invader.alive && !invader.fleeing() ? invader : null;
         float pullX = 0f, pullY = 0f;
-        if (v != null && v.kind == WHIRL && f.kind == ZARZIR && f.stage == 0 && dist2(f.x, f.y, v.x, v.y) < sq(380f)) {
+        if (v != null && v.pulling() && f.kind == ZARZIR && f.stage <= 1 && dist2(f.x, f.y, v.x, v.y) < sq(380f)) {
             float dx = v.x - f.x, dy = v.y - f.y;
             float d = (float) Math.max(1.0, Math.sqrt(dx * dx + dy * dy));
             pullX = dx / d * 70f - dy / d * 60f;   // drawn in and around
@@ -515,7 +526,7 @@ final class AquaSim {
             float d = (float) Math.max(1.0, Math.sqrt(dx * dx + dy * dy));
             gx = f.x + dx / d * 200f;
             gy = f.y + dy / d * 200f;
-            speed = 300f;
+            speed = FISH_FLEE;
         } else if (food != null) {
             gx = food.x;
             gy = food.y;
@@ -651,35 +662,45 @@ final class AquaSim {
             // drifts slowly; swallows the small fish that reach its eye; gives up after a while
             v.x += (float) Math.sin(v.t * 0.5f) * 40f * dt;
             v.y += (float) Math.cos(v.t * 0.37f) * 25f * dt;
-            if (challenge) {
+            if (challenge && v.pulling()) {
                 for (Fish f : fish) {
-                    if (f.alive && f.dieT < 0f && f.kind == ZARZIR && f.stage == 0 && dist2(f.x, f.y, v.x, v.y) < sq(40f)) {
+                    if (f.alive && f.dieT < 0f && f.kind == ZARZIR && f.stage <= 1 && dist2(f.x, f.y, v.x, v.y) < sq(40f)) {
                         f.alive = false;
+                        v.ate++;
                         emit(EV_CHOMP, f.x, f.y, f.kind);
                     }
                 }
             }
-            if (v.t > 32f) {
+            if (v.t > 32f || v.ate >= WHIRL_FULL) {
                 v.fleeT = 0f;
                 emit(EV_FLEE, v.x, v.y, -1);
             }
             return;
         }
-        Fish prey = null;
-        float bd = Float.MAX_VALUE;
-        for (Fish f : fish) {
-            if (!f.alive || f.dieT >= 0f) continue;
-            float d = dist2(v.x, v.y, f.x, f.y);
-            if (d < bd) {
-                bd = d;
-                prey = f;
+        // the prey: kept while it lives (so the marked fish is the one in danger), else the nearest
+        Fish prey = v.target != null && v.target.alive && v.target.dieT < 0f ? v.target : null;
+        if (prey == null) {
+            float nd = Float.MAX_VALUE;
+            for (Fish f : fish) {
+                if (!f.alive || f.dieT >= 0f) continue;
+                float d = dist2(v.x, v.y, f.x, f.y);
+                if (d < nd) {
+                    nd = d;
+                    prey = f;
+                }
             }
         }
+        v.target = v.hunting() ? prey : null;
+        float bd = prey != null ? dist2(v.x, v.y, prey.x, prey.y) : Float.MAX_VALUE;
         float gx = prey != null ? prey.x : width / 2, gy = prey != null ? prey.y : H * 0.4f;
+        if (!v.hunting()) {   // coming in: slowly toward the middle of the tank, no catching yet
+            gx = width / 2f;
+            gy = H * 0.4f;
+        }
         float dx = gx - v.x, dy = gy - v.y;
         float d = (float) Math.max(1.0, Math.sqrt(dx * dx + dy * dy));
-        float sp = v.t < 2f ? 160f : 95f;   // pulses: a jet then a glide
-        sp *= 0.6f + 0.8f * (float) Math.max(0.0, Math.sin(v.t * 2.4f));
+        float sp = !v.hunting() ? 130f : d < LUNGE_RANGE ? LUNGE_SPEED : HUNT_SPEED;
+        sp *= 0.7f + 0.6f * (float) Math.max(0.0, Math.sin(v.t * 2.4f));   // pulses: a jet then a glide
         float k = Math.min(1f, dt * 1.8f);
         v.vx += (dx / d * sp - v.vx) * k;
         v.vy += (dy / d * sp - v.vy) * k;
@@ -687,9 +708,16 @@ final class AquaSim {
         v.y += v.vy * dt;
         v.y = clamp(v.y, H * 0.12f, floor - 80f);
         if (Math.abs(v.vx) > 10f) v.face += (Math.signum(v.vx) - v.face) * Math.min(1f, dt * 3f);
-        if (prey != null && challenge && bd < sq(55f * look + prey.size() * 0.3f)) {
+        if (prey != null && challenge && v.hunting() && bd < sq(55f * look + prey.size() * 0.3f)) {
             prey.alive = false;
+            v.target = null;
+            v.ate++;
             emit(EV_CHOMP, prey.x, prey.y, prey.kind);
+            if (v.ate >= SHADOW_FULL) {   // full: it swims off
+                v.fleeT = 0f;
+                v.vx = (v.x < width / 2 ? -1f : 1f) * 200f;
+                emit(EV_FLEE, v.x, v.y, -1);
+            }
         }
     }
 
