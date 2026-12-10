@@ -67,6 +67,8 @@ final class UiStore {
     boolean saverOn = true;
     /** The screen saver shows the date the photo was taken, small, bottom right. */
     boolean saverDate = true;
+    /** Optional key (no schema bump, default on): the slow zoom of the screen saver goes toward the faces in the photo. */
+    boolean saverFaces = true;
     /** Optional key (no schema bump): tile id kept on by night mode. Empty = guess by name, as before. */
     String nightTile = "";
     /** Optional key, default on: without a charger the screen stays on / shows the saver only if this is off. */
@@ -172,6 +174,7 @@ final class UiStore {
             weatherAt = o.optLong("weatherAt", 0);
             saverOn = o.optBoolean("saverOn", true);
             saverDate = o.optBoolean("saverDate", true);
+            saverFaces = o.optBoolean("saverFaces", true);
             nightTile = o.optString("nightTile", "");
             chargeOnly = o.optBoolean("chargeOnly", true);
             quietOn = o.optBoolean("quietOn", false);
@@ -321,6 +324,7 @@ final class UiStore {
             o.put("weatherAt", weatherAt);
             o.put("saverOn", saverOn);
             o.put("saverDate", saverDate);
+            o.put("saverFaces", saverFaces);
             o.put("nightTile", nightTile);
             o.put("chargeOnly", chargeOnly);
             o.put("quietOn", quietOn);

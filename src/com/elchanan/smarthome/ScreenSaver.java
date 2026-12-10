@@ -90,6 +90,14 @@ final class ScreenSaver extends FrameLayout {
 
     private OnBroken onBroken;
 
+    /** The slow zoom goes toward the faces in the photo (when found); off = the zoom in a random direction. */
+    private volatile boolean faceZoom;
+    /** Face boxes by photo path ({@link FaceFocus#box}; an empty array = no face), so a photo is searched once. */
+    private static final java.util.Map<String, float[]> FACES = java.util.Collections.synchronizedMap(
+            new java.util.LinkedHashMap<String, float[]>(64, 0.75f, true) {
+                @Override protected boolean removeEldestEntry(java.util.Map.Entry<String, float[]> e) { return size() > 500; }
+            });
+
     /** The names of the photos already shown, for the order (a copy; called on the decoder thread). */
     interface ShownNames {
         java.util.Set<String> get();
@@ -341,6 +349,11 @@ final class ScreenSaver extends FrameLayout {
     private String fittedFor = "";
 
     private float newsBaseSp;
+
+    /** Zoom toward the faces in the photos (found on the tablet itself; nothing leaves the device). */
+    void setFaceZoom(boolean on) {
+        faceZoom = on;
+    }
 
     /** Where the photo dates come from (null = no date line). */
     void setPhotoDates(PhotoDates d) {
@@ -598,13 +611,14 @@ final class ScreenSaver extends FrameLayout {
                     else if (f.isFile()) broken.add(f);
                 }
                 final Bitmap b = bm;
+                final float[] box = bm != null && faceZoom ? faces(f, bm) : null;
                 final File shownFile = f;
                 final int size = photos.size();
                 ui.post(() -> {
                     if (onBroken != null) for (File x : broken) onBroken.broken(x);
                     if (!running || gen != generation) return;
                     if (b != null) {
-                        show(b, w, h);
+                        show(b, w, h, box);
                         showPhotoDate(shownFile);
                         if (onShown != null) onShown.shown(shownFile);
                     }
@@ -627,7 +641,41 @@ final class ScreenSaver extends FrameLayout {
         return out;
     }
 
-    private void show(Bitmap b, int w, int h) {
+    /**
+     * The faces in a photo as one box ({@link FaceFocus#box}), or null. Searched on a small copy, since
+     * FaceDetector wants RGB_565 and an even width; a failure (or no native detector) counts as no face.
+     */
+    static float[] faces(File f, Bitmap bm) {
+        String key = f.getPath() + ":" + f.length();
+        float[] known = FACES.get(key);
+        if (known != null) return known.length == 0 ? null : known;
+        float[] box = null;
+        Bitmap small = null, rgb = null;
+        try {
+            int sw = Math.max(2, Math.min(bm.getWidth(), 480) & ~1);
+            int sh = Math.max(1, Math.round(bm.getHeight() * sw / (float) bm.getWidth()));
+            small = Bitmap.createScaledBitmap(bm, sw, sh, true);
+            rgb = small.copy(Bitmap.Config.RGB_565, false);
+            android.media.FaceDetector.Face[] found = new android.media.FaceDetector.Face[6];
+            int n = new android.media.FaceDetector(sw, sh, found.length).findFaces(rgb, found);
+            float[][] rows = new float[n][];
+            android.graphics.PointF mid = new android.graphics.PointF();
+            for (int i = 0; i < n; i++) {
+                found[i].getMidPoint(mid);
+                rows[i] = new float[]{mid.x, mid.y, found[i].eyesDistance(), found[i].confidence()};
+            }
+            box = FaceFocus.box(rows, sw, sh);
+        } catch (Throwable e) {
+            box = null;
+        } finally {
+            if (rgb != null && rgb != small) rgb.recycle();
+            if (small != null && small != bm) small.recycle();
+        }
+        FACES.put(key, box == null ? new float[0] : box);
+        return box;
+    }
+
+    private void show(Bitmap b, int w, int h, float[] faceBox) {
         int in = active < 0 ? 0 : 1 - active;
         ImageView v = layers[in];
         // Close to the screen's shape: fill it. Much taller or wider (e.g. a portrait photo): show it whole.
@@ -644,10 +692,17 @@ final class ScreenSaver extends FrameLayout {
         v.setTranslationX(0);
         v.setTranslationY(0);
         photoBox.bringChildToFront(v);
-        float dx = (Math.random() < 0.5 ? -1 : 1) * w * 0.015f, dy = (Math.random() < 0.5 ? -1 : 1) * h * 0.015f;
+        // Toward the faces: they come to the middle and the zoom grows while they fit. Else a random direction.
+        float[] p = faceBox == null ? new float[]{base, 0, 0, base * FaceFocus.ZOOM,
+                (Math.random() < 0.5 ? -1 : 1) * w * 0.015f, (Math.random() < 0.5 ? -1 : 1) * h * 0.015f}
+                : FaceFocus.plan(w, h, b.getWidth(), b.getHeight(), fit, base, faceBox);
+        v.setScaleX(p[0]);
+        v.setScaleY(p[0]);
+        v.setTranslationX(p[1]);
+        v.setTranslationY(p[2]);
         v.setAlpha(0f);
         v.animate().alpha(1f).setDuration(FADE_MS).start();
-        v.animate().scaleX(base * 1.07f).scaleY(base * 1.07f).translationX(dx).translationY(dy)
+        v.animate().scaleX(p[3]).scaleY(p[3]).translationX(p[4]).translationY(p[5])
                 .setDuration(SLIDE_MS + FADE_MS).setInterpolator(new android.view.animation.LinearInterpolator()).start();
         if (active >= 0) {
             ImageView old = layers[active];

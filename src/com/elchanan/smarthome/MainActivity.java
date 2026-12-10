@@ -614,6 +614,7 @@ public class MainActivity extends Activity {
         saver = new ScreenSaver(this, photos, () -> PhotoFrame.shownCopy(this, PhotoFrame.logFor(prefs)), last);
         saver.setFamily(family());
         saver.setPhotoDates(f -> store.saverDate ? PhotoFrame.takenAt(this, f.getName()) : 0);
+        saver.setFaceZoom(store.saverFaces);
         saver.setOnShown(f -> {
             lastSaverPhoto = f.getName();
             if (PhotoFrame.albumLink(prefs).isEmpty()) {
@@ -5631,6 +5632,11 @@ public class MainActivity extends Activity {
         }), topLp(-1, dp(64), dp(10)));
         box.addView(toggleRow("תאריך התמונה בפינה", store.saverDate, on -> {
             store.saverDate = on;
+            store.save();
+            fillSaverSection(box);
+        }), topLp(-1, dp(64), dp(4)));
+        box.addView(toggleRow("זום לפנים בתמונה", store.saverFaces, on -> {
+            store.saverFaces = on;
             store.save();
             fillSaverSection(box);
         }), topLp(-1, dp(64), dp(4)));
