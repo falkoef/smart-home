@@ -472,6 +472,184 @@ final class AquaArt {
         c.drawCircle(0, 0, 1f, glow);
     }
 
+    // ---------------- coral (a creature on the sand) ----------------
+
+    /**
+     * A living coral in unit space: base at (0,0), up is -y, about 1 tall when full grown. Branches sway,
+     * polyps at the tips open and close. Deterministic from `seed`, no allocation.
+     */
+    void coral(Canvas c, float time, int stage, int seed, float grow, int alpha) {
+        float h = 0.45f + 0.28f * stage;
+        h *= 1f + 0.25f * (float) Math.sin(grow * Math.PI) * grow;
+        int depth = 3 + stage;
+        stroke.setShader(null);
+        coralBranch(c, time, 0f, 0f, -90f, h * 0.42f, depth, seed, 1, alpha);
+        // the base rock
+        fill.setShader(null);
+        fill.setColor(0xFF6E5A4E);
+        fill.setAlpha(alpha);
+        c.drawOval(-0.22f, -0.05f, 0.22f, 0.06f, fill);
+    }
+
+    private static final int[] CORAL_COLORS = {0xFFFF6F7D, 0xFFFFA25C, 0xFFB78CFF};
+
+    private void coralBranch(Canvas c, float time, float x, float y, float ang, float len, int depth, int seed, int path, int alpha) {
+        float sway = (float) Math.sin(time * 1.1f + path * 0.7f + seed) * (6f - depth) * 1.6f;
+        double a = Math.toRadians(ang + sway);
+        float ex = x + (float) Math.cos(a) * len, ey = y + (float) Math.sin(a) * len;
+        int col = CORAL_COLORS[Math.abs(seed) % 3];
+        stroke.setColor(lerpColor(0xFF8A3A4A, col, Math.min(1f, 1.2f - depth * 0.15f)));
+        stroke.setAlpha(alpha);
+        stroke.setStrokeWidth(0.018f * depth + 0.01f);
+        c.drawLine(x, y, ex, ey, stroke);
+        if (depth <= 1) {
+            // a polyp: opens and closes
+            float open = 0.5f + 0.5f * (float) Math.sin(time * 2.2f + path * 1.3f);
+            fill.setShader(null);
+            fill.setColor(lerpColor(col, 0xFFFFFFFF, 0.45f));
+            fill.setAlpha(alpha);
+            c.drawCircle(ex, ey, 0.025f + 0.02f * open, fill);
+            fill.setColor(0xFFFFF4E0);
+            fill.setAlpha((int) (alpha * open));
+            for (int k = 0; k < 5; k++) {
+                double pa = k * Math.PI * 2 / 5 + time;
+                c.drawCircle(ex + (float) Math.cos(pa) * 0.04f * open, ey + (float) Math.sin(pa) * 0.04f * open, 0.008f, fill);
+            }
+            return;
+        }
+        float h1 = hash(seed * 31 + path * 7), h2 = hash(seed * 17 + path * 13);
+        coralBranch(c, time, ex, ey, ang - 16f - h1 * 22f, len * (0.7f + h2 * 0.15f), depth - 1, seed, path * 2, alpha);
+        coralBranch(c, time, ex, ey, ang + 16f + h2 * 22f, len * (0.7f + h1 * 0.15f), depth - 1, seed, path * 2 + 1, alpha);
+    }
+
+    private static float hash(int n) {
+        n = (n << 13) ^ n;
+        return ((n * (n * n * 15731 + 789221) + 1376312589) & 0x7fffffff) / (float) 0x7fffffff;
+    }
+
+    // ---------------- the whirlpool ----------------
+
+    /** The whirlpool in unit space (radius about 1): spiral arms turning, a dark eye, health pips. */
+    void whirl(Canvas c, float time, float spin, float hpFrac, float hit, int alpha) {
+        glow.setShader(inkAura);
+        glow.setAlpha(alpha * 3 / 4);
+        c.drawCircle(0, 0, 1.15f, glow);
+        int arms = 5;
+        for (int k = 0; k < arms; k++) {
+            tmp.rewind();
+            for (int i = 0; i <= 24; i++) {
+                float r = 0.08f + i / 24f * 0.95f;
+                double a = spin + k * Math.PI * 2 / arms + r * 3.2;
+                float px = (float) Math.cos(a) * r, py = (float) Math.sin(a) * r * 0.82f;
+                if (i == 0) tmp.moveTo(px, py);
+                else tmp.lineTo(px, py);
+            }
+            stroke.setShader(null);
+            stroke.setColor(k % 2 == 0 ? 0xFFBFF6FF : 0xFF6FD3E0);
+            stroke.setAlpha((int) (alpha * 0.7f));
+            stroke.setStrokeWidth(0.07f - k * 0.006f);
+            c.drawPath(tmp, stroke);
+        }
+        // the eye
+        fill.setShader(eyeGlow);
+        fill.setAlpha(alpha);
+        c.save();
+        c.scale(0.28f, 0.24f);
+        c.drawCircle(0, 0, 1f, fill);
+        c.restore();
+        fill.setShader(null);
+        fill.setColor(0xFF071A2A);
+        fill.setAlpha(alpha);
+        c.drawOval(-0.12f, -0.1f, 0.12f, 0.1f, fill);
+        fill.setColor(0xFFFFC247);
+        c.drawOval(-0.035f, -0.07f, 0.035f, 0.07f, fill);
+        if (hit > 0f) {
+            fill.setColor(0xFFFFFFFF);
+            fill.setAlpha((int) (alpha * 0.8f * hit));
+            c.drawCircle(0, 0, 0.3f, fill);
+        }
+        if (hpFrac < 1f && hpFrac > 0f) {
+            int pips = 6, on = Math.round(hpFrac * pips);
+            for (int i = 0; i < pips; i++) {
+                double a = Math.PI * (1.2 + 0.6 * i / (pips - 1.0));
+                fill.setColor(i < on ? 0xFF7DF9FF : 0x55FFFFFF);
+                fill.setAlpha(i < on ? alpha : alpha / 3);
+                c.drawCircle((float) Math.cos(a) * 0.55f, (float) Math.sin(a) * 0.55f, 0.035f, fill);
+            }
+        }
+    }
+
+    // ---------------- the treasure chest ----------------
+
+    private final Shader wood = new LinearGradient(0, -0.5f, 0, 0.3f, 0xFF9A5A2C, 0xFF5A3014, Shader.TileMode.CLAMP);
+    private final Shader goldBand = new LinearGradient(0, -0.6f, 0, 0.3f, 0xFFFFE68A, 0xFFB57A00, Shader.TileMode.CLAMP);
+
+    /**
+     * The chest in unit space: bottom centre at (0,0), about 1 wide. lid 0 closed .. 1 open (rotates back);
+     * fill 0..1 piles gold inside; shine 0..1 sends light up out of it.
+     */
+    void chest(Canvas c, float lid, float fill01, float shine, float time, int alpha) {
+        // shadow
+        fill.setShader(null);
+        fill.setColor(0xFF000000);
+        fill.setAlpha(alpha / 4);
+        c.drawOval(-0.6f, -0.05f, 0.6f, 0.08f, fill);
+        // body
+        fill.setShader(wood);
+        fill.setAlpha(alpha);
+        c.drawRect(-0.5f, -0.5f, 0.5f, 0f, fill);
+        // gold heaped inside, seen when the lid opens
+        if (lid > 0.05f && fill01 > 0f) {
+            fill.setShader(goldBand);
+            fill.setAlpha(alpha);
+            float top = -0.5f - 0.18f * fill01;
+            c.drawOval(-0.45f, top, 0.45f, -0.38f, fill);
+        }
+        // bands and lock
+        fill.setShader(goldBand);
+        c.drawRect(-0.5f, -0.5f, -0.4f, 0f, fill);
+        c.drawRect(0.4f, -0.5f, 0.5f, 0f, fill);
+        c.drawRect(-0.5f, -0.28f, 0.5f, -0.22f, fill);
+        // planks
+        stroke.setShader(null);
+        stroke.setColor(0xFF3A1E0A);
+        stroke.setAlpha(alpha / 2);
+        stroke.setStrokeWidth(0.012f);
+        c.drawLine(-0.4f, -0.12f, 0.4f, -0.12f, stroke);
+        c.drawLine(-0.4f, -0.38f, 0.4f, -0.38f, stroke);
+        // light rising out of an open chest
+        if (shine > 0f) {
+            glow.setShader(orbGlow);
+            glow.setAlpha((int) (alpha * shine));
+            c.save();
+            c.translate(0, -0.55f);
+            c.scale(1.4f, 1.1f);
+            c.drawCircle(0, 0, 1f, glow);
+            c.restore();
+        }
+        // lid: hinged at the back top edge, rotates up and back
+        c.save();
+        c.translate(0, -0.5f);
+        c.scale(1f, (float) Math.cos(lid * Math.PI * 0.62));
+        fill.setShader(wood);
+        fill.setAlpha(alpha);
+        tmp.rewind();
+        tmp.moveTo(-0.52f, 0f);
+        tmp.cubicTo(-0.52f, -0.32f, 0.52f, -0.32f, 0.52f, 0f);
+        tmp.close();
+        c.drawPath(tmp, fill);
+        fill.setShader(goldBand);
+        c.drawRect(-0.52f, -0.04f, 0.52f, 0.02f, fill);
+        c.drawRect(-0.06f, -0.24f, 0.06f, 0.02f, fill);
+        c.restore();
+        // lock plate, glinting
+        fill.setShader(goldBand);
+        fill.setAlpha(alpha);
+        c.drawRect(-0.07f, -0.5f, 0.07f, -0.36f, fill);
+        float g = (float) Math.max(0.0, Math.sin(time * 1.7f) - 0.85f) / 0.15f;
+        if (g > 0f) star(c, 0.04f, -0.46f, 0.14f * g, 0xFFFFFFFF, (int) (alpha * g));
+    }
+
     static int lerpColor(int a, int b, float t) {
         return Color.argb(
                 (int) (Color.alpha(a) + (Color.alpha(b) - Color.alpha(a)) * t),

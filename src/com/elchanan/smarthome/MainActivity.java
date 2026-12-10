@@ -207,7 +207,10 @@ public class MainActivity extends Activity {
         hideSaver(false);
         hideGoodnight();
         lockAfterGoodnight = false;
-        if (aquaView != null) aquaView.pause();
+        if (aquaView != null) {
+            aquaView.pause();
+            if (gameOpen) gameSave(aquaView.save());
+        }
         if (aquaSound != null) aquaSound.release();   // audio tracks are a limited resource: made again on the next sound
         super.onPause();
     }
@@ -608,10 +611,9 @@ public class MainActivity extends Activity {
             return;
         }
         if (schoolOpen) closeSchool();   // the saver ends on the dashboard, not on the menu
-        if (trayOpen || gameOpen) {   // the game is kept as it is (paused) and goes on from the tray
-            if (aquaView != null) aquaView.pause();
+        if (trayOpen || gameOpen) {   // the game is saved and left; it goes on from "המשך" on its title
+            removeGame();
             trayOpen = false;
-            gameOpen = false;
             render();
         }
         showSaver();
@@ -679,7 +681,8 @@ public class MainActivity extends Activity {
         } else if (schoolOpen) {
             closeSchool();
         } else if (gameOpen) {
-            closeGame();
+            if (aquaView != null && aquaView.menuOpen()) aquaView.toggleMenu();
+            else closeGame();
         } else if (trayOpen) {
             closeTray();
         } else if (editMode) {
@@ -1037,7 +1040,7 @@ public class MainActivity extends Activity {
         schoolSheet = null;
         calendarOpen = false;
         trayOpen = false;
-        gameOpen = false;
+        removeGame();
         root = newRoot(bgFrom);
 
         LinearLayout page = new LinearLayout(this);
@@ -1220,10 +1223,6 @@ public class MainActivity extends Activity {
         if (cornerGear != null) cornerGear.setVisibility(editMode || schoolOpen || calendarOpen || games ? View.GONE : View.VISIBLE);
         if (cornerCards != null) cornerCards.setVisibility(editMode || schoolOpen || calendarOpen || games ? View.GONE : View.VISIBLE);
         if (cornerVer != null) cornerVer.setVisibility(editMode || games ? View.GONE : View.VISIBLE);
-        if (gameOpen) {
-            buildGame();
-            return;
-        }
         if (trayOpen) {
             buildTray();
             return;
@@ -7052,9 +7051,10 @@ public class MainActivity extends Activity {
     // ---------------- games tray and Falquarium ----------------
     private boolean trayOpen, gameOpen, alertActive;
     private FrameLayout cornerCards;
-    private AquaSim aquaGame;          // the game in progress: kept here, the page is rebuilt every minute
-    private AquaView aquaView;
+    private AquaView aquaView;          // one view and one game for the whole run of the app
     private AquaSound aquaSound;
+    private GameZoom gameFrame;         // the full-screen frame on the decor, while the game is open
+    private View trayGameIcon;          // the game's icon in the tray now on screen (the zoom starts and ends there)
 
     private void openTray() {
         trayOpen = true;
@@ -7067,23 +7067,106 @@ public class MainActivity extends Activity {
         slide(-1, this::render);
     }
 
-    private void openGame() {
+    /** The game opens over everything, full screen, growing out of its icon like an app on a phone. */
+    void openGame() {
+        if (gameOpen) return;
         gameOpen = true;
-        slide(1, this::render);
+        if (aquaSound == null) aquaSound = new AquaSound();
+        if (aquaView == null) aquaView = newGameView();
+        aquaView.setSave(gameLoad());
+        if (aquaView.getParent() instanceof ViewGroup) ((ViewGroup) aquaView.getParent()).removeView(aquaView);
+        gameFrame = new GameZoom(this, new AquaView.Icon());
+        gameFrame.addView(aquaView, new FrameLayout.LayoutParams(-1, -1));
+        ((ViewGroup) getWindow().getDecorView()).addView(gameFrame, new FrameLayout.LayoutParams(-1, -1));
+        alertToFront();
+        gameFrame.open(trayIconRect());
+        gameRun();
     }
 
-    private void closeGame() {
+    /** Back to the tray: the game shrinks into its icon (looked up again, the tray may have been rebuilt). */
+    void closeGame() {
+        if (!gameOpen) return;
+        gameOpen = false;
         if (aquaView != null) {
-            AquaSim g = aquaView.sim();
-            if (g != null) aquaGame = g;
             aquaView.pause();
+            gameSave(aquaView.save());
         }
         if (aquaSound != null) aquaSound.release();
-        gameOpen = false;
-        slide(-1, this::render);
+        final GameZoom f = gameFrame;
+        gameFrame = null;
+        if (f == null) return;
+        f.close(trayIconRect(), () -> {
+            if (f.getParent() instanceof ViewGroup) ((ViewGroup) f.getParent()).removeView(f);
+            f.removeAllViews();
+        });
+        render();
     }
 
-    /** Runs or pauses the tank and the sound: paused off the page, when not resumed, in quiet hours and during an alert. */
+    /** At once, without the zoom (the saver, the dashboard rebuilt): the progress is saved first. */
+    private void removeGame() {
+        if (gameOpen && aquaView != null) {
+            aquaView.pause();
+            gameSave(aquaView.save());
+        }
+        gameOpen = false;
+        if (aquaSound != null) aquaSound.release();
+        if (gameFrame != null) {
+            if (gameFrame.getParent() instanceof ViewGroup) ((ViewGroup) gameFrame.getParent()).removeView(gameFrame);
+            gameFrame.removeAllViews();
+            gameFrame = null;
+        }
+    }
+
+    /** The icon's place on the screen, or null when it is not shown (the zoom then grows from the middle). */
+    private android.graphics.RectF trayIconRect() {
+        View v = trayGameIcon;
+        if (v == null || !v.isAttachedToWindow() || v.getWidth() == 0) return null;
+        int[] at = new int[2];
+        v.getLocationOnScreen(at);
+        return new android.graphics.RectF(at[0], at[1], at[0] + v.getWidth(), at[1] + v.getHeight());
+    }
+
+    private AquaView newGameView() {
+        return new AquaView(this, new AquaView.Host() {
+            @Override public void sfx(int kind) {
+                if (aquaSound != null) aquaSound.play(kind);
+            }
+
+            @Override public boolean dark() {
+                return gameDark();
+            }
+
+            @Override public void exit() {
+                closeGame();
+            }
+
+            @Override public void save(AquaSave sv) {
+                gameSave(sv);
+            }
+
+            @Override public boolean soundOn() {
+                return store.gameSound;
+            }
+
+            @Override public void setSound(boolean on) {
+                store.gameSound = on;
+                store.save();
+                gameRun();
+            }
+        });
+    }
+
+    /** The game's progress has its own prefs file: it is not part of the settings backup. */
+    private AquaSave gameLoad() {
+        return AquaSave.parse(getSharedPreferences(AquaSave.PREFS, MODE_PRIVATE).getString(AquaSave.KEY, null));
+    }
+
+    private void gameSave(AquaSave sv) {
+        if (sv == null) return;
+        getSharedPreferences(AquaSave.PREFS, MODE_PRIVATE).edit().putString(AquaSave.KEY, sv.toJson()).apply();
+    }
+
+    /** Runs or pauses the tank and the sound: paused off the game, when not resumed, in quiet hours and during an alert. */
     private void gameRun() {
         if (aquaSound != null) aquaSound.muted = !store.gameSound || quiet || alertActive;
         if (aquaView == null) return;
@@ -7091,8 +7174,8 @@ public class MainActivity extends Activity {
         else aquaView.pause();
     }
 
-    /** A header like the school menu's: back on the right, the title, and an optional action on the left. */
-    private LinearLayout gameHeader(String titleText, String backDesc, Runnable back, View action) {
+    /** A header like the school menu's: back on the right and the title. */
+    private LinearLayout gameHeader(String titleText, String backDesc, Runnable back) {
         int bh = dp(wide() ? 52 : 46);
         LinearLayout head = new LinearLayout(this);
         head.setGravity(Gravity.CENTER_VERTICAL);
@@ -7108,30 +7191,12 @@ public class MainActivity extends Activity {
         title.setPadding(dp(14), 0, dp(8), 0);
         shadow(title);
         head.addView(title, new LinearLayout.LayoutParams(0, -2, 1));
-        if (action != null) head.addView(action, new LinearLayout.LayoutParams(-2, bh));
         return head;
-    }
-
-    /** "צליל: פועל / כבוי" chip. */
-    private TextView soundChip() {
-        TextView t = Views.text(this, store.gameSound ? "צליל: פועל" : "צליל: כבוי", 15, pal.text, true);
-        t.setGravity(Gravity.CENTER);
-        t.setPadding(dp(16), 0, dp(16), 0);
-        t.setBackground(Glass.chip(pal, dp(22), density()));
-        t.setContentDescription("צליל במשחק");
-        t.setOnClickListener(v -> {
-            store.gameSound = !store.gameSound;
-            store.save();
-            gameRun();
-            render();
-        });
-        return t;
     }
 
     /** The games tray: like an app drawer, a grid of round-cornered icons with their names. One game for now. */
     private void buildTray() {
-        if (aquaView != null) aquaView.pause();
-        content.addView(gameHeader("משחקים", "חזרה לדשבורד", this::closeTray, soundChip()), new LinearLayout.LayoutParams(-1, -2));
+        content.addView(gameHeader("משחקים", "חזרה לדשבורד", this::closeTray), new LinearLayout.LayoutParams(-1, -2));
         FrameLayout panel = new FrameLayout(this);
         panel.setBackground(Glass.card(pal, dp(26), density()));
         LinearLayout.LayoutParams plp = new LinearLayout.LayoutParams(-1, 0, 1);
@@ -7159,6 +7224,7 @@ public class MainActivity extends Activity {
             }
         });
         cell.addView(iv, new LinearLayout.LayoutParams(size, size));
+        trayGameIcon = iv;
         TextView label = Views.text(this, name, 15, pal.text, true);
         label.setGravity(Gravity.CENTER);
         shadow(label);
@@ -7166,41 +7232,10 @@ public class MainActivity extends Activity {
         llp.topMargin = dp(8);
         cell.addView(label, llp);
         cell.setContentDescription(name);
-        cell.setOnClickListener(v -> v.animate().scaleX(0.9f).scaleY(0.9f).setDuration(90).withEndAction(() -> {
-            v.setScaleX(1f);
-            v.setScaleY(1f);
-            open.run();
-        }).start());
+        cell.setOnClickListener(v -> {
+            if (!gameOpen) open.run();   // the zoom itself is the press feedback
+        });
         return cell;
-    }
-
-    /** The game page: the tank fills the page under a small header; the same AquaView (and game) every rebuild. */
-    private void buildGame() {
-        if (aquaSound == null) aquaSound = new AquaSound();
-        content.addView(gameHeader("Falquarium", "חזרה למשחקים", this::closeGame, soundChip()), new LinearLayout.LayoutParams(-1, -2));
-        if (aquaView == null) {
-            aquaView = new AquaView(this, new AquaView.Host() {
-                @Override public void sfx(int kind) {
-                    if (aquaSound != null) aquaSound.play(kind);
-                }
-
-                @Override public boolean dark() {
-                    return gameDark();
-                }
-            });
-            aquaView.setClipToOutline(true);
-            aquaView.setOutlineProvider(new android.view.ViewOutlineProvider() {
-                @Override public void getOutline(View v, android.graphics.Outline o) {
-                    o.setRoundRect(0, 0, v.getWidth(), v.getHeight(), dp(22));
-                }
-            });
-            if (aquaGame != null) aquaView.setSim(aquaGame);
-        }
-        if (aquaView.getParent() instanceof ViewGroup) ((ViewGroup) aquaView.getParent()).removeView(aquaView);
-        LinearLayout.LayoutParams alp = new LinearLayout.LayoutParams(-1, 0, 1);
-        alp.topMargin = dp(10);
-        content.addView(aquaView, alp);
-        gameRun();
     }
 
     /** Dark water for the lantern fish: between sunset and sunrise by the tablet clock. */

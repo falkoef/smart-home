@@ -31,14 +31,35 @@ final class AquaView extends View implements Choreographer.FrameCallback {
     interface Host {
         void sfx(int kind);
         boolean dark();
+        /** The player asked to leave the game (menu "יציאה" or back). */
+        void exit();
+        /** Progress changed: keep it (prefs). */
+        void save(AquaSave save);
+        boolean soundOn();
+        void setSound(boolean on);
     }
+
+    static final int SCR_TITLE = 0, SCR_MAP = 1, SCR_PLAY = 2;
 
     private final Host host;
     private final AquaArt art = new AquaArt();
     private final float dp;
     private AquaSim sim;
-    private boolean title = true;         // the title card with the two modes; an attract tank swims behind it
-    private float titleT, titleOutT = -1f;
+    private AquaSave save = new AquaSave();
+    private int screen = SCR_TITLE;
+    private boolean title = true;         // the title card; an attract tank swims behind it (also behind the map)
+    private float titleT, titleOutT = -1f, mapT, introT = -1f, endT = -1f, saveT;
+    private boolean menu;                 // the pause menu over the game
+    private float menuT;
+    private int world = -1;               // the world the layers were built for
+    private float insetL, insetT, insetR, insetB;
+    private final RectF menuBtn = new RectF(), btnGo = new RectF();
+    private final RectF[] nodes = new RectF[AquaSim.LEVELS.length];
+    private final RectF[] cardBtn = {new RectF(), new RectF(), new RectF(), new RectF()};
+    private int cardN;
+    private final int[] shopItem = new int[AquaSim.ITEMS + 1];   // what each shop button is (-1 = the chest)
+    private int shopN;
+    private float chestLid, chestShine, chestBump;
     private float t;                      // view time, seconds
     private boolean running, frozen;
     private long lastNs;
@@ -62,11 +83,12 @@ final class AquaView extends View implements Choreographer.FrameCallback {
     private static Bitmap causticTile;
 
     // feel
+    private int alarmKind;
     private float shake, flash, alarmT = -1f, buyT = -1f, darkK;
     private float shown;                  // the counter as shown, rolling toward the real money
     private float bump;                   // counter pulse when a coin lands in it
-    private final float[] press = new float[3];
-    private final RectF[] shop = {new RectF(), new RectF(), new RectF()};
+    private final float[] press = new float[AquaSim.ITEMS + 1];
+    private final RectF[] shop = new RectF[AquaSim.ITEMS + 1];
     private final RectF counter = new RectF(), btnCalm = new RectF(), btnHard = new RectF();
     private float[] kelpX;
     private float[] kelpH;
@@ -74,7 +96,8 @@ final class AquaView extends View implements Choreographer.FrameCallback {
 
     // particles (struct of arrays, fixed pool)
     private static final int NP = 420;
-    private static final int BUBBLE = 0, SPARK = 1, CRUMB = 2, INK = 3, RING = 4, GLOW = 5, DROPLET = 6;
+    private static final int BUBBLE = 0, SPARK = 1, CRUMB = 2, INK = 3, RING = 4, GLOW = 5, DROPLET = 6, CONFETTI = 7;
+    private static final int[] CONFETTI_COLORS = {0xFFFFD34D, 0xFFFF6F7D, 0xFF6FE3C8, 0xFFB78CFF, 0xFFFFFFFF};
     private final int[] pk = new int[NP], pc = new int[NP];
     private final float[] px = new float[NP], py = new float[NP], pvx = new float[NP], pvy = new float[NP],
             pl = new float[NP], pm = new float[NP], ps = new float[NP], pr = new float[NP];
@@ -98,18 +121,33 @@ final class AquaView extends View implements Choreographer.FrameCallback {
         text.setTextAlign(Paint.Align.CENTER);
         ray.setXfermode(new PorterDuffXfermode(PorterDuff.Mode.SCREEN));
         caustic.setXfermode(new PorterDuffXfermode(PorterDuff.Mode.SCREEN));
-        setContentDescription("Falquarium: נגיעה במים מפילה מזון, נגיעה במטבע אוספת אותו");
+        setContentDescription("Falquarium: נגיעה במים מפילה מזון, נגיעה במטבע אוספת אותו. כפתור התפריט בפינה העליונה");
+        for (int i = 0; i < shop.length; i++) shop[i] = new RectF();
+        for (int i = 0; i < nodes.length; i++) nodes[i] = new RectF();
     }
 
-    AquaSim sim() { return title ? null : sim; }
-
-    /** Resumes a game kept by the activity (it outlives this view: the page is rebuilt every minute). */
-    void setSim(AquaSim game) {
-        if (game == null) return;
-        sim = game;
-        title = false;
-        shown = game.money;
+    /** The saved progress; a level in progress shows "המשך" on the title. */
+    void setSave(AquaSave sv) {
+        if (sv != null) save = sv;
     }
+
+    AquaSave save() {
+        if (screen == SCR_PLAY && sim != null && !sim.won && !sim.lost) save.game = sim.toJson();
+        return save;
+    }
+
+    int screen() { return screen; }
+    boolean menuOpen() { return menu; }
+
+    /** The floating menu button (and Back while it is open). */
+    void toggleMenu() {
+        if (screen == SCR_TITLE) return;
+        menu = !menu;
+        menuT = 0f;
+        host.sfx(AquaSfx.CLICK);
+    }
+
+    AquaSim sim() { return screen == SCR_PLAY ? sim : null; }
 
     /** Tests: stop the frame loop; time moves only through advance(). */
     void freeze() {
@@ -160,14 +198,28 @@ final class AquaView extends View implements Choreographer.FrameCallback {
         w = nw;
         h = nh;
         if (w <= 0 || h <= 0) return;
-        barH = (int) Math.max(64 * dp, Math.min(96 * dp, h * 0.15f));
-        tankH = h - barH;
+        tankH = h - barHeight();
         s = tankH / AquaSim.H;
         look = Math.max(1f, Math.min(2.6f, (w / 1100f) / s));
         pad = 24 * dp;
         float worldW = w / s;
-        if (sim == null || title) sim = attract(worldW);
-        buildLayers();
+        android.view.WindowInsets wi = getRootWindowInsets();
+        if (wi != null) {
+            insetL = wi.getSystemWindowInsetLeft();
+            insetT = wi.getSystemWindowInsetTop();
+            insetR = wi.getSystemWindowInsetRight();
+            insetB = wi.getSystemWindowInsetBottom();
+            if (android.os.Build.VERSION.SDK_INT >= 28 && wi.getDisplayCutout() != null) {
+                android.view.DisplayCutout dc = wi.getDisplayCutout();
+                insetL = Math.max(insetL, dc.getSafeInsetLeft());
+                insetT = Math.max(insetT, dc.getSafeInsetTop());
+                insetR = Math.max(insetR, dc.getSafeInsetRight());
+                insetB = Math.max(insetB, dc.getSafeInsetBottom());
+            }
+        }
+        if (sim == null || screen != SCR_PLAY) sim = attract(worldW);
+        world = -1;
+        buildLayers(screen == SCR_PLAY ? sim.world() : 0);
         kelpX = new float[]{0.06f, 0.11f, 0.3f, 0.52f, 0.71f, 0.88f, 0.94f};
         kelpH = new float[]{0.42f, 0.3f, 0.22f, 0.34f, 0.26f, 0.48f, 0.33f};
         vignette = new RadialGradient(w / 2f, tankH * 0.45f, Math.max(w, tankH) * 0.75f,
@@ -185,6 +237,18 @@ final class AquaView extends View implements Choreographer.FrameCallback {
         caustic.setShader(causticShader);
     }
 
+    /** The shop is one row, or two on a narrow screen with many items. */
+    private int rows() {
+        int n = sim != null && screen == SCR_PLAY ? sim.lv().items.length + 1 : 3;
+        return w / dp < 620 && n > 4 ? 2 : 1;
+    }
+
+    private int barHeight() {
+        float row = Math.max(60 * dp, Math.min(84 * dp, h * 0.12f));
+        barH = (int) (rows() * row + 6 * dp + insetB);
+        return barH;
+    }
+
     /** Where the mode buttons and the shop buttons are (taps can come before the first draw). */
     private void layoutHud() {
         float size = Math.min(w / 7.5f, tankH * 0.17f);
@@ -194,13 +258,61 @@ final class AquaView extends View implements Choreographer.FrameCallback {
         float rightL = w / 2f + gap / 2f;
         btnCalm.set(rightL, by, rightL + bw, by + bh);           // RTL: calm on the right
         btnHard.set(w / 2f - gap / 2f - bw, by, w / 2f - gap / 2f, by + bh);
-        float sg = 10 * dp, sw = Math.min(260 * dp, (w - sg * 4) / 3f);
-        float x0 = (w + sw * 3 + sg * 2) / 2f;   // RTL: the first item on the right
-        for (int i = 0; i < 3; i++) {
-            float right = x0 - i * (sw + sg);
-            shop[i].set(right - sw, tankH + 8 * dp, right, h - 8 * dp);
+        btnGo.set(w / 2f - bw / 2f, by - bh - gap, w / 2f + bw / 2f, by - gap);   // "המשך" above the modes
+        if (save.game != null) {   // with a game to continue the logo moves up a little
+            btnCalm.offset(0, gap * 0.5f);
+            btnHard.offset(0, gap * 0.5f);
+        }
+        // the shop: the chest first (right), then the level's items
+        shopN = 0;
+        shopItem[shopN++] = -1;
+        if (sim != null && screen == SCR_PLAY) for (int it : sim.lv().items) shopItem[shopN++] = it;
+        int rows = rows();
+        int perRow = (shopN + rows - 1) / rows;
+        float sg = 8 * dp;
+        float avail = w - insetL - insetR - 16 * dp;
+        float sw = Math.min(250 * dp, (avail - sg * (perRow - 1)) / perRow);
+        float rowH = (barH - insetB - 6 * dp) / rows;
+        for (int i = 0; i < shopN; i++) {
+            int r = i / perRow, k = i % perRow;
+            int inRow = Math.min(perRow, shopN - r * perRow);
+            float x0 = insetL + (avail + 16 * dp + sw * inRow + sg * (inRow - 1)) / 2f;   // RTL: from the right
+            float right = x0 - k * (sw + sg);
+            float top = tankH + 6 * dp + r * rowH;
+            shop[i].set(right - sw, top, right, top + rowH - 6 * dp);
+        }
+        menuBtn.set(w - insetR - 14 * dp - 52 * dp, insetT + 14 * dp, w - insetR - 14 * dp, insetT + 14 * dp + 52 * dp);
+        // the map: three worlds side by side (wide) or one under the other (narrow)
+        boolean wideMap = w > h;
+        float mt = insetT + Math.max(70 * dp, h * 0.16f), mb = h - insetB - 20 * dp;
+        float ml = insetL + 20 * dp, mr = w - insetR - 20 * dp;
+        for (int wd = 0; wd < 3; wd++) {
+            RectF card = new RectF();
+            if (wideMap) {
+                float cw = (mr - ml - 2 * 16 * dp) / 3f;
+                float right = mr - wd * (cw + 16 * dp);   // RTL: the first world on the right
+                card.set(right - cw, mt, right, mb);
+            } else {
+                float ch = (mb - mt - 2 * 14 * dp) / 3f;
+                card.set(ml, mt + wd * (ch + 14 * dp), mr, mt + wd * (ch + 14 * dp) + ch);
+            }
+            worldCard[wd] = card;
+            float nr = Math.min(card.width() / 8f, card.height() / (wideMap ? 7f : 3.2f));
+            nr = Math.min(nr, 40 * dp);
+            for (int k = 0; k < 3; k++) {
+                float cx, ny;
+                if (wideMap) {
+                    cx = card.centerX() + (k == 1 ? -1 : 1) * card.width() * 0.16f;
+                    ny = card.top + card.height() * (0.38f + 0.21f * k);
+                } else {
+                    cx = card.right - card.width() * (0.2f + 0.3f * k);
+                    ny = card.top + card.height() * (0.62f + (k == 1 ? -0.1f : 0.08f));
+                }
+                nodes[wd * 3 + k].set(cx - nr, ny - nr, cx + nr, ny + nr);
+            }
         }
     }
+    private final RectF[] worldCard = new RectF[3];
 
     private AquaSim attract(float worldW) {
         AquaSim a = new AquaSim(worldW, 11);
@@ -215,33 +327,93 @@ final class AquaView extends View implements Choreographer.FrameCallback {
         return a;
     }
 
-    /** Starts a game in the chosen mode (also used by the video test). */
+    /** Title buttons: a mode opens the map (also used by the tests). */
     void startGame(boolean challenge) {
-        AquaSim g = new AquaSim(w / s, 42);
-        g.challenge = challenge;
-        g.look = look;
-        g.addFish(AquaSim.ZARZIR, g.width * 0.35f, AquaSim.H * 0.45f);
-        g.addFish(AquaSim.ZARZIR, g.width * 0.62f, AquaSim.H * 0.55f);
+        save.challenge = challenge;
+        host.save(save);
+        openMap();
+    }
+
+    void openMap() {
+        if (screen == SCR_PLAY && sim != null && !sim.won && !sim.lost) save.game = sim.toJson();
+        screen = SCR_MAP;
+        title = true;
+        titleOutT = -1f;
+        menu = false;
+        endT = -1f;
+        mapT = 0f;
+        if (sim == null || sim.level >= 0 && !(sim.money == 0 && sim.chest == 0)) sim = attract(w / s);
+        if (world != 0) buildLayers(0);
+        host.sfx(AquaSfx.CLICK);
+    }
+
+    /** Starts level `i` (0-based) in the saved mode. */
+    void startLevel(int i) {
+        sim = AquaSim.start(w / s, 42 + i, save.challenge, i, look);
+        save.game = sim.toJson();
+        host.save(save);
+        beginPlay();
+    }
+
+    /** Back to the level kept in the save ("המשך"). */
+    boolean resumeSaved() {
+        if (save.game == null) return false;
+        AquaSim g = AquaSim.fromJson(save.game, w / s, look, 77);
+        if (g == null) {
+            save.game = null;
+            return false;
+        }
         sim = g;
-        shown = g.money;
-        titleOutT = 0f;
+        beginPlay();
+        return true;
+    }
+
+    private void beginPlay() {
+        screen = SCR_PLAY;
+        title = false;
+        menu = false;
+        endT = sim.won || sim.lost ? 0f : -1f;
+        introT = 0f;
+        shown = sim.money;
+        chestLid = 0f;
+        chestShine = 0f;
+        pn = 0;
+        tankH = h - barHeight();
+        s = tankH / AquaSim.H;
+        layoutHud();
+        buildLayers(sim.world());
         host.sfx(AquaSfx.START);
         for (int i = 0; i < 40; i++) spawn(BUBBLE, fx.nextFloat() * w, tankH * (0.6f + fx.nextFloat() * 0.4f), 0, -60 * dp - fx.nextFloat() * 80 * dp, 2.5f, (3 + fx.nextFloat() * 6) * dp, 0);
     }
 
-    boolean onTitle() { return title; }
+    boolean onTitle() { return screen != SCR_PLAY; }
 
-    private void buildLayers() {
+    // the three worlds' colours: water (4), sand (3), warm light, kelp back/front, coral pair
+    private static final int[][] WATER = {
+            {0xFF6FD3CF, 0xFF2A93A8, 0xFF125C78, 0xFF0A3550},
+            {0xFF8AD8EC, 0xFF3D9ECF, 0xFF20609E, 0xFF1A3C70},
+            {0xFF2D6690, 0xFF17426C, 0xFF0B2244, 0xFF040C1E}};
+    private static final int[][] SAND = {
+            {0xFFF2D6A2, 0xFFD3AE76, 0xFF9C7446},
+            {0xFFF7DEC8, 0xFFE2B496, 0xFFA87A5E},
+            {0xFF7A8496, 0xFF545E70, 0xFF2C3444}};
+    private static final int[] LIGHT = {0x66FFD7A0, 0x66FFC0D8, 0x2A7DF9FF};
+    private static final int[][] KELP = {{0xFF2E6B3E, 0xFF4E9A45}, {0xFF2E6B5E, 0xFF52A88C}, {0xFF1E4656, 0xFF2E6E7A}};
+    private static final int[][] REEF = {{0xFFFF8A7A, 0xFFFFB35C}, {0xFFFF7AB8, 0xFFB78CFF}, {0xFF5BC8D8, 0xFF7D6BE0}};
+
+    private void buildLayers(int wd) {
+        if (wd == world && far != null) return;
+        world = wd;
         int bw = w + (int) (2 * pad);
         Random rnd = new Random(3);
         far = Bitmap.createBitmap(bw, tankH, Bitmap.Config.ARGB_8888);
         Canvas c = new Canvas(far);
         Paint g = new Paint(Paint.ANTI_ALIAS_FLAG);
-        g.setShader(new LinearGradient(0, 0, 0, tankH, new int[]{0xFF6FD3CF, 0xFF2A93A8, 0xFF125C78, 0xFF0A3550},
+        g.setShader(new LinearGradient(0, 0, 0, tankH, WATER[wd],
                 new float[]{0f, 0.3f, 0.7f, 1f}, Shader.TileMode.CLAMP));
         c.drawRect(0, 0, bw, tankH, g);
         // warm light from the upper left (the app's warm-glass mood)
-        g.setShader(new RadialGradient(bw * 0.22f, -tankH * 0.1f, tankH * 0.9f, 0x66FFD7A0, 0x00FFD7A0, Shader.TileMode.CLAMP));
+        g.setShader(new RadialGradient(bw * 0.22f, -tankH * 0.1f, tankH * 0.9f, LIGHT[wd], LIGHT[wd] & 0x00FFFFFF, Shader.TileMode.CLAMP));
         c.drawRect(0, 0, bw, tankH, g);
         // far ridge and arches
         g.setShader(null);
@@ -291,7 +463,7 @@ final class AquaView extends View implements Choreographer.FrameCallback {
             c.drawPath(k, g);
             g.setStyle(Paint.Style.FILL);
             // a coral fan on some rocks
-            if (i % 2 == 0) coral(c, g, rnd, cx + rw * 0.1f, base - rh * 0.95f, rw * 0.9f, i == 0 ? 0xFFFF8A7A : 0xFFFFB35C);
+            if (i % 2 == 0 || wd == 1) coral(c, g, rnd, cx + rw * 0.1f, base - rh * 0.95f, rw * 0.9f, REEF[wd][i % 2]);
         }
         sand = Bitmap.createBitmap(bw, tankH, Bitmap.Config.ARGB_8888);
         c = new Canvas(sand);
@@ -301,7 +473,7 @@ final class AquaView extends View implements Choreographer.FrameCallback {
         for (int x = 0; x <= bw; x += 6) sp.lineTo(x, top - 6 * dp + 7 * dp * (float) Math.sin(x * 0.012f) + 4 * dp * (float) Math.sin(x * 0.031f));
         sp.lineTo(bw, tankH);
         sp.close();
-        g.setShader(new LinearGradient(0, top - 12 * dp, 0, tankH, new int[]{0xFFF2D6A2, 0xFFD3AE76, 0xFF9C7446},
+        g.setShader(new LinearGradient(0, top - 12 * dp, 0, tankH, SAND[wd],
                 new float[]{0f, 0.4f, 1f}, Shader.TileMode.CLAMP));
         c.drawPath(sp, g);
         g.setShader(null);
@@ -402,18 +574,38 @@ final class AquaView extends View implements Choreographer.FrameCallback {
         invalidate();
         t += dt;
         if (w == 0) return;
-        if (title) titleT += dt;
-        if (titleOutT >= 0f) {
-            titleOutT += dt;
-            if (titleOutT > 0.7f) {
-                titleOutT = -1f;
-                title = false;
-            }
+        if (screen == SCR_TITLE) titleT += dt;
+        if (screen == SCR_MAP) mapT += dt;
+        if (menu) menuT += dt;
+        if (introT >= 0f) {
+            introT += dt;
+            if (introT > 2.6f) introT = -1f;
         }
         boolean dk = host.dark();
-        darkK += ((dk ? 1f : 0f) - darkK) * Math.min(1f, dt * 0.8f);
+        float base = screen == SCR_PLAY && sim.world() == 2 ? 0.55f : 0f;   // the deep is always dim
+        darkK += (Math.max(base, dk ? 1f : 0f) - darkK) * Math.min(1f, dt * 0.8f);
         sim.dark = dk;
-        sim.step(dt);
+        if (!menu) sim.step(dt);
+        if (endT >= 0f) endT += dt;
+        // the chest: opens at the end, bumps on a deposit
+        float lidTo = screen == SCR_PLAY && sim.won ? 1f : 0f;
+        chestLid += (lidTo - chestLid) * Math.min(1f, dt * 3f);
+        chestShine += ((screen == SCR_PLAY && sim.won ? 1f : 0f) - chestShine) * Math.min(1f, dt * 2f);
+        chestBump = Math.max(0f, chestBump - dt * 3f);
+        if (screen == SCR_PLAY && sim.won && endT >= 0f && endT < 2.2f && fx.nextFloat() < 0.7f) {   // a fountain of gold and confetti
+            float cx = sim.chestX() * s, cy = (sim.chestY() - 50f) * s;
+            spawn(SPARK, cx, cy, (fx.nextFloat() - 0.5f) * 260 * dp, -(220 + fx.nextFloat() * 260) * dp, 1.4f, (5 + fx.nextFloat() * 6) * dp, 0xFFFFE07A);
+            spawn(CONFETTI, fx.nextFloat() * w, -10 * dp, (fx.nextFloat() - 0.5f) * 60 * dp, (80 + fx.nextFloat() * 90) * dp, 4f, (5 + fx.nextFloat() * 5) * dp,
+                    CONFETTI_COLORS[fx.nextInt(CONFETTI_COLORS.length)]);
+        }
+        if (screen == SCR_PLAY && !sim.won && !sim.lost) {
+            saveT += dt;
+            if (saveT > 10f) {   // autosave
+                saveT = 0f;
+                save.game = sim.toJson();
+                host.save(save);
+            }
+        }
         drainEvents();
         shake = Math.max(0f, shake - dt * 3f);
         flash = Math.max(0f, flash - dt * 3f);
@@ -426,8 +618,8 @@ final class AquaView extends View implements Choreographer.FrameCallback {
             buyT += dt;
             if (buyT > 1f) buyT = -1f;
         }
-        for (int i = 0; i < 3; i++) press[i] = Math.max(0f, press[i] - dt * 4f);
-        if (!title) shown += (sim.money - shown) * Math.min(1f, dt * 7f);
+        for (int i = 0; i < press.length; i++) press[i] = Math.max(0f, press[i] - dt * 4f);
+        if (screen == SCR_PLAY) shown += (sim.money - shown) * Math.min(1f, dt * 7f);
         // ambient bubbles from the sand and the kelp roots
         bubbleT -= dt;
         if (bubbleT <= 0f) {
@@ -466,6 +658,10 @@ final class AquaView extends View implements Choreographer.FrameCallback {
                 case CRUMB:
                     pvy[i] += 60 * dp * dt;
                     break;
+                case CONFETTI:
+                    pvx[i] = (float) Math.sin(pl[i] * 3f + pr[i]) * 50 * dp;
+                    pr[i] += dt * 5f;
+                    break;
                 case INK:
                     pvx[i] *= 1f - dt * 1.5f;
                     pvy[i] *= 1f - dt * 1.5f;
@@ -483,8 +679,13 @@ final class AquaView extends View implements Choreographer.FrameCallback {
             fl[i] += dt;
             if (fl[i] >= 0.6f) {
                 fon[i] = false;
-                bump = 1f;
-                burst(SPARK, counter.left + counter.height() / 2, counter.centerY(), 5, 0xFFFFE07A);
+                if (fchest[i]) {
+                    chestBump = 1f;
+                    burst(SPARK, sim.chestX() * s, (sim.chestY() - 60f) * s, 3, 0xFFFFE07A);
+                } else {
+                    bump = 1f;
+                    burst(SPARK, counter.left + counter.height() / 2, counter.centerY(), 5, 0xFFFFE07A);
+                }
             }
         }
     }
@@ -527,6 +728,7 @@ final class AquaView extends View implements Choreographer.FrameCallback {
                     break;
                 case AquaSim.EV_ALARM:
                     alarmT = 0f;
+                    alarmKind = e.value;
                     break;
                 case AquaSim.EV_HIT:
                     shake = Math.max(shake, 0.5f);
@@ -549,6 +751,31 @@ final class AquaView extends View implements Choreographer.FrameCallback {
                 case AquaSim.EV_DENY:
                     if (e.y >= AquaSim.H) break;
                     spawn(RING, x, y, 0, 0, 0.3f, 18 * dp, 0xCCFF6060);
+                    break;
+                case AquaSim.EV_DEPOSIT:
+                    chestBump = 1f;
+                    for (int k = 0; k < Math.min(8, 2 + e.value / 40); k++) flyCoin(counter.left + counter.height() / 2, counter.centerY(), AquaSim.GOLD, k * 0.06f);
+                    break;
+                case AquaSim.EV_WIN:
+                    endT = 0f;
+                    flash = 0.8f;
+                    shake = 0.6f;
+                    burst(RING, x, y - 30 * dp, 3, 0xFFFFE07A);
+                    save.won(sim.level);
+                    save.game = null;
+                    host.save(save);
+                    break;
+                case AquaSim.EV_LOSE:
+                    endT = 0f;
+                    save.game = null;
+                    host.save(save);
+                    break;
+                case AquaSim.EV_CORAL:
+                    burst(RING, x, y, 2, 0xFFFFC0D0);
+                    for (int k = 0; k < 12; k++) spawn(BUBBLE, x + (fx.nextFloat() - 0.5f) * 60 * dp, y, 0, -(60 + fx.nextFloat() * 60) * dp, 2f, (2 + fx.nextFloat() * 4) * dp, 0);
+                    break;
+                case AquaSim.EV_SWIRL:
+                    burst(SPARK, x, y, 5, 0xFFBFF6FF);
                     break;
                 default:
                     break;
@@ -626,16 +853,23 @@ final class AquaView extends View implements Choreographer.FrameCallback {
     }
 
     private void flyCoin(float x, float y, int kind) {
+        flyCoin(x, y, kind, -1f);
+    }
+
+    /** A coin flying to the counter (delay < 0) or from the counter into the chest (delay >= 0: starts that much later). */
+    private void flyCoin(float x, float y, int kind, float delay) {
         for (int i = 0; i < NF; i++) {
             if (fon[i]) continue;
             fon[i] = true;
             fx0[i] = x;
             fy0[i] = y;
-            fl[i] = 0f;
+            fl[i] = delay >= 0f ? -delay : 0f;
             fk[i] = kind;
+            fchest[i] = delay >= 0f;
             return;
         }
     }
+    private final boolean[] fchest = new boolean[NF];
 
     // ---------------- input ----------------
 
@@ -647,28 +881,86 @@ final class AquaView extends View implements Choreographer.FrameCallback {
 
     /** A tap in view pixels (the video test calls this too). */
     void tapAt(float x, float y) {
-        if (title) {
-            if (titleOutT >= 0f) return;
-            if (btnCalm.contains(x, y)) startGame(false);
+        if (screen == SCR_TITLE) {
+            if (save.game != null && btnGo.contains(x, y)) {
+                if (!resumeSaved()) layoutHud();
+            } else if (btnCalm.contains(x, y)) startGame(false);
             else if (btnHard.contains(x, y)) startGame(true);
             return;
         }
-        for (int i = 0; i < 3; i++) {
+        if (menuBtn.contains(x, y) && endT < 0f) {
+            toggleMenu();
+            return;
+        }
+        if (menu) {
+            int b = cardHit(x, y);
+            if (b == 0) toggleMenu();
+            else if (b == 1) openMap();
+            else if (b == 2) {
+                host.setSound(!host.soundOn());
+                host.sfx(AquaSfx.CLICK);
+            } else if (b == 3) host.exit();
+            return;
+        }
+        if (screen == SCR_MAP) {
+            for (int i = 0; i < nodes.length; i++) {
+                if (nodes[i].contains(x, y)) {
+                    if (i < save.unlocked()) startLevel(i);
+                    else host.sfx(AquaSfx.DENY);
+                    return;
+                }
+            }
+            return;
+        }
+        if (endT >= 0f) {   // the end card
+            if (endT < 1.2f) return;
+            int b = cardHit(x, y);
+            if (b < 0) return;
+            if (sim.won) {
+                boolean last = sim.level >= AquaSim.LEVELS.length - 1;
+                if (b == 0 && !last) startLevel(sim.level + 1);
+                else openMap();
+            } else {
+                if (b == 0) startLevel(sim.level);
+                else openMap();
+            }
+            return;
+        }
+        for (int i = 0; i < shopN; i++) {
             if (shop[i].contains(x, y)) {
                 press[i] = 1f;
-                int item = i == 0 ? AquaSim.BUY_ZARZIR : i == 1 ? AquaSim.BUY_LANTERN : AquaSim.BUY_FOOD;
-                sim.buy(item);
-                if (item == AquaSim.BUY_FOOD) burst(SPARK, shop[i].centerX(), shop[i].centerY(), 10, 0xFFFFE07A);
+                int item = shopItem[i];
+                if (item < 0) sim.deposit();
+                else if (sim.buy(item) && item != AquaSim.BUY_ZARZIR && item != AquaSim.BUY_LANTERN) {
+                    burst(SPARK, shop[i].centerX(), shop[i].centerY(), 10, 0xFFFFE07A);
+                }
                 return;
             }
         }
         if (y < tankH) sim.tap(x / s, y / s);
     }
 
+    private int cardHit(float x, float y) {
+        for (int i = 0; i < cardN; i++) if (cardBtn[i].contains(x, y)) {
+            host.sfx(AquaSfx.CLICK);
+            return i;
+        }
+        return -1;
+    }
+
     /** Screen position of a world point (tests aim their taps with it). */
     float screenX(float wx) { return wx * s; }
     float screenY(float wy) { return wy * s; }
     RectF shopRect(int i) { return shop[i]; }
+    /** The shop button for an item (or -1 for the chest), for the tests. */
+    RectF shopFor(int item) {
+        for (int i = 0; i < shopN; i++) if (shopItem[i] == item) return shop[i];
+        return null;
+    }
+    RectF nodeRect(int level) { return nodes[level]; }
+    RectF menuRect() { return menuBtn; }
+    RectF cardRect(int i) { return cardBtn[i]; }
+    RectF goRect() { return btnGo; }
     RectF calmRect() { return btnCalm; }
     RectF hardRect() { return btnHard; }
 
@@ -690,6 +982,8 @@ final class AquaView extends View implements Choreographer.FrameCallback {
         c.drawBitmap(sand, -pad + sway * 20 * dp, 0, bmp);
         drawCaustics(c);
         drawKelp(c, true);
+        drawCorals(c);
+        if (screen == SCR_PLAY) drawChest(c);
         drawPellets(c);
         drawCoins(c);
         drawFish(c);
@@ -716,13 +1010,19 @@ final class AquaView extends View implements Choreographer.FrameCallback {
         }
         c.restore();
         drawFloatTexts(c);
-        if (!title || titleOutT >= 0f) {
+        if (screen == SCR_PLAY) {
             drawBar(c);
             drawCounter(c);
             drawFlyingCoins(c);
+            if (alarmT >= 0f) drawAlarmBanner(c);
+            if (introT >= 0f) drawIntro(c);
+            drawConfettiTop(c);
+            if (endT >= 0f) drawEnd(c);
         }
-        if (alarmT >= 0f) drawAlarmBanner(c);
-        if (title) drawTitle(c);
+        if (screen == SCR_TITLE) drawTitle(c);
+        if (screen == SCR_MAP) drawMap(c);
+        if (screen != SCR_TITLE && endT < 0f) drawMenuButton(c);
+        if (menu) drawMenu(c);
     }
 
     private void drawRays(Canvas c) {
@@ -817,7 +1117,7 @@ final class AquaView extends View implements Choreographer.FrameCallback {
             for (int i = n; i >= 0; i--) path.lineTo(rx[i], ry[i]);
             path.close();
             p.setShader(null);
-            p.setColor(isBack ? 0xFF2E6B3E : 0xFF4E9A45);
+            p.setColor(KELP[Math.max(0, world)][isBack ? 0 : 1]);
             p.setAlpha(isBack ? 210 : 235);
             c.drawPath(path, p);
             // midrib highlight
@@ -955,6 +1255,15 @@ final class AquaView extends View implements Choreographer.FrameCallback {
         int a = (int) (255 * in * (1f - flee));
         float hit = v.hitT >= 0f ? 1f - v.hitT / 0.35f : 0f;
         float squash = hit * (float) Math.cos(v.hitT * 30f);
+        if (v.kind == AquaSim.WHIRL) {
+            c.save();
+            c.translate(v.x * s, v.y * s);
+            float ws = size * 1.6f * (1f - flee) * (0.3f + 0.7f * in);
+            c.scale(ws, ws);
+            art.whirl(c, t, v.spin, v.hp / (float) v.maxHp, hit, a);
+            c.restore();
+            return;
+        }
         c.save();
         c.translate(v.x * s, v.y * s);
         c.rotate(flee * 540f);
@@ -969,6 +1278,8 @@ final class AquaView extends View implements Choreographer.FrameCallback {
         for (int i = 0; i < pn; i++) {
             float life = pl[i] / pm[i];
             switch (pk[i]) {
+                case CONFETTI:
+                    break;   // drawn above the HUD (drawConfettiTop)
                 case BUBBLE: {
                     int a = (int) (200 * Math.min(1f, (1f - life) * 3f) * Math.min(1f, pl[i] * 4f));
                     p.setShader(null);
@@ -1102,13 +1413,12 @@ final class AquaView extends View implements Choreographer.FrameCallback {
         text.setAlpha((int) (255 * (1f - out)));
         text.setTextSize(34 * dp * throb);
         text.setLetterSpacing(0.08f * (1f - e));
-        c.drawText("פולש בדרך!", w / 2f, cy + 12 * dp * throb, text);
+        c.drawText(alarmKind == AquaSim.WHIRL ? "מערבולת!" : "פולש בדרך!", w / 2f, cy + 12 * dp * throb, text);
         text.setLetterSpacing(0f);
     }
 
     private void drawBar(Canvas c) {
-        float out = title ? 1f - Math.min(1f, titleOutT / 0.6f) : 0f;   // slides up as the game starts
-        float slide = out * barH;
+        float slide = introT >= 0f ? barH * (float) Math.pow(Math.max(0f, 1f - introT / 0.6f), 3) : 0f;   // slides up as a level starts
         c.save();
         c.translate(0, slide);
         p.setShader(barShader);
@@ -1117,15 +1427,13 @@ final class AquaView extends View implements Choreographer.FrameCallback {
         p.setShader(null);
         p.setColor(0x55FFFFFF);
         c.drawRect(0, tankH, w, tankH + 1.5f * dp, p);
-        for (int i = 0; i < 3; i++) {
-            int item = i == 0 ? AquaSim.BUY_ZARZIR : i == 1 ? AquaSim.BUY_LANTERN : AquaSim.BUY_FOOD;
-            drawShopButton(c, i, item, shop[i].left, shop[i].top, shop[i].right, shop[i].bottom);
-        }
+        for (int i = 0; i < shopN; i++) drawShopButton(c, i, shopItem[i], shop[i].left, shop[i].top, shop[i].right, shop[i].bottom);
         c.restore();
     }
 
     private void drawShopButton(Canvas c, int i, int item, float l, float tp, float rt, float bt) {
-        boolean can = sim.canBuy(item);
+        boolean isChest = item < 0;
+        boolean can = isChest ? sim.money > 0 && !sim.won : sim.canBuy(item);
         float pr = press[i];
         float sc = 1f - 0.08f * (float) Math.sin(pr * Math.PI);
         float cx = (l + rt) / 2f, cy = (tp + bt) / 2f;
@@ -1134,8 +1442,16 @@ final class AquaView extends View implements Choreographer.FrameCallback {
         int a = can ? 255 : 120;
         r.set(l, tp, rt, bt);
         p.setShader(null);
-        p.setColor(can ? 0x33FFFFFF : 0x18FFFFFF);
+        p.setColor(isChest ? 0x40FFC247 : can ? 0x33FFFFFF : 0x18FFFFFF);
         c.drawRoundRect(r, 16 * dp, 16 * dp, p);
+        if (isChest) {   // the chest's progress fills the button from the right
+            float k = Math.min(1f, sim.chest / (float) sim.goal());
+            c.save();
+            c.clipRect(rt - (rt - l) * k, tp, rt, bt);
+            p.setColor(0x66FFC247);
+            c.drawRoundRect(r, 16 * dp, 16 * dp, p);
+            c.restore();
+        }
         p.setStyle(Paint.Style.STROKE);
         p.setStrokeWidth(1.4f * dp);
         p.setColor(can ? 0x88FFE3A0 : 0x33FFFFFF);
@@ -1158,28 +1474,22 @@ final class AquaView extends View implements Choreographer.FrameCallback {
         }
         float bh = bt - tp;
         float icon = Math.min(bh * 0.62f, (rt - l) * 0.24f);   // narrow buttons (phone): a smaller icon, room for the text
-        // icon on the right (RTL), text to its left
         float ix = rt - icon * 0.75f - 6 * dp, iy = cy;
         c.save();
         c.translate(ix, iy);
-        if (item == AquaSim.BUY_FOOD) {
-            for (int k = 0; k < 3; k++) {
-                c.save();
-                c.translate((k - 1) * icon * 0.22f, (k == 1 ? -1 : 1) * icon * 0.12f);
-                c.scale(icon * 0.13f, icon * 0.13f);
-                art.pellet(c, a);
-                c.restore();
-            }
-        } else {
-            float bob = (float) Math.sin(t * 2f + i) * 2 * dp;
-            c.translate(0, bob);
-            c.scale(-icon, icon);   // facing left, toward the label
-            if (item == AquaSim.BUY_LANTERN) art.lantern(c, t * 5f, 40f, 0f, 0f, 0f, 1f, 0f, 0.6f, t, a);
-            else art.zarzir(c, t * 6f, 60f, 0f, 0f, 0f, 1f, 0f, a);
-        }
+        drawItemIcon(c, item, icon, a, i);
         c.restore();
-        String name = item == AquaSim.BUY_ZARZIR ? "זרזיר" : item == AquaSim.BUY_LANTERN ? "דג-מנורה"
-                : "מזון \u2066" + sim.food + "/" + AquaSim.FOOD_MAX + "\u2069";
+        String name, price;
+        if (isChest) {
+            name = "לתיבה";
+            price = "\u2066" + sim.chest + "/" + sim.goal() + "\u2069";
+        } else {
+            name = AquaSim.ITEM_NAME[item];
+            if (item == AquaSim.BUY_FOOD) name += " \u2066" + sim.food + "/" + AquaSim.FOOD_MAX + "\u2069";
+            if (item == AquaSim.BUY_NET) name += " \u2066" + sim.net + "/" + AquaSim.NET_MAX + "\u2069";
+            price = sim.maxed(item) ? (item == AquaSim.BUY_ZARZIR || item == AquaSim.BUY_LANTERN ? "האקווריום מלא" : item == AquaSim.BUY_CURRENT ? "פועל" : "מקסימום")
+                    : "\u2066" + sim.price(item) + "\u2069 ●";
+        }
         float room = (rt - l) - icon * 1.5f - 18 * dp;
         float tx0 = l + 8 * dp + room / 2f;
         text.setShader(null);
@@ -1192,16 +1502,91 @@ final class AquaView extends View implements Choreographer.FrameCallback {
         text.setColor(0xFFFFD66B);
         text.setAlpha(a);
         text.setTextSize(Math.min(16 * dp, bh * 0.24f));
-        String price0 = item == AquaSim.BUY_FOOD && sim.food >= AquaSim.FOOD_MAX ? "מקסימום" : AquaSim.PRICE[item] + " ●";
-        while (text.getTextSize() > 9 * dp && text.measureText(price0) > room) text.setTextSize(text.getTextSize() * 0.92f);
-        String price = item == AquaSim.BUY_FOOD && sim.food >= AquaSim.FOOD_MAX ? "מקסימום" : "⁦" + AquaSim.PRICE[item] + "⁩ ●";
+        while (text.getTextSize() > 8 * dp && text.measureText(price) > room) text.setTextSize(text.getTextSize() * 0.92f);
         c.drawText(price, tx0, cy + bh * 0.28f, text);
         c.restore();
     }
 
+    /** The little picture on a shop button, centred at (0,0), about `size` across. */
+    private void drawItemIcon(Canvas c, int item, float size, int a, int i) {
+        float bob = (float) Math.sin(t * 2f + i) * 2 * dp;
+        switch (item) {
+            case -1:
+                c.translate(0, size * 0.38f + (chestBump > 0f ? -chestBump * 4 * dp : 0f));
+                c.scale(size * 0.85f, size * 0.85f);
+                art.chest(c, 0f, 0f, 0f, t, a);
+                break;
+            case AquaSim.BUY_FOOD:
+                for (int k = 0; k < 3; k++) {
+                    c.save();
+                    c.translate((k - 1) * size * 0.22f, (k == 1 ? -1 : 1) * size * 0.12f);
+                    c.scale(size * 0.13f, size * 0.13f);
+                    art.pellet(c, a);
+                    c.restore();
+                }
+                break;
+            case AquaSim.BUY_CORAL:
+                c.translate(0, size * 0.45f);
+                c.scale(size * 0.9f, size * 0.9f);
+                art.coral(c, t, 1, 3, 0f, a);
+                break;
+            case AquaSim.BUY_NET: {
+                p.setShader(null);
+                p.setStyle(Paint.Style.STROKE);
+                p.setStrokeWidth(1.6f * dp);
+                p.setColor(0xFFE8FFFF);
+                p.setAlpha(a);
+                float rr = size * 0.42f;
+                c.rotate(-20f + bob);
+                c.drawCircle(0, -rr * 0.2f, rr, p);
+                c.save();
+                path.rewind();
+                path.addCircle(0, -rr * 0.2f, rr, Path.Direction.CW);
+                c.clipPath(path);
+                for (int k = -3; k <= 3; k++) {
+                    c.drawLine(k * rr * 0.3f, -rr * 1.3f, k * rr * 0.3f, rr, p);
+                    c.drawLine(-rr, k * rr * 0.3f - rr * 0.2f, rr, k * rr * 0.3f - rr * 0.2f, p);
+                }
+                c.restore();
+                p.setStrokeWidth(3 * dp);
+                p.setColor(0xFFC98A3A);
+                p.setAlpha(a);
+                c.drawLine(0, rr * 0.8f, 0, rr * 1.6f, p);
+                p.setStyle(Paint.Style.FILL);
+                break;
+            }
+            case AquaSim.BUY_CURRENT: {
+                p.setShader(null);
+                p.setStyle(Paint.Style.STROKE);
+                p.setStrokeCap(Paint.Cap.ROUND);
+                p.setStrokeWidth(2.4f * dp);
+                p.setColor(0xFFBFF6FF);
+                p.setAlpha(a);
+                for (int k = 0; k < 3; k++) {
+                    float y = (k - 1) * size * 0.26f;
+                    float ph = t * 4f + k;
+                    path.rewind();
+                    path.moveTo(size * 0.45f, y);
+                    path.cubicTo(size * 0.15f, y - size * 0.15f * (float) Math.sin(ph), -size * 0.15f, y + size * 0.15f * (float) Math.sin(ph),
+                            -size * 0.45f, y);
+                    c.drawPath(path, p);
+                    c.drawLine(-size * 0.45f, y, -size * 0.32f, y - size * 0.1f, p);
+                    c.drawLine(-size * 0.45f, y, -size * 0.32f, y + size * 0.1f, p);
+                }
+                p.setStyle(Paint.Style.FILL);
+                break;
+            }
+            default:
+                c.translate(0, bob);
+                c.scale(-size, size);   // facing left, toward the label
+                if (item == AquaSim.BUY_LANTERN) art.lantern(c, t * 5f, 40f, 0f, 0f, 0f, 1f, 0f, 0.6f, t, a);
+                else art.zarzir(c, t * 6f, 60f, 0f, 0f, 0f, 1f, 0f, a);
+        }
+    }
+
     private void drawCounter(Canvas c) {
-        float out = title ? 1f - Math.min(1f, titleOutT / 0.6f) : 0f;
-        float hgt = 44 * dp, left = 12 * dp, top = 12 * dp - out * 80 * dp;
+        float out = introT >= 0f ? (float) Math.pow(Math.max(0f, 1f - introT / 0.6f), 3) : 0f;
+        float hgt = 44 * dp, left = insetL + 14 * dp, top = insetT + 18 * dp - out * 90 * dp;
         String v = "⁦" + Math.round(shown) + "⁩";
         text.setShader(null);
         text.setLetterSpacing(0f);
@@ -1237,9 +1622,13 @@ final class AquaView extends View implements Choreographer.FrameCallback {
     }
 
     private void drawFlyingCoins(Canvas c) {
-        float ex = counter.left + counter.height() / 2, ey = counter.centerY();
         for (int i = 0; i < NF; i++) {
-            if (!fon[i]) continue;
+            if (!fon[i] || fl[i] < 0f) continue;
+            float ex = counter.left + counter.height() / 2, ey = counter.centerY();
+            if (fchest[i]) {
+                ex = sim.chestX() * s;
+                ey = (sim.chestY() - 50f) * s;
+            }
             float k = fl[i] / 0.6f;
             float e = k * k * (3f - 2f * k);
             float cx = (fx0[i] + ex) / 2f, cy = Math.min(fy0[i], ey) - 120 * dp;   // an arc up and over
@@ -1336,7 +1725,11 @@ final class AquaView extends View implements Choreographer.FrameCallback {
         text.setColor(0xFFE8FFFF);
         text.setAlpha((int) (230 * tag));
         c.drawText("האקווריום של הבית", w / 2f, cy + size * 0.55f, text);
-        // the two modes
+        // the two modes, and "continue" when a level is in progress
+        if (save.game != null) {
+            AquaSim.Level lv = AquaSim.LEVELS[Math.max(0, Math.min(8, save.game.optInt("level", 0)))];
+            modeButton(c, btnGo, "המשך משחק", "שלב " + (save.game.optInt("level", 0) + 1) + " · " + AquaSim.WORLD_NAME[lv.world], 0xFFD08A1E, titleT - 1.05f, out);
+        }
         modeButton(c, btnCalm, "מצב רגוע", "בלי פולשים, בקצב שלכם", 0xFF2E9C8A, titleT - 1.2f, out);
         modeButton(c, btnHard, "מצב אתגר", "דגים רעבים ופולשים", 0xFFC2413A, titleT - 1.35f, out);
     }
@@ -1368,6 +1761,307 @@ final class AquaView extends View implements Choreographer.FrameCallback {
         c.drawText(sub, b.centerX(), b.centerY() + b.height() * 0.28f, text);
         c.restore();
     }
+
+    // ---------------- levels: chest, corals, intro, end, map, menu ----------------
+
+    private void drawCorals(Canvas c) {
+        for (AquaSim.Coral k : sim.corals) {
+            float size = 150f * s * look;
+            c.save();
+            c.translate(k.x * s, AquaSim.H * 0.875f * s);
+            c.scale(size, size);
+            art.coral(c, t, k.stage, k.seed, k.grow, 255);
+            c.restore();
+            if (k.stage == 2 && k.pearlT > 20f) {   // a pearl is coming: a soft glow at the base
+                c.save();
+                c.translate(k.x * s, (AquaSim.H * 0.875f - 30f) * s);
+                c.scale(40 * s * look, 40 * s * look);
+                art.softGlow(c, (int) (120 * (k.pearlT - 20f) / 5f));
+                c.restore();
+            }
+        }
+    }
+
+    private void drawChest(Canvas c) {
+        float size = 120f * s * look;
+        float x = sim.chestX() * s, y = sim.chestY() * s;
+        float bumpY = chestBump > 0f ? (float) Math.sin(chestBump * Math.PI) * 6 * dp : 0f;
+        c.save();
+        c.translate(x, y - bumpY);
+        float sq = 1f + 0.08f * chestBump;
+        c.scale(size * sq, size / sq);
+        art.chest(c, chestLid, Math.min(1f, sim.chest / (float) sim.goal()), chestShine, t, 255);
+        c.restore();
+        // the goal above it, with a ring that fills
+        float k = Math.min(1f, sim.chest / (float) sim.goal());
+        float rr = 22 * dp, cy = y - size * 0.9f - rr;
+        p.setShader(null);
+        p.setColor(0x88062030);
+        c.drawCircle(x, cy, rr, p);
+        p.setStyle(Paint.Style.STROKE);
+        p.setStrokeWidth(4 * dp);
+        p.setColor(0x44FFFFFF);
+        c.drawCircle(x, cy, rr - 2 * dp, p);
+        p.setColor(0xFFFFC247);
+        r.set(x - rr + 2 * dp, cy - rr + 2 * dp, x + rr - 2 * dp, cy + rr - 2 * dp);
+        c.drawArc(r, -90f, 360f * k, false, p);
+        p.setStyle(Paint.Style.FILL);
+        text.setShader(null);
+        text.setLetterSpacing(0f);
+        text.setColor(0xFFFFFFFF);
+        text.setTextSize(13 * dp);
+        c.drawText(Math.round(k * 100) + "%", x, cy + 4.5f * dp, text);
+    }
+
+    /** "שלב 4 · שונית" sweeps in when a level starts. */
+    private void drawIntro(Canvas c) {
+        float in = Math.min(1f, introT / 0.5f), out = introT > 2f ? Math.min(1f, (introT - 2f) / 0.6f) : 0f;
+        float e = 1f - (float) Math.pow(1f - in, 3);
+        float y = tankH * 0.36f;
+        float x = w / 2f + (1f - e) * w * 0.6f - out * w * 0.6f;
+        text.setShader(null);
+        text.setLetterSpacing(0.04f);
+        text.setTextSize(Math.min(46 * dp, w / 12f));
+        text.setColor(0xAA02101A);
+        String a = "שלב " + (sim.level + 1);
+        c.drawText(a, x + 2 * dp, y + 3 * dp, text);
+        text.setColor(0xFFFFFFFF);
+        c.drawText(a, x, y, text);
+        text.setTextSize(Math.min(24 * dp, w / 22f));
+        text.setColor(0xFFFFE6A0);
+        String b = AquaSim.WORLD_NAME[sim.world()] + " · למלא את התיבה ב-⁦" + sim.goal() + "⁩ ●";
+        c.drawText(b, w / 2f - (1f - e) * w * 0.6f + out * w * 0.6f, y + 38 * dp, text);
+        text.setLetterSpacing(0f);
+    }
+
+    private void drawConfettiTop(Canvas c) {
+        for (int i = 0; i < pn; i++) {
+            if (pk[i] != CONFETTI) continue;
+            float life = pl[i] / pm[i];
+            c.save();
+            c.translate(px[i], py[i]);
+            c.rotate((float) Math.toDegrees(pr[i]));
+            c.scale(1f, (float) Math.cos(pr[i] * 1.7f));
+            p.setShader(null);
+            p.setColor(pc[i]);
+            p.setAlpha((int) (255 * Math.min(1f, (1f - life) * 3f)));
+            c.drawRect(-ps[i] / 2, -ps[i] * 0.3f, ps[i] / 2, ps[i] * 0.3f, p);
+            c.restore();
+        }
+    }
+
+    /** The end of a level: won (the chest opens, gold and confetti, then a card) or lost. */
+    private void drawEnd(Canvas c) {
+        float k = Math.max(0f, Math.min(1f, (endT - 1.0f) / 0.5f));
+        if (k <= 0f) return;
+        if (sim.won) {
+            boolean last = sim.level >= AquaSim.LEVELS.length - 1;
+            String title = last ? "סיימתם את כל השלבים!" : "השלב הושלם!";
+            String sub = "שלב " + (sim.level + 1) + " · " + AquaSim.WORLD_NAME[sim.world()] + " · התיבה מלאה";
+            card(c, k, title, sub, last ? new String[]{"למפה"} : new String[]{"לשלב הבא", "למפה"},
+                    last ? new int[]{0xFF2E9C8A} : new int[]{0xFFD08A1E, 0xFF2E7C9C});
+        } else {
+            card(c, k, "האקווריום התרוקן", "כל הדגים נעלמו. אפשר לנסות שוב", new String[]{"נסו שוב", "למפה"}, new int[]{0xFFD08A1E, 0xFF2E7C9C});
+        }
+    }
+
+    private void drawMenuButton(Canvas c) {
+        float pulse = menu ? 1f : 1f + 0.03f * (float) Math.sin(t * 2f);
+        c.save();
+        c.scale(pulse, pulse, menuBtn.centerX(), menuBtn.centerY());
+        p.setShader(null);
+        p.setColor(0x88062030);
+        c.drawRoundRect(menuBtn, menuBtn.height() / 2, menuBtn.height() / 2, p);
+        p.setStyle(Paint.Style.STROKE);
+        p.setStrokeWidth(1.4f * dp);
+        p.setColor(0x88FFE3A0);
+        c.drawRoundRect(menuBtn, menuBtn.height() / 2, menuBtn.height() / 2, p);
+        p.setStrokeWidth(3 * dp);
+        p.setStrokeCap(Paint.Cap.ROUND);
+        p.setColor(0xFFFFFFFF);
+        float cx = menuBtn.centerX(), cy = menuBtn.centerY(), hw = menuBtn.width() * 0.22f;
+        if (menu) {   // an X while open
+            c.drawLine(cx - hw, cy - hw, cx + hw, cy + hw, p);
+            c.drawLine(cx - hw, cy + hw, cx + hw, cy - hw, p);
+        } else {
+            for (int k = -1; k <= 1; k++) c.drawLine(cx - hw, cy + k * hw * 0.75f, cx + hw, cy + k * hw * 0.75f, p);
+        }
+        p.setStyle(Paint.Style.FILL);
+        c.restore();
+    }
+
+    private void drawMenu(Canvas c) {
+        float k = Math.min(1f, menuT / 0.25f);
+        card(c, k, "המשחק מושהה", screen == SCR_PLAY ? "שלב " + (sim.level + 1) + " · " + AquaSim.WORLD_NAME[sim.world()] + (save.challenge ? " · מצב אתגר" : " · מצב רגוע") : "מפת השלבים",
+                new String[]{"המשך", "מפת השלבים", host.soundOn() ? "צליל: פועל" : "צליל: כבוי", "יציאה מהמשחק"},
+                new int[]{0xFF2E9C8A, 0xFF2E7C9C, 0xFF4A5A6A, 0xFFB33A3A});
+    }
+
+    /** A glass card with a title, a line, and buttons one under the other; pops in with k 0..1. */
+    private void card(Canvas c, float k, String title, String sub, String[] buttons, int[] colors) {
+        p.setShader(null);
+        p.setColor(0xFF020A12);
+        p.setAlpha((int) (150 * k));
+        c.drawRect(0, 0, w, h, p);
+        float bh = Math.min(58 * dp, h * 0.09f), gap = 10 * dp;
+        float cw = Math.min(420 * dp, w - insetL - insetR - 40 * dp);
+        float ch = 120 * dp + buttons.length * (bh + gap);
+        float cx = w / 2f, cy = h / 2f;
+        float pop = k < 1f ? 0.7f + 0.3f * k + (float) Math.sin(k * Math.PI) * 0.08f : 1f;
+        c.save();
+        c.scale(pop, pop, cx, cy);
+        r.set(cx - cw / 2, cy - ch / 2, cx + cw / 2, cy + ch / 2);
+        p.setColor(0xF0123548);
+        p.setAlpha((int) (240 * k));
+        c.drawRoundRect(r, 26 * dp, 26 * dp, p);
+        p.setStyle(Paint.Style.STROKE);
+        p.setStrokeWidth(1.6f * dp);
+        p.setColor(0x88FFE3A0);
+        p.setAlpha((int) (200 * k));
+        c.drawRoundRect(r, 26 * dp, 26 * dp, p);
+        p.setStyle(Paint.Style.FILL);
+        text.setShader(null);
+        text.setLetterSpacing(0f);
+        text.setColor(0xFFFFFFFF);
+        text.setAlpha((int) (255 * k));
+        text.setTextSize(Math.min(28 * dp, cw / 11f));
+        c.drawText(title, cx, r.top + 50 * dp, text);
+        text.setColor(0xFFBFE6EE);
+        text.setAlpha((int) (255 * k));
+        text.setTextSize(15 * dp);
+        while (text.getTextSize() > 9 * dp && text.measureText(sub) > cw - 24 * dp) text.setTextSize(text.getTextSize() * 0.92f);
+        c.drawText(sub, cx, r.top + 82 * dp, text);
+        cardN = buttons.length;
+        for (int i = 0; i < buttons.length; i++) {
+            float top = r.top + 104 * dp + i * (bh + gap);
+            // the buttons are where they will be at rest, so a tap during the pop still lands
+            cardBtn[i].set(cx - cw / 2 + 24 * dp, top, cx + cw / 2 - 24 * dp, top + bh);
+            p.setColor(colors[i]);
+            p.setAlpha((int) (235 * k));
+            c.drawRoundRect(cardBtn[i], bh / 2, bh / 2, p);
+            text.setColor(0xFFFFFFFF);
+            text.setAlpha((int) (255 * k));
+            text.setTextSize(bh * 0.36f);
+            c.drawText(buttons[i], cardBtn[i].centerX(), cardBtn[i].centerY() + bh * 0.13f, text);
+        }
+        c.restore();
+    }
+
+    /** The level map: three worlds, three levels each; done ones gold, the next one glowing, the rest locked. */
+    private void drawMap(Canvas c) {
+        p.setShader(null);
+        p.setColor(0xFF04121C);
+        p.setAlpha(120);
+        c.drawRect(0, 0, w, h, p);
+        float hk = Math.min(1f, mapT / 0.4f);
+        text.setShader(null);
+        text.setLetterSpacing(0f);
+        text.setColor(0xFFFFFFFF);
+        text.setAlpha((int) (255 * hk));
+        text.setTextSize(Math.min(32 * dp, w / 14f));
+        float ty = insetT + Math.max(46 * dp, h * 0.09f) - (1f - hk) * 30 * dp;
+        c.drawText("מפת השלבים", w / 2f, ty, text);
+        text.setTextSize(14 * dp);
+        text.setColor(save.challenge ? 0xFFFFB0B8 : 0xFFB8F0E0);
+        text.setAlpha((int) (255 * hk));
+        c.drawText(save.challenge ? "מצב אתגר" : "מצב רגוע", w / 2f, ty + 24 * dp, text);
+        int open = save.unlocked();
+        for (int wd = 0; wd < 3; wd++) {
+            RectF card = worldCard[wd];
+            if (card == null) continue;
+            float lt = mapT - 0.1f - wd * 0.12f;
+            if (lt <= 0f) continue;
+            float e = Math.min(1f, lt / 0.45f);
+            float rise = (1f - (1f - (float) Math.pow(1f - e, 3))) * 60 * dp;
+            c.save();
+            c.translate(0, rise);
+            p.setShader(null);
+            r.set(card);
+            p.setShader(new LinearGradient(0, r.top, 0, r.bottom, WATER[wd][1], WATER[wd][3], Shader.TileMode.CLAMP));
+            p.setAlpha((int) (235 * e));
+            c.drawRoundRect(r, 24 * dp, 24 * dp, p);
+            p.setShader(null);
+            // a strip of sand
+            c.save();
+            path.rewind();
+            path.addRoundRect(r, 24 * dp, 24 * dp, Path.Direction.CW);
+            c.clipPath(path);
+            p.setColor(SAND[wd][1]);
+            p.setAlpha((int) (255 * e));
+            c.drawOval(r.left - r.width() * 0.2f, r.bottom - r.height() * 0.14f, r.right + r.width() * 0.2f, r.bottom + r.height() * 0.2f, p);
+            c.restore();
+            p.setStyle(Paint.Style.STROKE);
+            p.setStrokeWidth(1.6f * dp);
+            p.setColor(0x88FFFFFF);
+            p.setAlpha((int) (140 * e));
+            c.drawRoundRect(r, 24 * dp, 24 * dp, p);
+            p.setStyle(Paint.Style.FILL);
+            text.setColor(0xFFFFFFFF);
+            text.setAlpha((int) (255 * e));
+            text.setTextSize(Math.min(24 * dp, card.height() * 0.13f));
+            c.drawText(AquaSim.WORLD_NAME[wd], card.centerX(), card.top + Math.min(36 * dp, card.height() * 0.2f), text);
+            // the path between the levels
+            p.setStyle(Paint.Style.STROKE);
+            p.setStrokeWidth(3 * dp);
+            p.setPathEffect(dash);
+            p.setColor(0x99FFFFFF);
+            p.setAlpha((int) (160 * e));
+            path.rewind();
+            for (int k = 0; k < 3; k++) {
+                RectF n = nodes[wd * 3 + k];
+                if (k == 0) path.moveTo(n.centerX(), n.centerY());
+                else {
+                    RectF pn0 = nodes[wd * 3 + k - 1];
+                    path.quadTo((pn0.centerX() + n.centerX()) / 2 + 20 * dp, (pn0.centerY() + n.centerY()) / 2 - 10 * dp, n.centerX(), n.centerY());
+                }
+            }
+            c.drawPath(path, p);
+            p.setPathEffect(null);
+            p.setStyle(Paint.Style.FILL);
+            for (int k = 0; k < 3; k++) {
+                int lvi = wd * 3 + k;
+                RectF n = nodes[lvi];
+                boolean done = lvi < open - 1, next = lvi == open - 1, locked = lvi >= open;
+                float nr = n.width() / 2f;
+                float pop = Math.min(1f, Math.max(0f, (lt - 0.15f - k * 0.08f) / 0.3f));
+                float bounce = next ? (float) Math.abs(Math.sin(t * 3f)) * 5 * dp : 0f;
+                c.save();
+                c.translate(n.centerX(), n.centerY() - bounce);
+                c.scale(pop * (1f + (pop < 1f ? (float) Math.sin(pop * Math.PI) * 0.25f : 0f)), pop);
+                if (next) {   // a glowing ring
+                    c.save();
+                    c.scale(nr * 2.2f, nr * 2.2f);
+                    art.softGlow(c, (int) (120 + 80 * Math.sin(t * 3f)));
+                    c.restore();
+                }
+                p.setColor(done ? 0xFFFFC247 : next ? 0xFFFFFFFF : 0xFF3A4A58);
+                c.drawCircle(0, 0, nr, p);
+                p.setStyle(Paint.Style.STROKE);
+                p.setStrokeWidth(2.5f * dp);
+                p.setColor(done ? 0xFFB57A00 : next ? 0xFFFFC247 : 0xFF22303C);
+                c.drawCircle(0, 0, nr, p);
+                p.setStyle(Paint.Style.FILL);
+                if (locked) {   // a small padlock
+                    p.setColor(0xFF8A9AA8);
+                    r.set(-nr * 0.32f, -nr * 0.05f, nr * 0.32f, nr * 0.42f);
+                    c.drawRoundRect(r, nr * 0.08f, nr * 0.08f, p);
+                    p.setStyle(Paint.Style.STROKE);
+                    p.setStrokeWidth(nr * 0.1f);
+                    r.set(-nr * 0.2f, -nr * 0.36f, nr * 0.2f, nr * 0.1f);
+                    c.drawArc(r, 180f, 180f, false, p);
+                    p.setStyle(Paint.Style.FILL);
+                } else {
+                    text.setColor(done ? 0xFF5A3A00 : 0xFF123548);
+                    text.setAlpha(255);
+                    text.setTextSize(nr * 0.95f);
+                    c.drawText(String.valueOf(lvi + 1), 0, nr * 0.34f, text);
+                }
+                c.restore();
+            }
+            c.restore();
+        }
+    }
+    private final android.graphics.DashPathEffect dash = new android.graphics.DashPathEffect(new float[]{8f, 10f}, 0f);
 
     // ---------------- the tray icon ----------------
 
