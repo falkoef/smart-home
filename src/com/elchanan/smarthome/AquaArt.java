@@ -19,6 +19,10 @@ final class AquaArt {
     private final Paint stroke = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint glow = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Path body = new Path(), fin = new Path(), tail = new Path(), tmp = new Path();
+    private static final float[] FORK = {0, -0.03f, 0.13f, -0.20f, 0.30f, -0.24f, 0.18f, -0.04f,
+            0.13f, 0f, 0.18f, 0.04f, 0.30f, 0.24f, 0.13f, 0.20f, 0, 0.03f};
+    private static final float[] ROUND = {0, -0.04f, 0.10f, -0.20f, 0.24f, -0.22f, 0.30f, -0.08f,
+            0.31f, 0f, 0.30f, 0.08f, 0.24f, 0.22f, 0.10f, 0.20f, 0, 0.04f};
     private final float[] armX = new float[11], armY = new float[11];
     private final float[] sx = new float[SEG + 1], sy = new float[SEG + 1], wd = new float[SEG + 1];
 
@@ -91,16 +95,13 @@ final class AquaArt {
         float cos = (float) Math.cos(ang), sin = (float) Math.sin(ang);
         tail.rewind();
         // local tail coords: x along the fin (away from the body), y across
-        float[] pts = forked
-                ? new float[]{0, -0.03f, 0.13f * size, -0.20f * size, 0.30f * size, -0.24f * size, 0.18f * size, -0.04f * size,
-                0.13f * size, 0f, 0.18f * size, 0.04f * size, 0.30f * size, 0.24f * size, 0.13f * size, 0.20f * size, 0, 0.03f}
-                : new float[]{0, -0.04f, 0.10f * size, -0.20f * size, 0.24f * size, -0.22f * size, 0.30f * size, -0.08f * size,
-                0.31f * size, 0f, 0.30f * size, 0.08f * size, 0.24f * size, 0.22f * size, 0.10f * size, 0.20f * size, 0, 0.04f};
+        float[] pts = forked ? FORK : ROUND;   // fin outline; points 1..n-2 scale with `size`
+        int last = pts.length - 2;
         tail.moveTo(rx + pts[0] * cos - pts[1] * sin, ry + pts[0] * sin + pts[1] * cos);
         for (int i = 2; i + 3 < pts.length; i += 4) {
-            float cx = rx + pts[i] * cos - pts[i + 1] * sin, cy = ry + pts[i] * sin + pts[i + 1] * cos;
-            float ex = rx + pts[i + 2] * cos - pts[i + 3] * sin, ey = ry + pts[i + 2] * sin + pts[i + 3] * cos;
-            tail.quadTo(cx, cy, ex, ey);
+            float k1 = i < last ? size : 1f, k2 = i + 2 < last ? size : 1f;
+            float ax = pts[i] * k1, ay = pts[i + 1] * k1, bx = pts[i + 2] * k2, by = pts[i + 3] * k2;
+            tail.quadTo(rx + ax * cos - ay * sin, ry + ax * sin + ay * cos, rx + bx * cos - by * sin, ry + bx * sin + by * cos);
         }
         tail.close();
     }

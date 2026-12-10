@@ -208,6 +208,7 @@ public class MainActivity extends Activity {
         hideGoodnight();
         lockAfterGoodnight = false;
         if (aquaView != null) aquaView.pause();
+        if (aquaSound != null) aquaSound.release();   // audio tracks are a limited resource: made again on the next sound
         super.onPause();
     }
 
@@ -7077,6 +7078,7 @@ public class MainActivity extends Activity {
             if (g != null) aquaGame = g;
             aquaView.pause();
         }
+        if (aquaSound != null) aquaSound.release();
         gameOpen = false;
         slide(-1, this::render);
     }

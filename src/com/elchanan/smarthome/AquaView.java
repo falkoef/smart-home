@@ -1157,7 +1157,7 @@ final class AquaView extends View implements Choreographer.FrameCallback {
             c.restore();
         }
         float bh = bt - tp;
-        float icon = bh * 0.62f;
+        float icon = Math.min(bh * 0.62f, (rt - l) * 0.24f);   // narrow buttons (phone): a smaller icon, room for the text
         // icon on the right (RTL), text to its left
         float ix = rt - icon * 0.75f - 6 * dp, iy = cy;
         c.save();
@@ -1192,6 +1192,8 @@ final class AquaView extends View implements Choreographer.FrameCallback {
         text.setColor(0xFFFFD66B);
         text.setAlpha(a);
         text.setTextSize(Math.min(16 * dp, bh * 0.24f));
+        String price0 = item == AquaSim.BUY_FOOD && sim.food >= AquaSim.FOOD_MAX ? "מקסימום" : AquaSim.PRICE[item] + " ●";
+        while (text.getTextSize() > 9 * dp && text.measureText(price0) > room) text.setTextSize(text.getTextSize() * 0.92f);
         String price = item == AquaSim.BUY_FOOD && sim.food >= AquaSim.FOOD_MAX ? "מקסימום" : "⁦" + AquaSim.PRICE[item] + "⁩ ●";
         c.drawText(price, tx0, cy + bh * 0.28f, text);
         c.restore();
