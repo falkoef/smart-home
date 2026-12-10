@@ -8,13 +8,15 @@ final class AquaSfx {
     static final int RATE = 22050;
     static final int DROP = 0, EAT = 1, GROW = 2, COIN = 3, PICK = 4, BUY = 5, ALARM = 6, HIT = 7, FLEE = 8, DIE = 9,
             LAND = 10, SPLASH = 11, DENY = 12, CHOMP = 13, START = 14, DEPOSIT = 15, WIN = 16, LOSE = 17, CORAL = 18,
-            SWIRL = 19, CLICK = 20;
-    static final int COUNT = 21;
+            SWIRL = 19, CLICK = 20, SICK = 21;
+    static final int COUNT = 22;
 
     private AquaSfx() {}
 
     /** The sound for an AquaSim event kind (the numbers match), or -1. */
     static int forEvent(int ev) {
+        if (ev == AquaSim.EV_SICK) return SICK;
+        if (ev == AquaSim.EV_GIFT) return BUY;
         return ev >= 0 && ev <= 19 && ev != 14 ? ev : -1;
     }
 
@@ -48,6 +50,11 @@ final class AquaSfx {
             case LOSE: return arp(new float[]{392f, 349.23f, 311.13f, 261.63f}, 0.22f, 0.8f, 0.35f);
             case CORAL: return render(0.5f, (t, d) -> (sweep(t, 300, 900, d) * 0.6f + sin(t * 1200) * 0.2f) * env(t, d, 0.02f, 0.4f) * 0.3f);
             case SWIRL: return render(0.3f, (t, d) -> (noise(t) * 0.4f + sweep(t, 1400, 500, d) * 0.4f) * env(t, d, 0.005f, 0.2f) * 0.3f);
+            case SICK: return render(0.7f, (t, d) -> {   // two soft falling notes: "something is wrong"
+                float f = t < 0.3f ? 440f : 370f;
+                float e = t < 0.3f ? env(t, 0.3f, 0.01f, 0.25f) : env(t - 0.3f, 0.4f, 0.01f, 0.35f);
+                return (sin(t * f) + sin(t * f * 2f) * 0.2f) * e * 0.22f;
+            });
             case CLICK: return render(0.05f, (t, d) -> sin(t * 1400) * env(t, d, 0.001f, 0.03f) * 0.25f);
             case START: return arp(new float[]{261.63f, 392f, 523.25f, 659.25f, 783.99f}, 0.09f, 0.6f, 0.35f);
             default: return new short[0];

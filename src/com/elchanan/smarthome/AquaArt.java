@@ -247,8 +247,9 @@ final class AquaArt {
     private void hungerTint(Canvas c, float hunger, int alpha) {
         if (hunger <= 0f) return;
         fill.setShader(null);
-        fill.setColor(0xFF5E7268);
-        fill.setAlpha((int) (alpha * 0.6f * Math.min(1f, hunger)));
+        // grey while hungry, then a sickly pale green as it gets sick (hunger above 0.4)
+        fill.setColor(hunger <= 0.4f ? 0xFF5E7268 : lerpColor(0xFF5E7268, 0xFF8FA86A, Math.min(1f, (hunger - 0.4f) / 0.6f)));
+        fill.setAlpha((int) (alpha * 0.7f * Math.min(1f, hunger)));
         c.drawPath(body, fill);
     }
 

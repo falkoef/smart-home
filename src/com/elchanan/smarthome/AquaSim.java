@@ -70,7 +70,9 @@ final class AquaSim {
     // Event kinds (particles and sound in the view; the sound numbers match AquaSfx).
     static final int EV_DROP = 0, EV_EAT = 1, EV_GROW = 2, EV_COIN = 3, EV_PICK = 4, EV_BUY = 5,
             EV_ALARM = 6, EV_HIT = 7, EV_FLEE = 8, EV_DIE = 9, EV_LAND = 10, EV_SPLASH = 11, EV_DENY = 12, EV_CHOMP = 13,
-            EV_DEPOSIT = 15, EV_WIN = 16, EV_LOSE = 17, EV_CORAL = 18, EV_SWIRL = 19;
+            EV_DEPOSIT = 15, EV_WIN = 16, EV_LOSE = 17, EV_CORAL = 18, EV_SWIRL = 19, EV_SICK = 20, EV_GIFT = 21;
+    /** Seconds without food until a fish turns sick, and until it dies: challenge, then calm (later, but it does die). */
+    static final float[] SICK_AT = {30f, 16f}, DIE_AT = {75f, 28f};
 
     static final class Event {
         int kind, value;
@@ -94,7 +96,8 @@ final class AquaSim {
         float look = 1f;          // drawn size factor (the view makes creatures bigger on a wide, short tank)
         float size() { return (kind == LANTERN ? 1.0f : (stage == 0 ? 0.62f : stage == 1 ? 0.86f : 1.12f)) * 62f * look; }
         boolean hungry() { return hunger > (kind == LANTERN ? 10f : 7f); }
-        boolean starving() { return hunger > 26f; }
+        float sick;               // 0 healthy .. 1 about to die of hunger (pale, slow, sinking)
+        boolean sickSent;
     }
 
     /** A coral on the sand: grows in three steps, slows hunger and makes room for more fish; full grown it makes pearls. */
@@ -138,7 +141,7 @@ final class AquaSim {
     int food = 1;                 // food level 1..FOOD_MAX: each pellet counts this many meals
     int net = 1;                  // tap power on invaders, 1..NET_MAX
     boolean current;              // the current: coins on the sand drift to you by themselves
-    boolean challenge;            // calm: no invaders, fish never die, food is free when you are broke
+    boolean challenge;            // calm: no invaders, fish die later, food is free when broke, an empty tank gets a gift
     boolean dark;                 // set by the view from the local clock (after sunset): the lantern fish shines
     boolean won, lost;
     float time;
@@ -430,9 +433,14 @@ final class AquaSim {
             }
         }
         sweep();
-        if (challenge && !lost && countAliveFish() == 0 && money < PRICE[BUY_ZARZIR] && coins.isEmpty()) {
-            lost = true;
-            emit(EV_LOSE, width / 2, H / 2, level);
+        if (!won && !lost && countAliveFish() == 0 && countDying() == 0 && money < PRICE[BUY_ZARZIR] && coins.isEmpty()) {
+            if (challenge) {
+                lost = true;
+                emit(EV_LOSE, width / 2, H / 2, level);
+            } else {   // calm mode never gets stuck: an empty tank gets a young zarzir as a gift
+                Fish f = addFish(ZARZIR, width * 0.5f, H * 0.3f);
+                emit(EV_GIFT, f.x, f.y, ZARZIR);
+            }
         }
     }
 
@@ -480,7 +488,13 @@ final class AquaSim {
             return;
         }
         if (!idle) f.hunger += dt * hungerRate();
-        if (!idle && challenge && f.starving()) {
+        int m = challenge ? 1 : 0;
+        f.sick = f.hunger <= SICK_AT[m] ? 0f : Math.min(1f, (f.hunger - SICK_AT[m]) / (DIE_AT[m] - SICK_AT[m]));
+        if (f.sick > 0f && !f.sickSent && !idle) {
+            f.sickSent = true;
+            emit(EV_SICK, f.x, f.y, f.kind);
+        } else if (f.sick == 0f) f.sickSent = false;
+        if (!idle && f.hunger > DIE_AT[m]) {
             f.dieT = 0f;
             emit(EV_DIE, f.x, f.y, f.kind);
             return;
@@ -505,7 +519,7 @@ final class AquaSim {
         } else if (food != null) {
             gx = food.x;
             gy = food.y;
-            speed = f.kind == LANTERN ? 190f : 230f;
+            speed = (f.kind == LANTERN ? 190f : 230f) * (1f - 0.5f * f.sick);
             if (dist2(f.x + f.face * f.size() * 0.45f, f.y, food.x, food.y) < sq(f.size() * 0.45f + 10f)) eat(f, food);
         } else {
             f.retarget -= dt;
@@ -515,8 +529,8 @@ final class AquaSim {
                 f.retarget = 3f + rnd.nextFloat() * 5f;
             }
             gx = f.tx;
-            gy = f.ty;
-            speed = f.kind == LANTERN ? 55f : 80f;
+            gy = f.ty + f.sick * (floor - f.ty) * 0.7f;   // a sick fish sinks toward the sand
+            speed = (f.kind == LANTERN ? 55f : 80f) * (1f - 0.6f * f.sick);
         }
         steer(f, gx, gy, speed, dt);
         f.x = clamp(f.x + (f.vx + pullX) * dt, 30f, width - 30f);
@@ -766,6 +780,12 @@ final class AquaSim {
     }
 
     // ---------------- helpers ----------------
+
+    private int countDying() {
+        int n = 0;
+        for (Fish f : fish) if (f.alive && f.dieT >= 0f) n++;
+        return n;
+    }
 
     int countAliveFish() {
         int n = 0;

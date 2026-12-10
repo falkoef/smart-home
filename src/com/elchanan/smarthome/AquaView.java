@@ -762,6 +762,13 @@ final class AquaView extends View implements Choreographer.FrameCallback {
                     burst(INK, x, y, 8, 0xFF203040);
                     shake = Math.max(shake, 0.4f);
                     break;
+                case AquaSim.EV_GIFT:
+                    floatLabel(x, y - 40 * dp, "זרזיר במתנה");
+                    burst(SPARK, x, y, 14, 0xFFFFE07A);
+                    break;
+                case AquaSim.EV_SICK:
+                    spawn(RING, x, y, 0, 0, 0.5f, 26 * dp, 0xCCF0A030);
+                    break;
                 case AquaSim.EV_DENY:
                     if (e.y >= AquaSim.H) break;
                     spawn(RING, x, y, 0, 0, 0.3f, 18 * dp, 0xCCFF6060);
@@ -861,10 +868,25 @@ final class AquaView extends View implements Choreographer.FrameCallback {
             tx[i] = x;
             ty[i] = y;
             tv[i] = v;
+            ts[i] = null;
             tl[i] = 0.0001f;
             return;
         }
     }
+
+    /** A word instead of a number ("זרזיר במתנה"). */
+    private void floatLabel(float x, float y, String label) {
+        for (int i = 0; i < NT; i++) {
+            if (tl[i] > 0f) continue;
+            tx[i] = x;
+            ty[i] = y;
+            tv[i] = 999;
+            ts[i] = label;
+            tl[i] = 0.0001f;
+            return;
+        }
+    }
+    private final String[] ts = new String[NT];
 
     private void flyCoin(float x, float y, int kind) {
         flyCoin(x, y, kind, -1f);
@@ -1221,7 +1243,8 @@ final class AquaView extends View implements Choreographer.FrameCallback {
             float sp = (float) Math.sqrt(f.vx * f.vx + f.vy * f.vy);
             float grow = f.grow > 0f ? 1f + 0.28f * (float) Math.sin(f.grow * Math.PI) * f.grow : 1f;
             int a = f.dieT >= 0f ? (int) (255 * Math.max(0f, 1f - f.dieT / 2.6f)) : 255;
-            float hunger = f.hungry() ? Math.min(1f, (f.hunger - 7f) / 18f) : 0f;
+            // hungry: a light grey; sick: pale green, deeper as death comes near
+            float hunger = f.sick > 0f ? 0.4f + 0.6f * f.sick : f.hungry() ? 0.3f : 0f;
             float blink = ((t + f.phase) % 4.1f) < 0.13f ? 1f : 0f;
             float lookX = Math.signum(f.vx) * f.face > 0 ? 1f : -0.4f, lookY = AquaSim.clamp(f.vy / 120f, -1f, 1f);
             // soft shadow on the sand, sharper as the fish comes down
@@ -1247,6 +1270,7 @@ final class AquaView extends View implements Choreographer.FrameCallback {
                 c.drawCircle(-bs * 0.4f, -bs * 0.45f, bs * 0.12f, p);
             }
             float tilt = (float) Math.toDegrees(Math.atan2(f.vy, Math.max(20f, Math.abs(f.vx)))) * 0.45f;
+            tilt += f.sick * 28f;   // a sick fish swims nose down
             if (f.dieT >= 0f) tilt = 180f * Math.min(1f, f.dieT / 0.8f);
             float face = Math.abs(f.face) < 0.1f ? Math.copySign(0.1f, f.face) : f.face;
             c.rotate(tilt * Math.signum(face));
@@ -1257,6 +1281,7 @@ final class AquaView extends View implements Choreographer.FrameCallback {
                 art.zarzir(c, f.phase, sp, hunger, f.gulp, blink, lookX, lookY, a);
             }
             c.restore();
+            if (f.sick > 0f && f.dieT < 0f) drawSickMark(c, f.x * s, f.y * s - size * 0.62f, size, f.sick, f.phase);
             if (f.grow > 0.6f) {
                 c.save();
                 c.translate(f.x * s, f.y * s);
@@ -1265,6 +1290,30 @@ final class AquaView extends View implements Choreographer.FrameCallback {
                 c.restore();
             }
         }
+    }
+
+    /** A small pulsing warning above a sick fish: feed me. Faster as it gets worse. */
+    private void drawSickMark(Canvas c, float x, float y, float size, float sick, float phase) {
+        float rr = Math.max(9 * dp, size * 0.13f);
+        float pulse = 1f + 0.12f * (float) Math.sin(t * (5f + 6f * sick) + phase);
+        y += (float) Math.sin(t * 2.2f + phase) * 3 * dp;
+        int a = (int) (255 * Math.min(1f, sick * 4f));
+        p.setShader(null);
+        p.setColor(sick > 0.6f ? 0xFFE04848 : 0xFFF0A030);
+        p.setAlpha(a);
+        c.drawCircle(x, y, rr * pulse, p);
+        p.setStyle(Paint.Style.STROKE);
+        p.setStrokeWidth(1.5f * dp);
+        p.setColor(0xFFFFFFFF);
+        p.setAlpha(a);
+        c.drawCircle(x, y, rr * pulse, p);
+        p.setStyle(Paint.Style.FILL);
+        text.setShader(null);
+        text.setLetterSpacing(0f);
+        text.setColor(0xFFFFFFFF);
+        text.setAlpha(a);
+        text.setTextSize(rr * 1.5f);
+        c.drawText("!", x, y + rr * 0.52f, text);
     }
 
     private void drawLanternLights(Canvas c) {
@@ -1706,7 +1755,7 @@ final class AquaView extends View implements Choreographer.FrameCallback {
             text.setTextSize(22 * dp * pop);
             text.setColor(0xFF3A2200);
             text.setAlpha((int) (200 * (1f - k)));
-            String v = "⁦+" + tv[i] + "⁩";
+            String v = ts[i] != null ? ts[i] : "⁦+" + tv[i] + "⁩";
             float y = ty[i] - 40 * dp * k - 18 * dp;
             c.drawText(v, tx[i] + 1.5f * dp, y + 1.5f * dp, text);
             text.setColor(tv[i] >= 120 ? 0xFFFFE36B : 0xFFFFFFFF);

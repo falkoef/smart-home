@@ -21,11 +21,22 @@ public class AquaSimTest {
     }
 
     public static void main(String[] a) {
-        // calm: a fish that is never fed does not die
+        // calm: an unfed fish gets sick first, and dies later than in the challenge
         AquaSim calm = AquaSim.start(1700f, 1, false);
-        run(calm, 60f);
-        check(calm.countAliveFish() == 2, "calm: fish live without food, " + calm.countAliveFish());
+        run(calm, 40f);
+        check(calm.countAliveFish() == 2 && calm.fish.get(0).sick > 0f, "calm: unfed fish are sick but alive at 40 s, " + calm.countAliveFish());
         check(calm.invader == null, "calm: no invader");
+        calm.money = 0;
+        AquaSim.Fish c0 = calm.fish.get(0), c1 = calm.fish.get(1);
+        run(calm, 50f);
+        check(!c0.alive && !c1.alive, "calm: unfed fish die in the end");
+        check(calm.countAliveFish() == 1 && calm.fish.get(calm.fish.size() - 1).stage == 0, "calm: an empty tank with no money gets a young zarzir, " + calm.countAliveFish());
+        check(!calm.lost, "calm: never lost");
+        // challenge: sick sooner
+        AquaSim sk = AquaSim.start(1700f, 1, true);
+        sk.invaderT = 1e9f;
+        run(sk, 20f);
+        check(sk.countAliveFish() == 2 && sk.fish.get(0).sick > 0f, "challenge: sick at 20 s, alive");
 
         // challenge: unfed fish starve
         AquaSim hard = AquaSim.start(1700f, 1, true);
