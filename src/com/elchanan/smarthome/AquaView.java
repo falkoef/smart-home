@@ -239,8 +239,14 @@ final class AquaView extends View implements Choreographer.FrameCallback {
 
     /** The shop is one row, or two on a narrow screen with many items. */
     private int rows() {
-        int n = sim != null && screen == SCR_PLAY ? sim.lv().items.length + 1 : 3;
+        int n = sim != null && screen == SCR_PLAY ? shopCount() : 3;
         return w / dp < 620 && n > 4 ? 2 : 1;
+    }
+
+    private int shopCount() {
+        int n = 1;
+        for (int it : sim.lv().items) if (sim.offers(it)) n++;
+        return n;
     }
 
     private int barHeight() {
@@ -266,7 +272,7 @@ final class AquaView extends View implements Choreographer.FrameCallback {
         // the shop: the chest first (right), then the level's items
         shopN = 0;
         shopItem[shopN++] = -1;
-        if (sim != null && screen == SCR_PLAY) for (int it : sim.lv().items) shopItem[shopN++] = it;
+        if (sim != null && screen == SCR_PLAY) for (int it : sim.lv().items) if (sim.offers(it)) shopItem[shopN++] = it;
         int rows = rows();
         int perRow = (shopN + rows - 1) / rows;
         float sg = 8 * dp;
@@ -284,7 +290,12 @@ final class AquaView extends View implements Choreographer.FrameCallback {
         menuBtn.set(w - insetR - 14 * dp - 52 * dp, insetT + 14 * dp, w - insetR - 14 * dp, insetT + 14 * dp + 52 * dp);
         // the map: three worlds side by side (wide) or one under the other (narrow)
         boolean wideMap = w > h;
-        float mt = insetT + Math.max(70 * dp, h * 0.16f), mb = h - insetB - 20 * dp;
+        // the mode switch under the title: calm on the right, challenge on the left (RTL)
+        float segW = Math.min(300 * dp, w * 0.7f), segH = 40 * dp;
+        float segTop = insetT + Math.max(46 * dp, h * 0.09f) + 14 * dp;
+        modeSeg[0].set(w / 2f, segTop, w / 2f + segW / 2f, segTop + segH);
+        modeSeg[1].set(w / 2f - segW / 2f, segTop, w / 2f, segTop + segH);
+        float mt = segTop + segH + 16 * dp, mb = h - insetB - 20 * dp;
         float ml = insetL + 20 * dp, mr = w - insetR - 20 * dp;
         for (int wd = 0; wd < 3; wd++) {
             RectF card = new RectF();
@@ -313,6 +324,8 @@ final class AquaView extends View implements Choreographer.FrameCallback {
         }
     }
     private final RectF[] worldCard = new RectF[3];
+    private final RectF[] modeSeg = {new RectF(), new RectF()};
+    RectF modeRect(boolean challenge) { return modeSeg[challenge ? 1 : 0]; }
 
     private AquaSim attract(float worldW) {
         AquaSim a = new AquaSim(worldW, 11);
@@ -364,6 +377,7 @@ final class AquaView extends View implements Choreographer.FrameCallback {
             return false;
         }
         sim = g;
+        save.challenge = g.challenge;   // the level goes on in the mode it was started in
         beginPlay();
         return true;
     }
@@ -903,6 +917,17 @@ final class AquaView extends View implements Choreographer.FrameCallback {
             return;
         }
         if (screen == SCR_MAP) {
+            for (int m = 0; m < 2; m++) {
+                if (modeSeg[m].contains(x, y)) {
+                    if (save.challenge != (m == 1)) {
+                        save.challenge = m == 1;
+                        host.save(save);
+                        mapT = Math.min(mapT, 0.1f);   // the levels come in again, in the other mode
+                    }
+                    host.sfx(AquaSfx.CLICK);
+                    return;
+                }
+            }
             for (int i = 0; i < nodes.length; i++) {
                 if (nodes[i].contains(x, y)) {
                     if (i < save.unlocked()) startLevel(i);
@@ -1629,6 +1654,10 @@ final class AquaView extends View implements Choreographer.FrameCallback {
             text.setTextSize(13 * dp);
             text.setColor(0xFFFFB0B8);
             c.drawText("מצב אתגר", counter.centerX(), counter.bottom + 18 * dp, text);
+        } else if (sim.money < AquaSim.FOOD_COST) {   // calm mode, broke: food costs nothing, so the game never gets stuck
+            text.setTextSize(13 * dp);
+            text.setColor(0xFFB8F0E0);
+            c.drawText("מזון חינם", counter.centerX(), counter.bottom + 18 * dp, text);
         }
         c.restore();
     }
@@ -1974,10 +2003,30 @@ final class AquaView extends View implements Choreographer.FrameCallback {
         text.setTextSize(Math.min(32 * dp, w / 14f));
         float ty = insetT + Math.max(46 * dp, h * 0.09f) - (1f - hk) * 30 * dp;
         c.drawText("מפת השלבים", w / 2f, ty, text);
-        text.setTextSize(14 * dp);
-        text.setColor(save.challenge ? 0xFFFFB0B8 : 0xFFB8F0E0);
-        text.setAlpha((int) (255 * hk));
-        c.drawText(save.challenge ? "מצב אתגר" : "מצב רגוע", w / 2f, ty + 24 * dp, text);
+        // the mode switch: two halves of one pill, the chosen one filled
+        float segR = modeSeg[0].height() / 2f;
+        r.set(modeSeg[1].left, modeSeg[0].top, modeSeg[0].right, modeSeg[0].bottom);
+        p.setShader(null);
+        p.setColor(0xFF062030);
+        p.setAlpha((int) (170 * hk));
+        c.drawRoundRect(r, segR, segR, p);
+        RectF on = modeSeg[save.challenge ? 1 : 0];
+        p.setColor(save.challenge ? 0xFFB33A3A : 0xFF2E9C8A);
+        p.setAlpha((int) (255 * hk));
+        c.drawRoundRect(on, segR, segR, p);
+        p.setStyle(Paint.Style.STROKE);
+        p.setStrokeWidth(1.4f * dp);
+        p.setColor(0x88FFE3A0);
+        p.setAlpha((int) (200 * hk));
+        c.drawRoundRect(r, segR, segR, p);
+        p.setStyle(Paint.Style.FILL);
+        text.setTextSize(Math.min(17 * dp, modeSeg[0].height() * 0.45f));
+        for (int m = 0; m < 2; m++) {
+            boolean sel = save.challenge == (m == 1);
+            text.setColor(sel ? 0xFFFFFFFF : 0xFFBFD8E0);
+            text.setAlpha((int) (255 * hk));
+            c.drawText(m == 1 ? "מצב אתגר" : "מצב רגוע", modeSeg[m].centerX(), modeSeg[m].centerY() + text.getTextSize() * 0.36f, text);
+        }
         int open = save.unlocked();
         for (int wd = 0; wd < 3; wd++) {
             RectF card = worldCard[wd];

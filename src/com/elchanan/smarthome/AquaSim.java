@@ -267,6 +267,7 @@ final class AquaSim {
     }
 
     boolean offers(int item) {
+        if (item == BUY_NET && !challenge) return false;   // the net hits invaders, and calm mode has none
         for (int i : lv().items) if (i == item) return true;
         return false;
     }
