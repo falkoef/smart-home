@@ -65,6 +65,7 @@ final class UiStore {
     String weatherProvider = Weather.SRC_OPEN_METEO;
     /** Screen saver with the Google Photos slideshow (added in schema 1 as an optional key: default on). */
     boolean saverOn = true;
+    boolean gameSound = true;   // Falquarium sound effects (the games tray)
     /** The screen saver shows the date the photo was taken, small, bottom right. */
     boolean saverDate = true;
     /** Optional key (no schema bump, default on): the slow zoom of the screen saver goes toward the faces in the photo. */
@@ -173,6 +174,7 @@ final class UiStore {
             weatherJson = o.optString("weather", "");
             weatherAt = o.optLong("weatherAt", 0);
             saverOn = o.optBoolean("saverOn", true);
+            gameSound = o.optBoolean("gameSound", true);
             saverDate = o.optBoolean("saverDate", true);
             saverFaces = o.optBoolean("saverFaces", true);
             nightTile = o.optString("nightTile", "");
@@ -323,6 +325,7 @@ final class UiStore {
             o.put("weather", weatherJson);
             o.put("weatherAt", weatherAt);
             o.put("saverOn", saverOn);
+            o.put("gameSound", gameSound);
             o.put("saverDate", saverDate);
             o.put("saverFaces", saverFaces);
             o.put("nightTile", nightTile);

@@ -1,0 +1,62 @@
+package com.elchanan.smarthome;
+
+import android.media.AudioAttributes;
+import android.media.AudioFormat;
+import android.media.AudioTrack;
+
+/**
+ * Plays the Falquarium effects (AquaSfx) through short static AudioTracks, two voices per sound.
+ * Any failure (no audio device, the test runtime) just leaves it silent.
+ */
+final class AquaSound {
+    private final AudioTrack[][] tracks = new AudioTrack[AquaSfx.COUNT][];
+    private final int[] next = new int[AquaSfx.COUNT];
+    private long[] lastAt = new long[AquaSfx.COUNT];
+    boolean muted;
+
+    void play(int kind) {
+        if (muted || kind < 0 || kind >= AquaSfx.COUNT) return;
+        long now = android.os.SystemClock.uptimeMillis();
+        if (now - lastAt[kind] < 45) return;   // a burst of the same sound in one frame plays once
+        lastAt[kind] = now;
+        try {
+            if (tracks[kind] == null) tracks[kind] = new AudioTrack[]{make(kind), make(kind)};
+            AudioTrack t = tracks[kind][next[kind]];
+            next[kind] = 1 - next[kind];
+            if (t == null) return;
+            if (t.getPlayState() == AudioTrack.PLAYSTATE_PLAYING) t.stop();
+            t.reloadStaticData();
+            t.play();
+        } catch (RuntimeException ignored) {
+        }
+    }
+
+    private static AudioTrack make(int kind) {
+        short[] pcm = AquaSfx.pcm(kind);
+        if (pcm.length == 0) return null;
+        AudioTrack t = new AudioTrack.Builder()
+                .setAudioAttributes(new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_GAME)
+                        .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build())
+                .setAudioFormat(new AudioFormat.Builder().setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+                        .setSampleRate(AquaSfx.RATE).setChannelMask(AudioFormat.CHANNEL_OUT_MONO).build())
+                .setTransferMode(AudioTrack.MODE_STATIC)
+                .setBufferSizeInBytes(pcm.length * 2)
+                .build();
+        t.write(pcm, 0, pcm.length);
+        t.setVolume(0.7f);
+        return t;
+    }
+
+    void release() {
+        for (AudioTrack[] pair : tracks) {
+            if (pair == null) continue;
+            for (AudioTrack t : pair) {
+                try {
+                    if (t != null) t.release();
+                } catch (RuntimeException ignored) {
+                }
+            }
+        }
+        java.util.Arrays.fill(tracks, null);
+    }
+}
