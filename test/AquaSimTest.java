@@ -112,10 +112,14 @@ public class AquaSimTest {
         check(w.length == 44 + AquaSfx.RATE * 2 && w[0] == 'R', "wav");
 
         // every level can be won in calm mode by a simple player, in reasonable time
+        // and not too easy: even a perfect bot needs minutes, and later levels take longer
+        float[] calmT = new float[AquaSim.LEVELS.length];
         for (int lv = 0; lv < AquaSim.LEVELS.length; lv++) {
             float t = bot(lv, false);
-            check(t > 0f && t < 25 * 60f, "calm level " + (lv + 1) + " won by the bot, " + t + " s");
+            calmT[lv] = t;
+            check(t > 90f && t < 15 * 60f, "calm level " + (lv + 1) + " won by the bot in 1.5..15 min, " + t + " s");
         }
+        check(calmT[8] > calmT[2] * 1.4f && calmT[5] > calmT[0] * 2f, "the levels get longer, " + calmT[0] + " " + calmT[2] + " " + calmT[5] + " " + calmT[8]);
         // and the first levels of the challenge too (invaders tapped away)
         for (int lv = 0; lv < 4; lv++) {
             float t = bot(lv, true);

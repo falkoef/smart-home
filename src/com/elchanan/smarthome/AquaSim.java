@@ -57,14 +57,14 @@ final class AquaSim {
     static final String[] WORLD_NAME = {"לגונה", "שונית", "מעמקים"};
     static final Level[] LEVELS = {
             new Level(0, 400, 200, new int[]{BUY_ZARZIR, BUY_FOOD}, false, false, 0f),
-            new Level(0, 750, 200, new int[]{BUY_ZARZIR, BUY_FOOD, BUY_LANTERN}, false, false, 0f),
-            new Level(0, 1100, 250, new int[]{BUY_ZARZIR, BUY_FOOD, BUY_LANTERN, BUY_CORAL}, true, false, 95f),
-            new Level(1, 1600, 300, new int[]{BUY_ZARZIR, BUY_FOOD, BUY_LANTERN, BUY_CORAL, BUY_NET}, true, false, 80f),
-            new Level(1, 2200, 300, new int[]{BUY_ZARZIR, BUY_FOOD, BUY_LANTERN, BUY_CORAL, BUY_NET, BUY_CURRENT}, true, false, 70f),
-            new Level(1, 2800, 350, new int[]{BUY_ZARZIR, BUY_FOOD, BUY_LANTERN, BUY_CORAL, BUY_NET, BUY_CURRENT}, true, true, 65f),
-            new Level(2, 3500, 400, new int[]{BUY_ZARZIR, BUY_FOOD, BUY_LANTERN, BUY_CORAL, BUY_NET, BUY_CURRENT}, true, true, 60f),
-            new Level(2, 4300, 400, new int[]{BUY_ZARZIR, BUY_FOOD, BUY_LANTERN, BUY_CORAL, BUY_NET, BUY_CURRENT}, true, true, 55f),
-            new Level(2, 5200, 450, new int[]{BUY_ZARZIR, BUY_FOOD, BUY_LANTERN, BUY_CORAL, BUY_NET, BUY_CURRENT}, true, true, 50f),
+            new Level(0, 800, 200, new int[]{BUY_ZARZIR, BUY_FOOD, BUY_LANTERN}, false, false, 0f),
+            new Level(0, 1400, 250, new int[]{BUY_ZARZIR, BUY_FOOD, BUY_LANTERN, BUY_CORAL}, true, false, 95f),
+            new Level(1, 2300, 300, new int[]{BUY_ZARZIR, BUY_FOOD, BUY_LANTERN, BUY_CORAL, BUY_NET}, true, false, 80f),
+            new Level(1, 3800, 300, new int[]{BUY_ZARZIR, BUY_FOOD, BUY_LANTERN, BUY_CORAL, BUY_NET, BUY_CURRENT}, true, false, 70f),
+            new Level(1, 5500, 350, new int[]{BUY_ZARZIR, BUY_FOOD, BUY_LANTERN, BUY_CORAL, BUY_NET, BUY_CURRENT}, true, true, 65f),
+            new Level(2, 7600, 400, new int[]{BUY_ZARZIR, BUY_FOOD, BUY_LANTERN, BUY_CORAL, BUY_NET, BUY_CURRENT}, true, true, 60f),
+            new Level(2, 10500, 400, new int[]{BUY_ZARZIR, BUY_FOOD, BUY_LANTERN, BUY_CORAL, BUY_NET, BUY_CURRENT}, true, true, 55f),
+            new Level(2, 14000, 450, new int[]{BUY_ZARZIR, BUY_FOOD, BUY_LANTERN, BUY_CORAL, BUY_NET, BUY_CURRENT}, true, true, 50f),
     };
 
     // Event kinds (particles and sound in the view; the sound numbers match AquaSfx).
@@ -296,8 +296,8 @@ final class AquaSim {
     }
 
     int maxFish() {
-        int n = 10;
-        for (Coral c : corals) n += 2 + c.stage;
+        int n = 7;
+        for (Coral c : corals) n += 1 + c.stage;
         return n;
     }
 
@@ -397,7 +397,7 @@ final class AquaSim {
         if (v.hp <= 0) {
             v.fleeT = 0f;
             emit(EV_FLEE, v.x, v.y, v.kind);
-            for (int i = 0; i < 6; i++) dropCoin(i < 2 ? GOLD : SILVER, v.x + (rnd.nextFloat() - 0.5f) * 120f, v.y + (rnd.nextFloat() - 0.5f) * 60f);
+            for (int i = 0; i < 3; i++) dropCoin(i < 1 ? GOLD : SILVER, v.x + (rnd.nextFloat() - 0.5f) * 120f, v.y + (rnd.nextFloat() - 0.5f) * 60f);
         }
     }
 
@@ -543,11 +543,11 @@ final class AquaSim {
         // coins: medium and big zarzir, and the lantern fish; not while hungry
         boolean drops = f.kind == LANTERN || f.stage >= 1;
         if (drops && !f.hungry()) {
-            f.coinT -= dt * (f.kind == LANTERN && (dark || world() == 2) ? 2.5f : 1f);
+            f.coinT -= dt * (f.kind == LANTERN && (dark || world() == 2) ? 1.6f : 1f);
             if (f.coinT <= 0f) {
                 int kind = f.kind == LANTERN ? GOLD : f.stage == 1 ? COPPER : SILVER;
                 dropCoin(kind, f.x, f.y + f.size() * 0.2f);
-                f.coinT = f.kind == LANTERN ? 9f + rnd.nextFloat() * 4f : 6f + rnd.nextFloat() * 4f;
+                f.coinT = f.kind == LANTERN ? 16f + rnd.nextFloat() * 6f : 9f + rnd.nextFloat() * 4f;
             }
         }
     }
