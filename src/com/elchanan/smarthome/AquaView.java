@@ -37,6 +37,8 @@ final class AquaView extends View implements Choreographer.FrameCallback {
         void save(AquaSave save);
         boolean soundOn();
         void setSound(boolean on);
+        boolean musicOn();
+        void setMusic(boolean on);
     }
 
     static final int SCR_TITLE = 0, SCR_MAP = 1, SCR_PLAY = 2;
@@ -55,7 +57,7 @@ final class AquaView extends View implements Choreographer.FrameCallback {
     private float insetL, insetT, insetR, insetB;
     private final RectF menuBtn = new RectF(), btnGo = new RectF();
     private final RectF[] nodes = new RectF[AquaSim.LEVELS.length];
-    private final RectF[] cardBtn = {new RectF(), new RectF(), new RectF(), new RectF()};
+    private final RectF[] cardBtn = {new RectF(), new RectF(), new RectF(), new RectF(), new RectF()};
     private int cardN;
     private final int[] shopItem = new int[AquaSim.ITEMS + 1];   // what each shop button is (-1 = the chest)
     private int shopN;
@@ -935,7 +937,10 @@ final class AquaView extends View implements Choreographer.FrameCallback {
             else if (b == 2) {
                 host.setSound(!host.soundOn());
                 host.sfx(AquaSfx.CLICK);
-            } else if (b == 3) host.exit();
+            } else if (b == 3) {
+                host.setMusic(!host.musicOn());
+                host.sfx(AquaSfx.CLICK);
+            } else if (b == 4) host.exit();
             return;
         }
         if (screen == SCR_MAP) {
@@ -1984,8 +1989,8 @@ final class AquaView extends View implements Choreographer.FrameCallback {
     private void drawMenu(Canvas c) {
         float k = Math.min(1f, menuT / 0.25f);
         card(c, k, "המשחק מושהה", screen == SCR_PLAY ? "שלב " + (sim.level + 1) + " · " + AquaSim.WORLD_NAME[sim.world()] + (save.challenge ? " · מצב אתגר" : " · מצב רגוע") : "מפת השלבים",
-                new String[]{"המשך", "מפת השלבים", host.soundOn() ? "צליל: פועל" : "צליל: כבוי", "יציאה מהמשחק"},
-                new int[]{0xFF2E9C8A, 0xFF2E7C9C, 0xFF4A5A6A, 0xFFB33A3A});
+                new String[]{"המשך", "מפת השלבים", host.soundOn() ? "צלילים: פועלים" : "צלילים: כבויים", host.musicOn() ? "מוזיקה: פועלת" : "מוזיקה: כבויה", "יציאה מהמשחק"},
+                new int[]{0xFF2E9C8A, 0xFF2E7C9C, 0xFF4A5A6A, 0xFF4A5A6A, 0xFFB33A3A});
     }
 
     /** A glass card with a title, a line, and buttons one under the other; pops in with k 0..1. */

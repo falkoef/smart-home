@@ -50,7 +50,42 @@ final class AquaSound {
         return t;
     }
 
+    private AudioTrack music;
+    private static short[] musicPcm;
+
+    /** The background loop (AquaMusic): plays while `on`, paused (kept, same place) otherwise. */
+    void music(boolean on) {
+        try {
+            if (!on) {
+                if (music != null && music.getPlayState() == AudioTrack.PLAYSTATE_PLAYING) music.pause();
+                return;
+            }
+            if (music == null) {
+                if (musicPcm == null) musicPcm = AquaMusic.pcm();
+                music = new AudioTrack.Builder()
+                        .setAudioAttributes(new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_GAME)
+                                .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC).build())
+                        .setAudioFormat(new AudioFormat.Builder().setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+                                .setSampleRate(AquaSfx.RATE).setChannelMask(AudioFormat.CHANNEL_OUT_MONO).build())
+                        .setTransferMode(AudioTrack.MODE_STATIC)
+                        .setBufferSizeInBytes(musicPcm.length * 2)
+                        .build();
+                music.write(musicPcm, 0, musicPcm.length);
+                music.setLoopPoints(0, musicPcm.length, -1);
+                music.setVolume(0.6f);
+            }
+            if (music.getPlayState() != AudioTrack.PLAYSTATE_PLAYING) music.play();
+        } catch (RuntimeException ignored) {
+            music = null;
+        }
+    }
+
     void release() {
+        try {
+            if (music != null) music.release();
+        } catch (RuntimeException ignored) {
+        }
+        music = null;
         for (AudioTrack[] pair : tracks) {
             if (pair == null) continue;
             for (AudioTrack t : pair) {

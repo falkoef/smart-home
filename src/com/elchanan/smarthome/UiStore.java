@@ -66,6 +66,7 @@ final class UiStore {
     /** Screen saver with the Google Photos slideshow (added in schema 1 as an optional key: default on). */
     boolean saverOn = true;
     boolean gameSound = true;   // Falquarium sound effects (the games tray)
+    boolean gameMusic = true;   // Falquarium background music
     /** The screen saver shows the date the photo was taken, small, bottom right. */
     boolean saverDate = true;
     /** Optional key (no schema bump, default on): the slow zoom of the screen saver goes toward the faces in the photo. */
@@ -175,6 +176,7 @@ final class UiStore {
             weatherAt = o.optLong("weatherAt", 0);
             saverOn = o.optBoolean("saverOn", true);
             gameSound = o.optBoolean("gameSound", true);
+            gameMusic = o.optBoolean("gameMusic", true);
             saverDate = o.optBoolean("saverDate", true);
             saverFaces = o.optBoolean("saverFaces", true);
             nightTile = o.optString("nightTile", "");
@@ -326,6 +328,7 @@ final class UiStore {
             o.put("weatherAt", weatherAt);
             o.put("saverOn", saverOn);
             o.put("gameSound", gameSound);
+            o.put("gameMusic", gameMusic);
             o.put("saverDate", saverDate);
             o.put("saverFaces", saverFaces);
             o.put("nightTile", nightTile);

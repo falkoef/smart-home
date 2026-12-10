@@ -111,6 +111,15 @@ public class AquaSimTest {
         byte[] w = AquaSfx.wav(AquaSfx.mix(new int[]{AquaSfx.PICK}, new float[]{0.1f}, 1f));
         check(w.length == 44 + AquaSfx.RATE * 2 && w[0] == 'R', "wav");
 
+        // the background loop: the right length, quiet, and it joins its own start without a click
+        short[] mu = AquaMusic.pcm();
+        check(mu.length == (int) (AquaMusic.seconds() * AquaSfx.RATE), "music length");
+        int mpk = 0;
+        for (short v : mu) mpk = Math.max(mpk, Math.abs(v));
+        check(mpk <= AquaMusic.PEAK * 32767 + 1 && mpk > 1000, "music is quiet but audible, peak " + mpk);
+        check(Math.abs(mu[0] - mu[mu.length - 1]) < 1200, "music loops smoothly, " + mu[0] + " .. " + mu[mu.length - 1]);
+        check(java.util.Arrays.equals(mu, AquaMusic.pcm()), "music is the same every time");
+
         // every level can be won in calm mode by a simple player, in reasonable time
         // and not too easy: even a perfect bot needs minutes, and later levels take longer
         float[] calmT = new float[AquaSim.LEVELS.length];

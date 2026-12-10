@@ -520,6 +520,7 @@ public class ShotTest {
         z.freeze();
         AquaView v = (AquaView) get(a, "aquaView");
         v.freeze();
+        int musicAt = n[0];   // the music starts with the game
         for (int k = 0; k <= 11; k++) {
             float t = k / 11f;
             z.setProgress(1f - (float) Math.pow(1f - t, 3));
@@ -589,7 +590,14 @@ public class ShotTest {
         int[] kinds = new int[sounds.size()];
         float[] at = new float[sounds.size()];
         for (int i = 0; i < kinds.length; i++) { kinds[i] = sounds.get(i)[1]; at[i] = sounds.get(i)[0] / 25f; }
-        java.nio.file.Files.write(new java.io.File(out, "sound.wav").toPath(), AquaSfx.wav(AquaSfx.mix(kinds, at, n[0] / 25f + 0.5f)));
+        short[] fx = AquaSfx.mix(kinds, at, n[0] / 25f + 0.5f);
+        short[] mu = AquaMusic.pcm();   // the background loop under the effects, at the tablet's relative volume (0.6 / 0.7)
+        int musicFrom = (int) (musicAt / 25f * AquaSfx.RATE);
+        for (int i = musicFrom; i < fx.length; i++) {
+            int v = fx[i] + Math.round(mu[(i - musicFrom) % mu.length] * (0.6f / 0.7f));
+            fx[i] = (short) Math.max(-32768, Math.min(32767, v));
+        }
+        java.nio.file.Files.write(new java.io.File(out, "sound.wav").toPath(), AquaSfx.wav(fx));
         java.util.TimeZone.setDefault(DEFAULT_TZ);
     }
 

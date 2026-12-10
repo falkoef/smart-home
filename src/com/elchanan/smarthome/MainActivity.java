@@ -7153,6 +7153,16 @@ public class MainActivity extends Activity {
                 store.save();
                 gameRun();
             }
+
+            @Override public boolean musicOn() {
+                return store.gameMusic;
+            }
+
+            @Override public void setMusic(boolean on) {
+                store.gameMusic = on;
+                store.save();
+                gameRun();
+            }
         });
     }
 
@@ -7168,7 +7178,10 @@ public class MainActivity extends Activity {
 
     /** Runs or pauses the tank and the sound: paused off the game, when not resumed, in quiet hours and during an alert. */
     private void gameRun() {
-        if (aquaSound != null) aquaSound.muted = !store.gameSound || quiet || alertActive;
+        if (aquaSound != null) {
+            aquaSound.muted = !store.gameSound || quiet || alertActive;
+            aquaSound.music(store.gameMusic && gameOpen && resumed && !quiet && !alertActive);
+        }
         if (aquaView == null) return;
         if (gameOpen && resumed && !quiet && !alertActive) aquaView.resume();
         else aquaView.pause();
