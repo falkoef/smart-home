@@ -257,6 +257,87 @@ public class ShotTest {
         java.util.TimeZone.setDefault(DEFAULT_TZ);
     }
 
+    /**
+     * Frames of the screen saver's slow zoom, as usual and toward the faces, on a landscape photo and on a portrait one
+     * (FACE_VIDEO=1; tools/screenshot/video.sh faceZoomVideoFrames FACE_VIDEO face). FaceDetector is native and does not
+     * run here, so the faces are given as the detector would report them; the zoom itself is the app's (FaceFocus).
+     * The 13.5 s of a photo are played in 3 s.
+     */
+    @Test public void faceZoomVideoFrames() throws Exception {
+        org.junit.Assume.assumeTrue("FACE_VIDEO=1 only", "1".equals(System.getenv("FACE_VIDEO")));
+        final int w = 1920, h = 1040, ow = 1280, oh = 692;
+        java.util.Locale.setDefault(new java.util.Locale("he","IL"));
+        RuntimeEnvironment.setQualifiers("iw-w960dp-h520dp-land-xhdpi");
+        RuntimeEnvironment.setFontScale(1f);
+        battery();
+        shabbat(2026, 11, 10, 10, 15);
+        MainActivity a = Robolectric.buildActivity(MainActivity.class).create().get();
+        java.io.File out = new java.io.File(System.getProperty("shot.dir", "target"), "face"); out.mkdirs();
+        for (java.io.File f : out.listFiles()) f.delete();
+        int[] n = {0};
+        float[][] group = {{430, 330, 34, 0.6f}, {560, 350, 32, 0.55f}};
+        float[][] one = {{520, 330, 64, 0.6f}};
+        faceScene(a, w, h, ow, oh, out, n, 1600, 1000, group, false, "זום רגיל");
+        faceScene(a, w, h, ow, oh, out, n, 1600, 1000, group, true, "זום לפנים");
+        faceScene(a, w, h, ow, oh, out, n, 1000, 1600, one, false, "תמונה לאורך: זום רגיל");
+        faceScene(a, w, h, ow, oh, out, n, 1000, 1600, one, true, "תמונה לאורך: זום לפנים");
+        ScreenSaver.fixedNow = -1;
+        java.util.TimeZone.setDefault(DEFAULT_TZ);
+    }
+
+    void faceScene(MainActivity a, int w, int h, int ow, int oh, java.io.File out, int[] n, int pw, int ph, float[][] faces,
+                   boolean toFaces, String label) throws Exception {
+        java.io.File dir = PhotoFrame.dir(a); dir.mkdirs();
+        for (java.io.File f : dir.listFiles()) f.delete();
+        peoplePhoto(new java.io.File(dir, "0000.jpg"), pw, ph, faces);
+        ScreenSaver s = new ScreenSaver(a, PhotoFrame.photos(a), () -> new java.util.HashSet<String>());
+        s.setPhotoDates(f -> 0);   // no date line: the label of the video is in that corner
+        s.measure(View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(h, View.MeasureSpec.EXACTLY));
+        s.layout(0, 0, w, h);
+        s.start();
+        Object[] shown = (Object[]) get(s, "shown");
+        for (int i = 0; i < 100 && shown[0] == null && shown[1] == null; i++) { Thread.sleep(20); ShadowLooper.idleMainLooper(); }
+        ShadowLooper.idleMainLooper(2, java.util.concurrent.TimeUnit.SECONDS);
+        android.widget.ImageView v = ((android.widget.ImageView[]) get(s, "layers"))[(Integer) get(s, "active")];
+        Bitmap b = (Bitmap) shown[(Integer) get(s, "active")];
+        v.animate().cancel();
+        boolean fit = v.getScaleType() == android.widget.ImageView.ScaleType.FIT_CENTER;
+        float base = fit && b.getHeight() > b.getWidth() ? 1.5f : 1f;
+        float[] p = toFaces ? FaceFocus.plan(w, h, b.getWidth(), b.getHeight(), fit, base, FaceFocus.box(faces, pw, ph))
+                : new float[]{base, 0, 0, base * FaceFocus.ZOOM, w * 0.015f, h * 0.015f};
+        v.setAlpha(1f);
+        int frames = 75;
+        for (int i = 0; i <= frames; i++) {
+            float t = i / (float) frames;
+            v.setScaleX(p[0] + (p[3] - p[0]) * t); v.setScaleY(p[0] + (p[3] - p[0]) * t);
+            v.setTranslationX(p[1] + (p[4] - p[1]) * t); v.setTranslationY(p[2] + (p[5] - p[2]) * t);
+            frame(s, w, h, ow, oh, out, n, label);
+            if (i == 0 || i == frames) hold(s, w, h, ow, oh, out, n, label, 12);
+        }
+        s.stop();
+    }
+
+    /** A made-up photo with people: the faces as FaceDetector reports them (point between the eyes, eye distance). */
+    static void peoplePhoto(java.io.File f, int w, int h, float[][] faces) throws Exception {
+        Bitmap b = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
+        Canvas c = new Canvas(b);
+        android.graphics.Paint p = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+        p.setShader(new android.graphics.LinearGradient(0, 0, 0, h, 0xFF3B6FB6, 0xFFF2B880, android.graphics.Shader.TileMode.CLAMP));
+        c.drawRect(0, 0, w, h, p); p.setShader(null);
+        p.setColor(0xFF4F7A45); c.drawOval(-w * 0.2f, h * 0.62f, w * 0.7f, h * 1.4f, p);
+        p.setColor(0xFF2F5A34); c.drawOval(w * 0.35f, h * 0.7f, w * 1.3f, h * 1.5f, p);
+        int[] shirts = {0xFFB0413E, 0xFF3E6DB0};
+        for (int i = 0; i < faces.length; i++) {
+            float x = faces[i][0], y = faces[i][1], e = faces[i][2];
+            p.setColor(shirts[i % shirts.length]); c.drawOval(x - 2.2f * e, y + 1.9f * e, x + 2.2f * e, y + 9f * e, p);
+            p.setColor(0xFF4A3426); c.drawCircle(x, y - 0.2f * e, 1.35f * e, p);
+            p.setColor(0xFFE8B996); c.drawOval(x - 1.15f * e, y - 0.9f * e, x + 1.15f * e, y + 1.7f * e, p);
+            p.setColor(0xFF222222); c.drawCircle(x - e / 2, y, e * 0.13f, p); c.drawCircle(x + e / 2, y, e * 0.13f, p);
+            p.setColor(0xFFB5524A); c.drawOval(x - 0.4f * e, y + 0.85f * e, x + 0.4f * e, y + 1.1f * e, p);
+        }
+        try (FileOutputStream o = new FileOutputStream(f)) { b.compress(Bitmap.CompressFormat.JPEG, 90, o); }
+    }
+
     /** Page changes (settings, calendar, school) as video frames; run through tools/screenshot/transition-video.sh. */
     @Test public void transitionVideoFrames() throws Exception {
         org.junit.Assume.assumeTrue("TRANSITION_VIDEO=1 only", "1".equals(System.getenv("TRANSITION_VIDEO")));

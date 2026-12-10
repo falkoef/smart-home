@@ -37,13 +37,15 @@ public class FaceFocusTest {
         check(near(FaceFocus.shift(1000, 1000, 0.45f, 1.2f), 60), "small move, not clamped");
         check(FaceFocus.shift(1000, 600, 0.1f, 1.5f) == 0, "shorter than the view: stays in the middle");
         check(FaceFocus.shift(1000, 1000, 0.9f, 1f) == 0, "no zoom: no room to move");
+        check(FaceFocus.shift(1040, 1200, 0.2f, 1f) == 0, "a cropped part does not come back: no zoom, no move");
+        check(near(FaceFocus.shift(1040, 1200, 0.2f, 1.2f), 104), "only the zoom makes room");
 
         // plan on a landscape tablet with a landscape photo (fills the screen)
         float[] p = FaceFocus.plan(1920, 1040, 1600, 1000, false, 1f, new float[]{0.3f, 0.3f, 0.1f, 0.15f});
-        check(p[0] == 1f && Math.abs(p[1]) < 0.5f && p[3] >= FaceFocus.ZOOM && p[3] <= FaceFocus.MAX_ZOOM, "starts at 1, zooms within limits " + p[3]);
+        check(p[0] == 1f && p[1] == 0 && p[2] == 0 && p[3] >= FaceFocus.ZOOM && p[3] <= FaceFocus.MAX_ZOOM, "starts at 1, zooms within limits " + p[3]);
         check(p[4] > 0 && p[5] > 0, "moves toward an upper-left face " + p[4] + "," + p[5]);
         // every edge stays covered at the end
-        float sc = Math.max(1920 / 1600f, 1040 / 1000f), dw = 1600 * sc * p[3], dh = 1000 * sc * p[3];
+        float dw = 1920 * p[3], dh = 1040 * p[3];   // what the view drew (its own bounds), scaled
         check(960 - dw / 2 + p[4] <= 0.5f && 960 + dw / 2 + p[4] >= 1919.5f, "x edges covered");
         check(520 - dh / 2 + p[5] <= 0.5f && 520 + dh / 2 + p[5] >= 1039.5f, "y edges covered");
 

@@ -40,12 +40,14 @@ final class FaceFocus {
      * The move along one axis (the view is scaled around its middle) that brings the point {@code f} (0..1 of the
      * shown image) to the middle of the view, as far as it goes without showing an edge. {@code shown} = the image's
      * length on screen before the zoom; an image shorter than the view (bars at the sides) stays in the middle.
+     * The view draws only what is inside its own bounds and then scales and moves that, so the part of the image a
+     * crop left out never comes back: only the zoom makes room to move.
      */
     static float shift(float view, float shown, float f, float scale) {
-        float d = shown * scale;
+        float d = Math.min(shown, view) * scale;
         if (d <= view) return 0;
         float lim = (d - view) / 2;
-        return clamp(-(f - 0.5f) * d, -lim, lim);
+        return clamp(-(f - 0.5f) * shown * scale, -lim, lim);
     }
 
     /**
