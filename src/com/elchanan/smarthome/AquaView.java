@@ -53,6 +53,10 @@ final class AquaView extends View implements Choreographer.FrameCallback {
     private float titleT, titleOutT = -1f, mapT, introT = -1f, endT = -1f, saveT;
     private boolean menu;                 // the pause menu over the game
     private float menuT;
+    private boolean confirmReset;     // the map's "reset the levels" asks first
+    private float confirmT;
+    private final RectF resetBtn = new RectF();
+    RectF resetRect() { return resetBtn; }
     private int world = -1;               // the world the layers were built for
     private float insetL, insetT, insetR, insetB;
     private final RectF menuBtn = new RectF(), btnGo = new RectF();
@@ -297,7 +301,10 @@ final class AquaView extends View implements Choreographer.FrameCallback {
         float segTop = insetT + Math.max(46 * dp, h * 0.09f) + 14 * dp;
         modeSeg[0].set(w / 2f, segTop, w / 2f + segW / 2f, segTop + segH);
         modeSeg[1].set(w / 2f - segW / 2f, segTop, w / 2f, segTop + segH);
-        float mt = segTop + segH + 16 * dp, mb = h - insetB - 20 * dp;
+        // "reset the levels" for the chosen mode, centred under the worlds
+        float rbH = 40 * dp, rbW = Math.min(230 * dp, w * 0.6f);
+        resetBtn.set(w / 2f - rbW / 2f, h - insetB - 14 * dp - rbH, w / 2f + rbW / 2f, h - insetB - 14 * dp);
+        float mt = segTop + segH + 16 * dp, mb = resetBtn.top - 14 * dp;
         float ml = insetL + 20 * dp, mr = w - insetR - 20 * dp;
         for (int wd = 0; wd < 3; wd++) {
             RectF card = new RectF();
@@ -352,6 +359,7 @@ final class AquaView extends View implements Choreographer.FrameCallback {
     void openMap() {
         if (screen == SCR_PLAY && sim != null && !sim.won && !sim.lost) save.game = sim.toJson();
         screen = SCR_MAP;
+        confirmReset = false;
         title = true;
         titleOutT = -1f;
         menu = false;
@@ -360,6 +368,15 @@ final class AquaView extends View implements Choreographer.FrameCallback {
         if (sim == null || sim.level >= 0 && !(sim.money == 0 && sim.chest == 0)) sim = attract(w / s);
         if (world != 0) buildLayers(0);
         host.sfx(AquaSfx.CLICK);
+    }
+
+    /** The map's reset, for the chosen mode only: back to level 1, and its level in progress is dropped. */
+    void resetLevels() {
+        int m = save.challenge ? 1 : 0;
+        save.unlocked[m] = 1;
+        if (save.game != null && save.game.optBoolean("challenge", false) == save.challenge) save.game = null;
+        host.save(save);
+        mapT = Math.min(mapT, 0.1f);   // the levels come in again, all but the first locked
     }
 
     /** Starts level `i` (0-based) in the saved mode. */
@@ -386,6 +403,7 @@ final class AquaView extends View implements Choreographer.FrameCallback {
 
     private void beginPlay() {
         screen = SCR_PLAY;
+        confirmReset = false;
         title = false;
         menu = false;
         endT = sim.won || sim.lost ? 0f : -1f;
@@ -593,6 +611,7 @@ final class AquaView extends View implements Choreographer.FrameCallback {
         if (screen == SCR_TITLE) titleT += dt;
         if (screen == SCR_MAP) mapT += dt;
         if (menu) menuT += dt;
+        if (confirmReset) confirmT += dt;
         if (introT >= 0f) {
             introT += dt;
             if (introT > 2.6f) introT = -1f;
@@ -926,6 +945,12 @@ final class AquaView extends View implements Choreographer.FrameCallback {
             else if (btnHard.contains(x, y)) startGame(true);
             return;
         }
+        if (confirmReset) {   // the reset question takes every tap until it is answered
+            int b = cardHit(x, y);
+            if (b == 0) resetLevels();
+            if (b >= 0) confirmReset = false;
+            return;
+        }
         if (menuBtn.contains(x, y) && endT < 0f) {
             toggleMenu();
             return;
@@ -944,6 +969,12 @@ final class AquaView extends View implements Choreographer.FrameCallback {
             return;
         }
         if (screen == SCR_MAP) {
+            if (resetBtn.contains(x, y)) {
+                confirmReset = true;
+                confirmT = 0f;
+                host.sfx(AquaSfx.CLICK);
+                return;
+            }
             for (int m = 0; m < 2; m++) {
                 if (modeSeg[m].contains(x, y)) {
                     if (save.challenge != (m == 1)) {
@@ -1082,6 +1113,11 @@ final class AquaView extends View implements Choreographer.FrameCallback {
         }
         if (screen == SCR_TITLE) drawTitle(c);
         if (screen == SCR_MAP) drawMap(c);
+        if (screen == SCR_MAP && confirmReset) {
+            String mode = save.challenge ? "מצב אתגר" : "מצב רגוע";
+            card(c, Math.min(1f, confirmT / 0.25f), "לאפס את השלבים?", mode + ": כל השלבים ננעלים וחוזרים לשלב 1",
+                    new String[]{"איפוס", "ביטול"}, new int[]{0xFFB33A3A, 0xFF2E7C9C});
+        }
         if (screen != SCR_TITLE && endT < 0f) drawMenuButton(c);
         if (menu) drawMenu(c);
     }
@@ -2050,6 +2086,7 @@ final class AquaView extends View implements Choreographer.FrameCallback {
         p.setAlpha(120);
         c.drawRect(0, 0, w, h, p);
         float hk = Math.min(1f, mapT / 0.4f);
+        drawResetButton(c, hk);
         text.setShader(null);
         text.setLetterSpacing(0f);
         text.setColor(0xFFFFFFFF);
@@ -2177,6 +2214,41 @@ final class AquaView extends View implements Choreographer.FrameCallback {
             c.restore();
         }
     }
+    private void drawResetButton(Canvas c, float k) {
+        p.setShader(null);
+        p.setColor(0xFF062030);
+        p.setAlpha((int) (170 * k));
+        float rr = resetBtn.height() / 2f;
+        c.drawRoundRect(resetBtn, rr, rr, p);
+        p.setStyle(Paint.Style.STROKE);
+        p.setStrokeWidth(1.4f * dp);
+        p.setColor(0x88FFB0A0);
+        p.setAlpha((int) (200 * k));
+        c.drawRoundRect(resetBtn, rr, rr, p);
+        // a small "start over" arrow, on the right of the words (RTL)
+        float ic = resetBtn.height() * 0.22f, icx = resetBtn.right - rr - 4 * dp, icy = resetBtn.centerY();
+        p.setStrokeWidth(2.2f * dp);
+        p.setStrokeCap(Paint.Cap.ROUND);
+        p.setColor(0xFFFFD0C0);
+        p.setAlpha((int) (255 * k));
+        r.set(icx - ic, icy - ic, icx + ic, icy + ic);
+        c.drawArc(r, -60f, 290f, false, p);
+        p.setStyle(Paint.Style.FILL);
+        path.rewind();
+        float ax = icx + ic * 0.5f, ay = icy - ic * 0.87f;
+        path.moveTo(ax + ic * 0.55f, ay - ic * 0.25f);
+        path.lineTo(ax - ic * 0.15f, ay - ic * 0.55f);
+        path.lineTo(ax - ic * 0.05f, ay + ic * 0.3f);
+        path.close();
+        c.drawPath(path, p);
+        text.setShader(null);
+        text.setLetterSpacing(0f);
+        text.setColor(0xFFFFE6E0);
+        text.setAlpha((int) (255 * k));
+        text.setTextSize(Math.min(16 * dp, resetBtn.height() * 0.4f));
+        c.drawText("איפוס השלבים", resetBtn.centerX() - ic, resetBtn.centerY() + text.getTextSize() * 0.36f, text);
+    }
+
     private final android.graphics.DashPathEffect dash = new android.graphics.DashPathEffect(new float[]{8f, 10f}, 0f);
 
     // ---------------- the tray icon ----------------

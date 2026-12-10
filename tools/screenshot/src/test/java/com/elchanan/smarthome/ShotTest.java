@@ -421,6 +421,16 @@ public class ShotTest {
         v.startGame(true);
         for (int i = 0; i < 40; i++) v.advance(0.04f);
         save(stage, w, h, "game_map_" + name);
+        // the reset asks first; "ביטול" keeps the levels
+        v.tapAt(v.resetRect().centerX(), v.resetRect().centerY());
+        for (int i = 0; i < 10; i++) v.advance(0.04f);
+        save(stage, w, h, "game_map_reset_" + name);
+        v.tapAt(v.cardRect(1).centerX(), v.cardRect(1).centerY());
+        org.junit.Assert.assertEquals(5, v.save().unlocked[1]);
+        v.tapAt(v.resetRect().centerX(), v.resetRect().centerY());
+        v.tapAt(v.cardRect(0).centerX(), v.cardRect(0).centerY());
+        org.junit.Assert.assertEquals(1, v.save().unlocked[1]);
+        v.save().unlocked[1] = 5;
         // level 6 (the reef): corals, the chest a third full, a rich tank
         v.tapAt(v.nodeRect(4).centerX(), v.nodeRect(4).centerY());
         AquaSim g = v.sim();
