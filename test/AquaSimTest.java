@@ -125,8 +125,9 @@ public class AquaSimTest {
         wp.spawnInvader(AquaSim.WHIRL);
         wp.invader.x = 850f;
         wp.invader.y = 450f;
-        for (int i = 0; i < 60 * 20 && wp.invader != null; i++) { for (AquaSim.Fish f0 : wp.fish) f0.hunger = 0f; wp.invader.x = 850f; wp.invader.y = 450f; wp.step(1f / 60f); }
-        check(!med.alive && big.alive && lan.alive, "the whirlpool swallows a medium zarzir, not a big one or a lantern");
+        for (int i = 0; i < 60 * 40 && wp.invader != null; i++) { for (AquaSim.Fish f0 : wp.fish) f0.hunger = 0f; wp.invader.x = 850f; wp.invader.y = 450f; wp.step(1f / 60f); }
+        check(!med.alive && !big.alive && !lan.alive, "the whirlpool swallows any fish at its eye, big ones and lanterns too");
+        check(AquaSim.whirlPull(big) < AquaSim.whirlPull(med) && AquaSim.whirlPull(lan) < AquaSim.whirlPull(med), "big fish fight the pull better");
         AquaSim calmInv = AquaSim.start(1700f, 3, false, 8, 1f);
         run(calmInv, 200f);
         check(calmInv.invader == null, "calm mode: no invaders on the last level either");

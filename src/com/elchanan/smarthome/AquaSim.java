@@ -515,11 +515,12 @@ final class AquaSim {
         Pellet food = !idle && f.hungry() ? nearestPellet(f.x, f.y) : null;
         Invader v = !idle && invader != null && invader.alive && !invader.fleeing() ? invader : null;
         float pullX = 0f, pullY = 0f;
-        if (v != null && v.pulling() && f.kind == ZARZIR && f.stage <= 1 && dist2(f.x, f.y, v.x, v.y) < sq(380f)) {
+        if (v != null && v.pulling() && dist2(f.x, f.y, v.x, v.y) < sq(380f)) {
             float dx = v.x - f.x, dy = v.y - f.y;
             float d = (float) Math.max(1.0, Math.sqrt(dx * dx + dy * dy));
-            pullX = dx / d * 70f - dy / d * 60f;   // drawn in and around
-            pullY = dy / d * 70f + dx / d * 60f;
+            float k = whirlPull(f);   // big fish and lantern fish fight the pull better
+            pullX = (dx / d * 70f - dy / d * 60f) * k;   // drawn in and around
+            pullY = (dy / d * 70f + dx / d * 60f) * k;
         }
         if (v != null && v.kind == SHADOW && dist2(f.x, f.y, v.x, v.y) < sq(260f)) {   // flee the shadow
             float dx = f.x - v.x, dy = f.y - v.y;
@@ -561,6 +562,12 @@ final class AquaSim {
                 f.coinT = f.kind == LANTERN ? 16f + rnd.nextFloat() * 6f : 9f + rnd.nextFloat() * 4f;
             }
         }
+    }
+
+    /** How hard the whirlpool pulls a fish: every fish can be swallowed, the big ones resist longer. */
+    static float whirlPull(Fish f) {
+        if (f.kind == LANTERN) return 0.8f;
+        return f.stage == 0 ? 1f : f.stage == 1 ? 0.95f : 0.85f;
     }
 
     private void steer(Fish f, float gx, float gy, float speed, float dt) {
@@ -664,7 +671,7 @@ final class AquaSim {
             v.y += (float) Math.cos(v.t * 0.37f) * 25f * dt;
             if (challenge && v.pulling()) {
                 for (Fish f : fish) {
-                    if (f.alive && f.dieT < 0f && f.kind == ZARZIR && f.stage <= 1 && dist2(f.x, f.y, v.x, v.y) < sq(40f)) {
+                    if (f.alive && f.dieT < 0f && dist2(f.x, f.y, v.x, v.y) < sq(40f + f.size() * 0.15f)) {
                         f.alive = false;
                         v.ate++;
                         emit(EV_CHOMP, f.x, f.y, f.kind);
