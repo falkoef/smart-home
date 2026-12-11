@@ -7170,14 +7170,18 @@ public class MainActivity extends Activity {
     }
 
     /** A tray icon: a rounded gradient square with a white glyph, like the game's. */
+    private int trayIconPx() {
+        return dp(wide() ? 124 : 82);
+    }
+
     private android.graphics.drawable.Drawable appIcon(String glyph, int top, int bottom) {
         android.graphics.drawable.GradientDrawable bg = new android.graphics.drawable.GradientDrawable(
                 android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM, new int[]{top, bottom});
-        bg.setCornerRadius(dp(22));
+        bg.setCornerRadius(trayIconPx() * 0.24f);
         android.graphics.drawable.Drawable g = getResources().getDrawable(Views.iconRes(this, glyph)).mutate();
         g.setTint(Color.WHITE);
         android.graphics.drawable.LayerDrawable ld = new android.graphics.drawable.LayerDrawable(new android.graphics.drawable.Drawable[]{bg, g});
-        int in = dp(22);
+        int in = Math.round(trayIconPx() * 0.2f);
         ld.setLayerInset(1, in, in, in, in);
         return ld;
     }
@@ -7208,7 +7212,7 @@ public class MainActivity extends Activity {
         cell.setOrientation(LinearLayout.VERTICAL);
         cell.setGravity(Gravity.CENTER_HORIZONTAL);
         cell.setPadding(dp(10), dp(8), dp(10), dp(8));
-        int size = dp(wide() ? 92 : 78);
+        int size = trayIconPx();
         ImageView iv = new ImageView(this);
         iv.setImageDrawable(icon);
         iv.setElevation(dp(6));
