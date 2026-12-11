@@ -49,7 +49,7 @@ final class AquaSim {
             "דג טורף. הוא לא אוכל מזון אלא זרזירים קטנים, ואחרי כל ארוחה מפיל פנינה. בלי זרזירים קטנים הוא רעב ומת.",
             "אוכל מזון, וכשהוא שבע הוא ממליט זרזיר קטן בערך כל 40 שניות, אם יש מקום באקווריום.",
             "עוזר שלא צריך אוכל. כשיש דג רעב הוא מתנפח ומפזר לידו 3 גרגרי מזון בחינם, בערך כל 18 שניות.",
-            "עוזרת שלא צריכה אוכל. כשפולש מגיע היא תוקפת אותו, ומשפריצה דיו שמאט את צל הדיונון.",
+            "עוזרת שלא צריכה אוכל. כשפולש מגיע היא תוקפת אותו לצד הנגיעות שלכם, ומשפריצה דיו שמאט את צל הדיונון.",
             "עוזר שלא צריך אוכל. בערך כל 20 שניות הוא שוחה לדג החולה ביותר ומבריא אותו.",
             "עוזרת שלא צריכה אוכל. כל 20 שניות היא מוסיפה לקופה ריבית: 4% מהכסף שבה, עד 40.",
     };
@@ -416,6 +416,7 @@ final class AquaSim {
                     break;
                 }
                 Fish f = addFish(fishKindOf(item), width * (0.2f + 0.6f * rnd.nextFloat()), -40f);
+                if (f.kind == SEAHORSE) f.coinT = 40f;
                 f.vy = 260f;
                 f.ty = H * 0.35f + rnd.nextFloat() * H * 0.3f;
                 f.tx = f.x;
@@ -594,12 +595,14 @@ final class AquaSim {
         }
         if (!idle) f.hunger += dt * hungerRate();
         int m = challenge ? 1 : 0;
-        f.sick = f.hunger <= SICK_AT[m] ? 0f : Math.min(1f, (f.hunger - SICK_AT[m]) / (DIE_AT[m] - SICK_AT[m]));
+        // a fish gets at least 6 s of plain hunger before it is sick (only the slow-hungering spine fish needs the push)
+        float sickAt = Math.max(SICK_AT[m], HUNGRY_AT[f.kind] + 6f), dieAt = DIE_AT[m] + (sickAt - SICK_AT[m]);
+        f.sick = f.hunger <= sickAt ? 0f : Math.min(1f, (f.hunger - sickAt) / (dieAt - sickAt));
         if (f.sick > 0f && !f.sickSent && !idle) {
             f.sickSent = true;
             emit(EV_SICK, f.x, f.y, f.kind);
         } else if (f.sick == 0f) f.sickSent = false;
-        if (!idle && f.hunger > DIE_AT[m]) {
+        if (!idle && f.hunger > dieAt) {
             f.dieT = 0f;
             emit(EV_DIE, f.x, f.y, f.kind);
             return;

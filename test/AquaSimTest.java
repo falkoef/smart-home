@@ -274,6 +274,25 @@ public class AquaSimTest {
             for (AquaSim.Coin c : sp.coins) if (c.kind == AquaSim.PEARL) pearl = true;
         }
         check(!prey.alive && big.alive && pearl, "spine fish eats a small zarzir (not a big one) and drops a pearl");
+        // in challenge mode too: it hunts before it gets sick, and lives on
+        for (int m = 0; m < 2; m++) {
+            AquaSim cs = AquaSim.start(1700f, 40 + m, m == 1, 5, 1f);
+            cs.invaderT = 1e9f;
+            cs.fish.clear();
+            AquaSim.Fish csp = cs.addFish(AquaSim.SPINE, 600f, 400f);
+            csp.born = 5f;
+            int feasts = 0;
+            boolean sickFirst = false;
+            for (int i = 0; i < 60 * 60; i++) {
+                while (AquaSimTest.count(cs, AquaSim.ZARZIR) < 2) cs.addFish(AquaSim.ZARZIR, 300f + 300f * cs.fish.size(), 500f).born = 5f;
+                for (AquaSim.Fish f : cs.fish) if (f.kind == AquaSim.ZARZIR) { f.hunger = 0f; f.stage = 0; f.coinT = 99f; }
+                cs.step(1f / 60f);
+                for (AquaSim.Event e : cs.events) if (e.kind == AquaSim.EV_FEAST) feasts++;
+                if (feasts == 0 && csp.sick > 0f) sickFirst = true;
+                cs.events.clear();
+            }
+            check(csp.alive && feasts >= 2 && !sickFirst, (m == 1 ? "challenge" : "calm") + ": the spine fish hunts before it is sick and lives, feasts " + feasts);
+        }
         AquaSim sp2 = new AquaSim(1700f, 32);
         AquaSim.Fish sp2f = sp2.addFish(AquaSim.SPINE, 600f, 500f);
         sp2f.hunger = 20f;
