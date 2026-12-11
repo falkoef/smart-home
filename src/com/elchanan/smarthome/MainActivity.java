@@ -1126,43 +1126,19 @@ public class MainActivity extends Activity {
         FrameLayout.LayoutParams slp = new FrameLayout.LayoutParams(-2, dp(30), Gravity.TOP | Gravity.RIGHT);
         slp.topMargin = dp(8);
         slp.rightMargin = dp(12 + 86 + 8);
-        slp.leftMargin = dp(152);   // clear of the settings gear, the games card and the version in the corner
+        slp.leftMargin = dp(70);   // clear of the version in the corner
         root.addView(status, slp);
         if (resumed) battery.start();
 
-        // Small settings gear, top-left corner (hidden in edit mode, where the header has its own). Same PIN gate.
-        cornerGear = new FrameLayout(this);
-        ImageView cg = Views.icon(this, "gear", 20, pal.sub);
-        cornerGear.addView(cg, new FrameLayout.LayoutParams(dp(20), dp(20), Gravity.CENTER));
-        cornerGear.setAlpha(0.7f);
-        cornerGear.setContentDescription("הגדרות");
-        cornerGear.setOnClickListener(v -> { if (!editMode) openSettings(); });
-        cornerGear.setVisibility(editMode ? View.GONE : View.VISIBLE);
-        FrameLayout.LayoutParams vlp = new FrameLayout.LayoutParams(dp(44), dp(44), Gravity.TOP | Gravity.LEFT);
-        vlp.topMargin = dp(2);
-        vlp.leftMargin = dp(4);
-        root.addView(cornerGear, vlp);
+        // Settings, the calendar, the school menu and the game live in the apps tray (button in the quick actions card).
 
-        // The games tray: a small card next to the gear, same size and look.
-        cornerCards = new FrameLayout(this);
-        ImageView cc = Views.icon(this, "cards", 20, pal.sub);
-        cornerCards.addView(cc, new FrameLayout.LayoutParams(dp(20), dp(20), Gravity.CENTER));
-        cornerCards.setAlpha(0.7f);
-        cornerCards.setContentDescription("משחקים");
-        cornerCards.setOnClickListener(v -> { if (!editMode) openTray(); });
-        cornerCards.setVisibility(editMode ? View.GONE : View.VISIBLE);
-        FrameLayout.LayoutParams clp2 = new FrameLayout.LayoutParams(dp(44), dp(44), Gravity.TOP | Gravity.LEFT);
-        clp2.topMargin = dp(2);
-        clp2.leftMargin = dp(44);
-        root.addView(cornerCards, clp2);
-
-        // Installed version, next to the gear (not on the screensaver).
+        // Installed version, top-left corner (not on the screensaver).
         TextView ver = Views.text(this, shortVersion(), 11, pal.sub, false);
         ver.setGravity(Gravity.CENTER_VERTICAL);
         ver.setAlpha(0.8f);
         FrameLayout.LayoutParams verLp = new FrameLayout.LayoutParams(-2, dp(30), Gravity.TOP | Gravity.LEFT);
         verLp.topMargin = dp(8);
-        verLp.leftMargin = dp(88);
+        verLp.leftMargin = dp(12);
         root.addView(ver, verLp);
         cornerVer = ver;
 
@@ -1220,9 +1196,8 @@ public class MainActivity extends Activity {
         onChip = null;
         boolean games = trayOpen || gameOpen;
         if (cornerGear != null) cornerGear.setVisibility(editMode || schoolOpen || calendarOpen || games ? View.GONE : View.VISIBLE);
-        if (cornerCards != null) cornerCards.setVisibility(editMode || schoolOpen || calendarOpen || games ? View.GONE : View.VISIBLE);
         if (cornerVer != null) cornerVer.setVisibility(editMode || games ? View.GONE : View.VISIBLE);
-        if (trayOpen) {
+        if (trayOpen && !schoolOpen && !calendarOpen) {   // the calendar and the school menu open from the tray and return to it
             buildTray();
             return;
         }
@@ -4518,10 +4493,7 @@ public class MainActivity extends Activity {
         LinearLayout.LayoutParams plp = new LinearLayout.LayoutParams(-1, dp(shortScreen() ? 34 : 42));
         plp.topMargin = dp(shortScreen() ? 6 : 8);
         LinearLayout pills = new LinearLayout(this);
-        LinearLayout.LayoutParams sp1 = new LinearLayout.LayoutParams(0, -1, 1), cp1 = new LinearLayout.LayoutParams(0, -1, 1);
-        cp1.setMarginStart(dp(8));
-        pills.addView(schoolPill(), sp1);
-        pills.addView(calendarPill(), cp1);
+        pills.addView(appsPill(), new LinearLayout.LayoutParams(0, -1, 1));
         c.addView(pills, plp);
         LinearLayout.LayoutParams hlp = new LinearLayout.LayoutParams(-1, dp(shortScreen() ? 34 : 42));
         hlp.topMargin = dp(shortScreen() ? 6 : 8);
@@ -4533,7 +4505,7 @@ public class MainActivity extends Activity {
     }
 
     /**
-     * Fits the quick-actions card to its cell (dp): the main buttons always, then the title, the school / calendar row
+     * Fits the quick-actions card to its cell (dp): the main buttons always, then the apps button, the title
      * and the holiday row while they fit; the rows that stay share the height, so the card has no empty band. In edit
      * mode the bottom keeps room for the size button.
      */
@@ -4543,10 +4515,10 @@ public class MainActivity extends Activity {
         float avail = h - padTop - padBottom;
         final float mainMin = 36, headH = 22, pillMin = 30;
         float left = avail - mainMin;
+        boolean showPills = left >= gap + pillMin;   // the apps button first: it is the way to settings
+        if (showPills) left -= gap + pillMin;
         boolean showHead = left >= gap + headH;
         if (showHead) left -= gap + headH;
-        boolean showPills = left >= gap + pillMin;
-        if (showPills) left -= gap + pillMin;
         boolean showHoliday = left >= gap + pillMin;
         if (showHoliday) left -= gap + pillMin;
         head.setVisibility(showHead ? View.VISIBLE : View.GONE);
@@ -4578,11 +4550,6 @@ public class MainActivity extends Activity {
             }
             label.setTextSize(TypedValue.COMPLEX_UNIT_SP, Math.max(12, sp));
             label.setVisibility(sp >= 12 ? View.VISIBLE : View.GONE);
-        }
-        // the narrow school / calendar pills keep a short label
-        if (showPills && pills instanceof LinearLayout && (w - 2 * padH - 8) / 2f < 150) {
-            View sp0 = ((LinearLayout) pills).getChildAt(0);
-            if (sp0 instanceof LinearLayout && ((LinearLayout) sp0).getChildAt(1) instanceof TextView) ((TextView) ((LinearLayout) sp0).getChildAt(1)).setText("תפריט");
         }
         c.setGravity(Gravity.CENTER_VERTICAL);
     }
@@ -6591,27 +6558,6 @@ public class MainActivity extends Activity {
         return HebrewDate.rata(c.get(java.util.Calendar.YEAR), c.get(java.util.Calendar.MONTH) + 1, c.get(java.util.Calendar.DAY_OF_MONTH));
     }
 
-    /** The "calendar" button, next to the school menu one. */
-    private View calendarPill() {
-        LinearLayout pill = new LinearLayout(this);
-        pill.setGravity(Gravity.CENTER);
-        pill.setPadding(dp(10), 0, dp(10), 0);
-        pill.setBackground(Glass.chip(pal, dp(22), density()));
-        pill.setContentDescription("לוח שנה עברי ולועזי");
-        pill.addView(Views.icon(this, "calendar", 18, pal.sub));
-        TextView label = Views.text(this, "לוח שנה", 14, pal.text, true);
-        label.setSingleLine(true);
-        label.setEllipsize(android.text.TextUtils.TruncateAt.END);
-        shadow(label);
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, -2);
-        lp.setMarginStart(dp(6));
-        pill.addView(label, lp);
-        pill.setOnClickListener(v -> {
-            if (!editMode) openCalendar();
-        });
-        return pill;
-    }
-
     private void openCalendar() {
         calendarOpen = true;
         calListOpen = false;
@@ -7049,7 +6995,6 @@ public class MainActivity extends Activity {
     private boolean schoolOpen, schoolEdit;
     // ---------------- games tray and Falquarium ----------------
     private boolean trayOpen, gameOpen, alertActive;
-    private FrameLayout cornerCards;
     private AquaView aquaView;          // one view and one game for the whole run of the app
     private AquaSound aquaSound;
     private GameZoom gameFrame;         // the full-screen frame on the decor, while the game is open
@@ -7206,9 +7151,9 @@ public class MainActivity extends Activity {
         return head;
     }
 
-    /** The games tray: like an app drawer, a grid of round-cornered icons with their names. One game for now. */
+    /** The apps tray: like an app drawer, a grid of round-cornered icons with their names (settings, calendar, school menu, the game). */
     private void buildTray() {
-        content.addView(gameHeader("משחקים", "חזרה לדשבורד", this::closeTray), new LinearLayout.LayoutParams(-1, -2));
+        content.addView(gameHeader("אפליקציות", "חזרה לדשבורד", this::closeTray), new LinearLayout.LayoutParams(-1, -2));
         FrameLayout panel = new FrameLayout(this);
         panel.setBackground(Glass.card(pal, dp(26), density()));
         LinearLayout.LayoutParams plp = new LinearLayout.LayoutParams(-1, 0, 1);
@@ -7218,10 +7163,47 @@ public class MainActivity extends Activity {
         grid.setColumnCount(wide() ? 6 : 3);
         grid.setPadding(dp(18), dp(22), dp(18), dp(18));
         panel.addView(grid, new FrameLayout.LayoutParams(-1, -2, Gravity.TOP));
-        grid.addView(trayApp("Falquarium", new AquaView.Icon(), this::openGame));
+        grid.addView(trayApp("הגדרות", appIcon("gear", 0xFF8E9BAE, 0xFF4F5B6D), false, this::openSettings));
+        grid.addView(trayApp("לוח שנה", appIcon("calendar", 0xFFFF8A65, 0xFFE0463A), false, this::openCalendar));
+        grid.addView(trayApp("תפריט בית ספר", appIcon("dining", 0xFF7BD389, 0xFF2E9E5B), false, this::openSchool));
+        grid.addView(trayApp("Falquarium", new AquaView.Icon(), true, this::openGame));
     }
 
-    private View trayApp(String name, android.graphics.drawable.Drawable icon, Runnable open) {
+    /** A tray icon: a rounded gradient square with a white glyph, like the game's. */
+    private android.graphics.drawable.Drawable appIcon(String glyph, int top, int bottom) {
+        android.graphics.drawable.GradientDrawable bg = new android.graphics.drawable.GradientDrawable(
+                android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM, new int[]{top, bottom});
+        bg.setCornerRadius(dp(22));
+        android.graphics.drawable.Drawable g = getResources().getDrawable(Views.iconRes(this, glyph)).mutate();
+        g.setTint(Color.WHITE);
+        android.graphics.drawable.LayerDrawable ld = new android.graphics.drawable.LayerDrawable(new android.graphics.drawable.Drawable[]{bg, g});
+        int in = dp(22);
+        ld.setLayerInset(1, in, in, in, in);
+        return ld;
+    }
+
+    /** The apps button of the quick actions card. */
+    private View appsPill() {
+        LinearLayout pill = new LinearLayout(this);
+        pill.setGravity(Gravity.CENTER);
+        pill.setPadding(dp(12), 0, dp(12), 0);
+        pill.setBackground(Glass.chip(pal, dp(22), density()));
+        pill.setContentDescription("אפליקציות: הגדרות, לוח שנה, תפריט בית ספר ומשחק");
+        pill.addView(Views.icon(this, "apps", 18, pal.sub));
+        TextView label = Views.text(this, "אפליקציות", 14, pal.text, true);
+        label.setSingleLine(true);
+        label.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        shadow(label);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, -2);
+        lp.setMarginStart(dp(8));
+        pill.addView(label, lp);
+        pill.setOnClickListener(v -> {
+            if (!editMode) openTray();
+        });
+        return pill;
+    }
+
+    private View trayApp(String name, android.graphics.drawable.Drawable icon, boolean isGame, Runnable open) {
         LinearLayout cell = new LinearLayout(this);
         cell.setOrientation(LinearLayout.VERTICAL);
         cell.setGravity(Gravity.CENTER_HORIZONTAL);
@@ -7236,7 +7218,7 @@ public class MainActivity extends Activity {
             }
         });
         cell.addView(iv, new LinearLayout.LayoutParams(size, size));
-        trayGameIcon = iv;
+        if (isGame) trayGameIcon = iv;
         TextView label = Views.text(this, name, 15, pal.text, true);
         label.setGravity(Gravity.CENTER);
         shadow(label);
@@ -7245,7 +7227,7 @@ public class MainActivity extends Activity {
         cell.addView(label, llp);
         cell.setContentDescription(name);
         cell.setOnClickListener(v -> {
-            if (!gameOpen) open.run();   // the zoom itself is the press feedback
+            if (!gameOpen && !editMode) open.run();   // the zoom itself is the press feedback
         });
         return cell;
     }
@@ -7276,27 +7258,6 @@ public class MainActivity extends Activity {
         java.util.Calendar c = java.util.Calendar.getInstance(Shabbat.TZ, Locale.US);
         if (ScreenSaver.fixedNow >= 0) c.setTimeInMillis(ScreenSaver.fixedNow);   // fixed clock of the screenshot renders
         return SchoolMenu.defaultDay(c.get(java.util.Calendar.DAY_OF_WEEK), c.get(java.util.Calendar.HOUR_OF_DAY));
-    }
-
-    /** The "school menu" button in the quick-actions card. */
-    private View schoolPill() {
-        LinearLayout pill = new LinearLayout(this);
-        pill.setGravity(Gravity.CENTER);
-        pill.setPadding(dp(12), 0, dp(12), 0);
-        pill.setBackground(Glass.chip(pal, dp(22), density()));
-        pill.setContentDescription("תפריט בית ספר, התפריט השבועי של הילדים");
-        pill.addView(Views.icon(this, "dining", 18, pal.sub));
-        TextView label = Views.text(this, "תפריט בית ספר", 14, pal.text, true);
-        label.setSingleLine(true);
-        label.setEllipsize(android.text.TextUtils.TruncateAt.END);
-        shadow(label);
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, -2);
-        lp.setMarginStart(dp(8));
-        pill.addView(label, lp);
-        pill.setOnClickListener(v -> {
-            if (!editMode) openSchool();
-        });
-        return pill;
     }
 
     private void openSchool() {
