@@ -244,6 +244,15 @@ public class AquaSimTest {
         check(save.unlocked() == AquaSim.LEVELS.length, "last level does not overflow");
 
         creatures();
+        // the tablet turned mid-level: everything follows the new width and the new drawn size
+        AquaSim rz = AquaSim.start(600f, 50, false, 2, 1f);
+        rz.addHelper(AquaSim.PUFFER);
+        float fx0 = rz.fish.get(0).x;
+        rz.resize(1800f, 1.9f);
+        check(rz.width == 1800f && Math.abs(rz.fish.get(0).x - fx0 * 3f) < 0.01f && rz.fish.get(0).look == 1.9f && rz.look == 1.9f, "resize moves and scales the tank");
+        rz.pellets.clear();
+        rz.tap(1500f, 300f);
+        check(!rz.pellets.isEmpty() && rz.pellets.get(0).x == 1500f, "after a resize, food falls where tapped");
         if (fails > 0) { System.out.println(fails + " AquaSim checks failed"); System.exit(1); }
         System.out.println("AquaSim ok");
     }

@@ -261,6 +261,7 @@ final class AquaView extends View implements Choreographer.FrameCallback {
             }
         }
         if (sim == null || screen != SCR_PLAY) sim = attract(worldW);
+        else sim.resize(worldW, look);   // turned mid-level: the tank follows the new shape
         world = -1;
         buildLayers(screen == SCR_PLAY ? sim.world() : 0);
         kelpX = new float[]{0.06f, 0.11f, 0.3f, 0.52f, 0.71f, 0.88f, 0.94f};
@@ -489,6 +490,10 @@ final class AquaView extends View implements Choreographer.FrameCallback {
         pn = 0;
         tankH = h - barHeight();
         s = tankH / AquaSim.H;
+        if (w > 0 && s > 0f) {   // the tank always spans the screen it is shown on
+            look = Math.max(1f, Math.min(2.6f, (w / 1100f) / s));
+            sim.resize(w / s, look);
+        }
         layoutHud();
         buildLayers(sim.world());
         host.sfx(AquaSfx.START);

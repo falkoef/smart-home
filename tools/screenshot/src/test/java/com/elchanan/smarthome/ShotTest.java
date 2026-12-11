@@ -522,6 +522,29 @@ public class ShotTest {
         v.dragShop(10_000f);
         for (int i = 0; i < 4; i++) v.advance(0.04f);
         save(stage, w, h, "game_shopend_" + name);
+        // a level started with the screen the other way, then turned: food falls where the finger is,
+        // and the tank (and the size of the fish) follows the new shape
+        {
+            int ow = h, oh = w;
+            stage.measure(View.MeasureSpec.makeMeasureSpec(ow, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(oh, View.MeasureSpec.EXACTLY));
+            stage.layout(0, 0, ow, oh);
+            v.startLevel(3);
+            AquaSim rt = v.sim();
+            rt.invaderT = 1e9f;
+            float fishX = rt.fish.get(0).x / rt.width;
+            stage.measure(View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(h, View.MeasureSpec.EXACTLY));
+            stage.layout(0, 0, w, h);
+            rt.pellets.clear();
+            float tx = w * 0.8f, ty = v.screenY(300f);
+            android.view.MotionEvent me = android.view.MotionEvent.obtain(0, 0, android.view.MotionEvent.ACTION_DOWN, tx, ty, 0);
+            v.dispatchTouchEvent(me);
+            org.junit.Assert.assertEquals(1, rt.pellets.size());
+            org.junit.Assert.assertEquals(tx, v.screenX(rt.pellets.get(0).x), 2f);
+            org.junit.Assert.assertEquals(w, v.screenX(rt.width), 2f);
+            org.junit.Assert.assertEquals(fishX, rt.fish.get(0).x / rt.width, 0.001f);
+            for (int i = 0; i < 20; i++) v.advance(0.04f);
+            save(stage, w, h, "game_turned_" + name);
+        }
         java.util.TimeZone.setDefault(DEFAULT_TZ);
     }
 

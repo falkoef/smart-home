@@ -192,7 +192,8 @@ final class AquaSim {
     /** Fish an invader takes before it leaves on its own: the shadow, the whirlpool. */
     static final int SHADOW_FULL = 3, WHIRL_FULL = 3;
 
-    final float width, floor;
+    float width;                  // changes only through resize() (the tablet turned)
+    final float floor;
     final Random rnd;
     final List<Fish> fish = new ArrayList<>();
     final List<Helper> helpers = new ArrayList<>();
@@ -222,6 +223,31 @@ final class AquaSim {
         this.width = Math.max(400f, width);
         this.floor = H * 0.86f;
         this.rnd = new Random(seed);
+    }
+
+    /**
+     * The screen changed size during a level (turned, or the system bars came and went): the tank takes the new
+     * width, everything in it moves along proportionally, and the creatures take the new drawn size.
+     */
+    void resize(float newWidth, float newLook) {
+        float nw = Math.max(400f, newWidth);
+        float kx = nw / width;
+        width = nw;
+        look = newLook;
+        for (Fish f : fish) {
+            f.x *= kx;
+            f.tx *= kx;
+            f.look = newLook;
+        }
+        for (Pellet p : pellets) p.x *= kx;
+        for (Coin c : coins) c.x *= kx;
+        for (Coral c : corals) c.x *= kx;
+        for (Helper h : helpers) {
+            h.x *= kx;
+            h.homeX *= kx;
+            if (h.kind == CLAM) h.y = floor - 26f * look;
+        }
+        if (invader != null) invader.x *= kx;
     }
 
     /** A fresh tank: two small fish (the first level). */
