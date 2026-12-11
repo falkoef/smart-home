@@ -7160,7 +7160,7 @@ public class MainActivity extends Activity {
         plp.topMargin = dp(12);
         content.addView(panel, plp);
         android.widget.GridLayout grid = new android.widget.GridLayout(this);
-        grid.setColumnCount(wide() ? 6 : 3);
+        grid.setColumnCount(wide() ? 8 : 4);
         grid.setPadding(dp(18), dp(22), dp(18), dp(18));
         panel.addView(grid, new FrameLayout.LayoutParams(-1, -2, Gravity.TOP));
         grid.addView(trayApp("הגדרות", appIcon("gear", 0xFF8E9BAE, 0xFF4F5B6D), false, this::openSettings));
@@ -7171,7 +7171,7 @@ public class MainActivity extends Activity {
 
     /** A tray icon: a rounded gradient square with a white glyph, like the game's. */
     private int trayIconPx() {
-        return dp(wide() ? 92 : 78);
+        return dp(wide() ? 70 : 60);
     }
 
     private android.graphics.drawable.Drawable appIcon(String glyph, int top, int bottom) {
@@ -7221,7 +7221,7 @@ public class MainActivity extends Activity {
         LinearLayout cell = new LinearLayout(this);
         cell.setOrientation(LinearLayout.VERTICAL);
         cell.setGravity(Gravity.CENTER_HORIZONTAL);
-        cell.setPadding(dp(10), dp(8), dp(10), dp(8));
+        cell.setPadding(dp(4), dp(8), dp(4), dp(8));
         int size = trayIconPx();
         ImageView iv = new ImageView(this);
         iv.setImageDrawable(icon);
@@ -7233,11 +7233,13 @@ public class MainActivity extends Activity {
         });
         cell.addView(iv, new LinearLayout.LayoutParams(size, size));
         if (isGame) trayGameIcon = iv;
-        TextView label = Views.text(this, name, 15, pal.text, true);
+        TextView label = Views.text(this, name, 13, pal.text, true);
         label.setGravity(Gravity.CENTER);
+        label.setMaxLines(2);
+        label.setMaxWidth(size + dp(16));   // a long name wraps under its icon instead of widening the column
         shadow(label);
         LinearLayout.LayoutParams llp = new LinearLayout.LayoutParams(-2, -2);
-        llp.topMargin = dp(8);
+        llp.topMargin = dp(6);
         cell.addView(label, llp);
         cell.setContentDescription(name);
         cell.setOnClickListener(v -> {
