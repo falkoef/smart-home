@@ -2988,6 +2988,18 @@ public class MainActivity extends Activity {
                 c.get(java.util.Calendar.DAY_OF_MONTH));
     }
 
+    /** The "holiday mode" button in the Shabbat settings page, refilled when the state changes. */
+    private LinearLayout holidayBox;
+
+    private void fillHolidaySection() {
+        if (holidayBox == null) return;
+        holidayBox.removeAllViews();
+        holidayBox.addView(Views.text(this, "עותקים לאוטומציות של שבת לפני כל חג. הכפתור מראה את המצב ופותח את התפריט.", 13, pal.sub, false));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, dp(46));
+        lp.topMargin = dp(10);
+        holidayBox.addView(holidayPill(), lp);
+    }
+
     private View holidayPill() {
         HolidayCopies.Pill st = HolidayCopies.pill(todayYmd(), !HolidayCopies.parseAutos(store.holidayAutos).isEmpty(),
                 holidayFailed, store.holidayReady, HolidayCopies.parseCopies(store.holidayCopies));
@@ -3023,6 +3035,7 @@ public class MainActivity extends Activity {
     private void holidayStatus(String msg, boolean busy) {
         holidayBusy = busy;
         if (!editMode) render();
+        if (!onMain) fillHolidaySection();
         if (msg == null) return;
         if (busy) showToast(msg);
         else {
@@ -3042,7 +3055,7 @@ public class MainActivity extends Activity {
     private GlassSheet holidayNewSheet(String title) {
         if (holidaySheet != null) holidaySheet.dismiss();
         holidaySheet = null;
-        if (root == null || !onMain) return null;
+        if (root == null || !(onMain || "shabbat".equals(settingsPage))) return null;   // the main screen, or the Shabbat settings page
         holidaySheet = new GlassSheet(this, pal, root, title);
         return holidaySheet;
     }
@@ -3092,6 +3105,7 @@ public class MainActivity extends Activity {
     }
 
     private void holidayMenu() {
+        if (!onMain) fillHolidaySection();
         GlassSheet sh = holidayNewSheet("מצב חג");
         if (sh == null) return;
         List<HolidayCopies.Auto> autos = HolidayCopies.parseAutos(store.holidayAutos);
@@ -4497,7 +4511,11 @@ public class MainActivity extends Activity {
         c.addView(pills, plp);
         LinearLayout.LayoutParams hlp = new LinearLayout.LayoutParams(-1, dp(shortScreen() ? 34 : 42));
         hlp.topMargin = dp(shortScreen() ? 6 : 8);
-        View holiday = holidayPill();
+        LinearLayout holiday = new LinearLayout(this);   // the school menu and calendar buttons
+        LinearLayout.LayoutParams sp1 = new LinearLayout.LayoutParams(0, -1, 1), cp1 = new LinearLayout.LayoutParams(0, -1, 1);
+        cp1.setMarginStart(dp(8));
+        holiday.addView(schoolPill(), sp1);
+        holiday.addView(calendarPill(), cp1);
         if (editMode && cellW == 0) hlp.leftMargin = dp(EDIT_BTN_DP + EDIT_INSET_DP + 2) - c.getPaddingLeft();   // clear of the size button (bottom left)
         c.addView(holiday, hlp);
         if (cellW > 0 && cellH > 0) fitQuick(c, head, chip, row, pills, holiday, cellW, cellH);
@@ -4550,6 +4568,11 @@ public class MainActivity extends Activity {
             }
             label.setTextSize(TypedValue.COMPLEX_UNIT_SP, Math.max(12, sp));
             label.setVisibility(sp >= 12 ? View.VISIBLE : View.GONE);
+        }
+        // the narrow school / calendar pills keep a short label
+        if (showHoliday && holiday instanceof LinearLayout && (w - 2 * padH - 8) / 2f < 150) {
+            View sp0 = ((LinearLayout) holiday).getChildAt(0);
+            if (sp0 instanceof LinearLayout && ((LinearLayout) sp0).getChildAt(1) instanceof TextView) ((TextView) ((LinearLayout) sp0).getChildAt(1)).setText("תפריט");
         }
         c.setGravity(Gravity.CENTER_VERTICAL);
     }
@@ -5138,6 +5161,11 @@ public class MainActivity extends Activity {
         }
         if ("shabbat".equals(key)) {
             // --- Shabbat times and news ---
+            LinearLayout hl = section("מצב חג");
+            holidayBox = column();
+            hl.addView(holidayBox);
+            fillHolidaySection();
+            c.addView(hl, cardLp());
             LinearLayout st = section("זמני שבת");
             LinearLayout stBody = column();
             st.addView(stBody);
@@ -7194,6 +7222,48 @@ public class MainActivity extends Activity {
             @Override public void setColorFilter(android.graphics.ColorFilter f) { p.setColorFilter(f); }
             @Override public int getOpacity() { return android.graphics.PixelFormat.TRANSLUCENT; }
         };
+    }
+
+    /** The "calendar" button, next to the school menu one. */
+    private View calendarPill() {
+        LinearLayout pill = new LinearLayout(this);
+        pill.setGravity(Gravity.CENTER);
+        pill.setPadding(dp(10), 0, dp(10), 0);
+        pill.setBackground(Glass.chip(pal, dp(22), density()));
+        pill.setContentDescription("לוח שנה עברי ולועזי");
+        pill.addView(Views.icon(this, "calendar", 18, pal.sub));
+        TextView label = Views.text(this, "לוח שנה", 14, pal.text, true);
+        label.setSingleLine(true);
+        label.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        shadow(label);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, -2);
+        lp.setMarginStart(dp(6));
+        pill.addView(label, lp);
+        pill.setOnClickListener(v -> {
+            if (!editMode) openCalendar();
+        });
+        return pill;
+    }
+
+    /** The "school menu" button in the quick-actions card. */
+    private View schoolPill() {
+        LinearLayout pill = new LinearLayout(this);
+        pill.setGravity(Gravity.CENTER);
+        pill.setPadding(dp(12), 0, dp(12), 0);
+        pill.setBackground(Glass.chip(pal, dp(22), density()));
+        pill.setContentDescription("תפריט בית ספר, התפריט השבועי של הילדים");
+        pill.addView(Views.icon(this, "dining", 18, pal.sub));
+        TextView label = Views.text(this, "תפריט בית ספר", 14, pal.text, true);
+        label.setSingleLine(true);
+        label.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        shadow(label);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, -2);
+        lp.setMarginStart(dp(8));
+        pill.addView(label, lp);
+        pill.setOnClickListener(v -> {
+            if (!editMode) openSchool();
+        });
+        return pill;
     }
 
     /** The apps button of the quick actions card. */

@@ -2057,6 +2057,8 @@ public class ShotTest {
     @Test public void holidayErrorTablet() throws Exception { holiday("iw-w960dp-h520dp-land-xhdpi", 1920, 1040, "holiday_error_tablet8", "error", "failed"); }
     @Test public void holidayDeleteTablet() throws Exception { holiday("iw-w960dp-h520dp-land-xhdpi", 1920, 1040, "holiday_delete_tablet8", "delete", "ready"); }
     /** The main screen with the button in its states: not set up, waiting, ready, failed. */
+    @Test public void holidaySettingsTablet() throws Exception { holiday("iw-w960dp-h520dp-land-xhdpi", 1920, 1040, "holiday_settings_tablet8", "settings", "ready"); }
+    @Test public void holidaySettingsMenuTablet() throws Exception { holiday("iw-w960dp-h520dp-land-xhdpi", 1920, 1040, "holiday_settings_menu_tablet8", "settingsmenu", "ready"); }
     @Test public void holidayPillStates() throws Exception {
         String[] st = {"none", "far", "waiting", "ready", "failed"};
         for (String x : st) holiday("iw-w960dp-h520dp-land-xhdpi", 1920, 1040, "holiday_pill_" + x + "_tablet8", "pill", x);
@@ -2087,6 +2089,21 @@ public class ShotTest {
             if (state.equals("ready") || state.equals("failed")) {
                 st.holidayCopies = "[{\"homeId\":1,\"id\":\"c1\",\"name\":\"הדלקת אורות שבת (חג ראש השנה)\",\"sourceId\":\"s1\",\"seg\":\"20260912\",\"lastDay\":\"20260913\",\"firings\":[\"20260913 18:20\"]}]";
                 st.holidayReady = "20260912";
+            }
+            if (what.equals("settings") || what.equals("settingsmenu")) {   // the button and the popup inside the Shabbat settings page
+                java.lang.reflect.Method sp = MainActivity.class.getDeclaredMethod("showSettingsPage", String.class, Palette.class);
+                sp.setAccessible(true); sp.invoke(a, "shabbat", null);
+                if (what.equals("settingsmenu")) call(a, "holidayMenu");
+                ShadowLooper.idleMainLooper(1, java.util.concurrent.TimeUnit.SECONDS);
+                View sroot = (View) get(a, "root");
+                for (int pass = 0; pass < 4; pass++) {
+                    sroot.measure(View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(h, View.MeasureSpec.EXACTLY));
+                    sroot.layout(0, 0, w, h);
+                    ShadowLooper.idleMainLooper();
+                    fixHs(sroot);
+                }
+                snap(sroot, w, h, name);
+                return;
             }
             java.lang.reflect.Method sm = MainActivity.class.getDeclaredMethod("showMain", boolean.class);
             sm.setAccessible(true); sm.invoke(a, false);
