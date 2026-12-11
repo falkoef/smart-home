@@ -581,11 +581,11 @@ public class ShotTest {
         PageSlide ps = (PageSlide) get(a, "pageSlide");
         if (ps != null) {
             ps.freeze();
-            for (int k = 0; k <= 10; k++) { ps.setProgress(k / 10f); frame(stage, w, h, ow, oh, out, n, "מגש המשחקים"); }
+            for (int k = 0; k <= 10; k++) { ps.setProgress(k / 10f); frame(stage, w, h, ow, oh, out, n, "מגש האפליקציות"); }
             ps.finish();
         }
         settle(a, w, h);
-        hold(stage, w, h, ow, oh, out, n, "מגש המשחקים", 20);
+        hold(stage, w, h, ow, oh, out, n, "מגש האפליקציות", 20);
         // the game grows out of its icon
         call(a, "openGame");
         GameZoom z = (GameZoom) get(a, "gameFrame");

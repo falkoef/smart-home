@@ -7769,7 +7769,7 @@ public class MainActivity extends Activity {
      * and a build whose install failed or was cancelled is left alone for {@link #UPDATE_RETRY_MS}.
      */
     private void autoUpdate() {
-        if (!onMain || editMode || schoolEdit || trayOpen || gameOpen || updating) return;
+        if (!onMain || editMode || schoolEdit || (trayOpen && !schoolOpen && !calendarOpen) || gameOpen || updating) return;
         if (Build.VERSION.SDK_INT >= 26 && !getPackageManager().canRequestPackageInstalls()) return;
         long now = System.currentTimeMillis();
         if (now - prefs.getLong("update_checked_at", 0) < UPDATE_CHECK_MS) return;
