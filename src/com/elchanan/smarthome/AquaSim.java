@@ -33,6 +33,8 @@ final class AquaSim {
     static final int FOOD_COST = 5;
     static final int FOOD_MAX = 3, NET_MAX = 3, CORAL_MAX = 3;
     static final int MAX_PELLETS = 12;
+    /** Seconds a coin lies on the sand before it is lost. */
+    static final float COIN_LIFE = 5f;
     // Invader kinds.
     static final int SHADOW = 0, WHIRL = 1;
 
@@ -152,7 +154,7 @@ final class AquaSim {
     int food = 1;                 // food level 1..FOOD_MAX: each pellet counts this many meals
     int net = 1;                  // tap power on invaders, 1..NET_MAX
     boolean current;              // the current: coins on the sand drift to you by themselves
-    boolean challenge;            // calm: no invaders, fish die later, food is free when broke, an empty tank gets a gift
+    boolean challenge;            // calm: no invaders, fish die later, food is free when broke
     boolean dark;                 // set by the view from the local clock (after sunset): the lantern fish shines
     boolean won, lost;
     float time;
@@ -445,13 +447,8 @@ final class AquaSim {
         }
         sweep();
         if (!won && !lost && countAliveFish() == 0 && countDying() == 0 && money < PRICE[BUY_ZARZIR] && coins.isEmpty()) {
-            if (challenge) {
-                lost = true;
-                emit(EV_LOSE, width / 2, H / 2, level);
-            } else {   // calm mode never gets stuck: an empty tank gets a young zarzir as a gift
-                Fish f = addFish(ZARZIR, width * 0.5f, H * 0.3f);
-                emit(EV_GIFT, f.x, f.y, ZARZIR);
-            }
+            lost = true;   // both modes: an empty tank and no money to start again
+            emit(EV_LOSE, width / 2, H / 2, level);
         }
     }
 
@@ -642,7 +639,7 @@ final class AquaSim {
             c.floorT += dt;
             c.landT += dt;
             if (current && c.floorT > 1.5f) pick(c);   // the current brings it home
-            else if (c.floorT > 7f) c.alive = false;   // lost in the sand
+            else if (c.floorT > COIN_LIFE) c.alive = false;   // lost in the sand
         }
     }
 

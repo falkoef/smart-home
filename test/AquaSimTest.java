@@ -30,8 +30,8 @@ public class AquaSimTest {
         AquaSim.Fish c0 = calm.fish.get(0), c1 = calm.fish.get(1);
         run(calm, 50f);
         check(!c0.alive && !c1.alive, "calm: unfed fish die in the end");
-        check(calm.countAliveFish() == 1 && calm.fish.get(calm.fish.size() - 1).stage == 0, "calm: an empty tank with no money gets a young zarzir, " + calm.countAliveFish());
-        check(!calm.lost, "calm: never lost");
+        run(calm, 6f);
+        check(calm.countAliveFish() == 0 && calm.lost, "calm: an empty tank with no money is a loss");
         // challenge: sick sooner
         AquaSim sk = AquaSim.start(1700f, 1, true);
         sk.invaderT = 1e9f;
