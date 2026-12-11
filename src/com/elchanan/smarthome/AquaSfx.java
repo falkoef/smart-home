@@ -16,7 +16,12 @@ final class AquaSfx {
     /** The sound for an AquaSim event kind (the numbers match), or -1. */
     static int forEvent(int ev) {
         if (ev == AquaSim.EV_SICK) return SICK;
-        if (ev == AquaSim.EV_GIFT) return BUY;
+        if (ev == AquaSim.EV_GIFT || ev == AquaSim.EV_HELPER) return BUY;
+        if (ev == AquaSim.EV_FEAST) return CHOMP;
+        if (ev == AquaSim.EV_BIRTH || ev == AquaSim.EV_HEAL) return GROW;
+        if (ev == AquaSim.EV_PUFF) return SPLASH;
+        if (ev == AquaSim.EV_INTEREST) return PICK;
+        if (ev == AquaSim.EV_INK) return HIT;
         return ev >= 0 && ev <= 19 && ev != 14 ? ev : -1;
     }
 

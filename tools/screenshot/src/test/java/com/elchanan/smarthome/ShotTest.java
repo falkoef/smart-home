@@ -489,6 +489,39 @@ public class ShotTest {
         for (int i = 0; i < 20; i++) v.advance(0.04f);
         save(stage, w, h, "game_night_" + name);
         ScreenSaver.fixedNow = -1;
+        // the last level in challenge mode: every fish kind and helper, bought through the (scrolling) shop
+        v.save().challenge = true;
+        v.startLevel(8);
+        AquaSim cr = v.sim();
+        cr.invaderT = 1e9f;
+        cr.money = 50_000;
+        int[] buyAll = {AquaSim.BUY_SPINE, AquaSim.BUY_SEAHORSE, AquaSim.BUY_PUFFER, AquaSim.BUY_OCTOPUS, AquaSim.BUY_TURTLE, AquaSim.BUY_CLAM,
+                AquaSim.BUY_LANTERN, AquaSim.BUY_ZARZIR, AquaSim.BUY_ZARZIR, AquaSim.BUY_CORAL};
+        for (int it : buyAll) {
+            android.graphics.RectF bq = v.shopFor(it);
+            v.tapAt(bq.centerX(), bq.bottom - bq.height() * 0.2f);
+        }
+        org.junit.Assert.assertEquals(4, cr.helpers.size());
+        for (int i = 0; i < 120; i++) { for (AquaSim.Fish f : cr.fish) f.hunger = 0f; v.advance(0.04f); }
+        cr.money = 2400;
+        cr.chest = cr.goal() / 4;
+        for (AquaSim.Helper hp : cr.helpers) if (hp.kind == AquaSim.PUFFER) hp.puff = 0.8f;
+        for (int i = 0; i < 4; i++) v.advance(0.04f);
+        save(stage, w, h, "game_creatures_" + name);
+        // a long press on a shop item explains it; the tank waits meanwhile
+        android.graphics.RectF tq = v.shopFor(AquaSim.BUY_TURTLE);
+        v.longPressAt(tq.centerX(), tq.centerY());
+        org.junit.Assert.assertTrue(v.helpOpen());
+        float simT = cr.time;
+        for (int i = 0; i < 10; i++) v.advance(0.04f);
+        org.junit.Assert.assertEquals(simT, cr.time, 0f);
+        save(stage, w, h, "game_help_" + name);
+        v.tapAt(w / 2f, h / 2f);
+        org.junit.Assert.assertFalse(v.helpOpen());
+        // the shop scrolled to its far end
+        v.dragShop(10_000f);
+        for (int i = 0; i < 4; i++) v.advance(0.04f);
+        save(stage, w, h, "game_shopend_" + name);
         java.util.TimeZone.setDefault(DEFAULT_TZ);
     }
 

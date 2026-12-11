@@ -651,6 +651,353 @@ final class AquaArt {
         if (g > 0f) star(c, 0.04f, -0.46f, 0.14f * g, 0xFFFFFFFF, (int) (alpha * g));
     }
 
+    // ---------------- more fish and the helpers (original Falquarium designs) ----------------
+
+    private final Shader spBody = new LinearGradient(0, -0.16f, 0, 0.16f,
+            new int[]{0xFF173F4F, 0xFF2F8C8C, 0xFFD8F0D0}, new float[]{0f, 0.5f, 1f}, Shader.TileMode.CLAMP);
+    private final Shader spFin = new LinearGradient(-0.5f, 0, -0.9f, 0, 0xFF2F8C8C, 0x66FFD24A, Shader.TileMode.CLAMP);
+    private final Shader shBody = new LinearGradient(0, -0.45f, 0, 0.45f,
+            new int[]{0xFFFFB0C8, 0xFFF07AA8, 0xFFB04A90}, new float[]{0f, 0.5f, 1f}, Shader.TileMode.CLAMP);
+    private final Shader puBody = new RadialGradient(-0.1f, -0.12f, 0.45f, new int[]{0xFFFFF4B0, 0xFFF4D04A, 0xFFC89A20},
+            new float[]{0f, 0.55f, 1f}, Shader.TileMode.CLAMP);
+    private final Shader ocBody = new RadialGradient(0.05f, -0.2f, 0.5f, new int[]{0xFFFFC0D0, 0xFFF06A8C, 0xFFB03A6A},
+            new float[]{0f, 0.55f, 1f}, Shader.TileMode.CLAMP);
+    private final Shader tuShell = new RadialGradient(-0.05f, -0.2f, 0.5f, new int[]{0xFFB8E07A, 0xFF6FA845, 0xFF3E6E2A},
+            new float[]{0f, 0.55f, 1f}, Shader.TileMode.CLAMP);
+    private final Shader clShell = new LinearGradient(0, -0.3f, 0, 0.2f, new int[]{0xFFF4E8FF, 0xFFC9B0F0, 0xFF8E74C8},
+            new float[]{0f, 0.5f, 1f}, Shader.TileMode.CLAMP);
+
+    /** The spine fish (predator): long and slim, steel teal, a row of yellow spikes along the back, an underbite. */
+    void spineFish(Canvas c, float phase, float speed, float hunger, float gulp, float blink, float lookX, float lookY, int alpha) {
+        float amp = 0.04f + Math.min(0.06f, speed * 0.00025f);
+        spine(phase, amp, 0.95f, 0.15f, 0.55f);
+        tailFan(phase, 1.15f, true);
+        fill.setShader(spFin);
+        fill.setAlpha(alpha);
+        c.drawPath(tail, fill);
+        // spikes along the back
+        fin.rewind();
+        for (int k = 0; k < 5; k++) {
+            int i = 2 + k * 2;
+            float h = 0.09f + 0.03f * (float) Math.sin(phase * 1.2f + k);
+            fin.moveTo(sx[i] + 0.03f, sy[i] - wd[i] + 0.01f);
+            fin.lineTo(sx[i] - 0.03f, sy[i] - wd[i] - h);
+            fin.lineTo(sx[i] - 0.06f, sy[i] - wd[i] + 0.01f);
+            fin.close();
+        }
+        fill.setShader(null);
+        fill.setColor(0xFFFFD24A);
+        fill.setAlpha(alpha);
+        c.drawPath(fin, fill);
+        fill.setShader(spBody);
+        fill.setAlpha(alpha);
+        c.save();
+        c.scale(1f, 1f + gulp * 0.12f);
+        c.drawPath(body, fill);
+        c.save();
+        c.clipPath(body);
+        // a pale stripe along the side
+        stroke.setShader(null);
+        stroke.setColor(0xFFBFF0E0);
+        stroke.setAlpha(alpha * 150 / 255);
+        stroke.setStrokeWidth(0.02f);
+        tmp.rewind();
+        tmp.moveTo(sx[1], sy[1]);
+        for (int i = 2; i <= SEG; i++) tmp.lineTo(sx[i], sy[i] + wd[i] * 0.1f);
+        c.drawPath(tmp, stroke);
+        fill.setShader(sheen);
+        fill.setAlpha(alpha);
+        c.drawOval(-0.34f, -0.15f, 0.4f, -0.02f, fill);
+        c.restore();
+        hungerTint(c, hunger, alpha);
+        c.restore();
+        pectoral(c, phase, sx[3], sy[3] + wd[3] * 0.3f, 0xFF7FD0C0, alpha);
+        eye(c, sx[1] - 0.03f, sy[1] - wd[1] * 0.35f, 0.05f, blink, lookX, lookY, alpha, 0xFF7A1010);
+        // jaw with two small teeth
+        float mo = gulp * 0.05f;
+        stroke.setColor(0xFF0E2A30);
+        stroke.setAlpha(alpha);
+        stroke.setStrokeWidth(0.016f);
+        c.drawLine(sx[0] + 0.01f, sy[0] + 0.03f + mo, sx[0] - 0.12f, sy[0] + 0.035f, stroke);
+        fill.setShader(null);
+        fill.setColor(0xFFFFFFFF);
+        fill.setAlpha(alpha);
+        tmp.rewind();
+        tmp.moveTo(sx[0] - 0.02f, sy[0] + 0.03f + mo);
+        tmp.lineTo(sx[0] - 0.035f, sy[0] + 0.0f + mo);
+        tmp.lineTo(sx[0] - 0.05f, sy[0] + 0.03f + mo);
+        tmp.close();
+        c.drawPath(tmp, fill);
+    }
+
+    /**
+     * The seahorse (breeder): upright, its snout to +x, a curled tail. Drawn as a chain of discs along
+     * its curve, so it bends softly; `phase` sways it and flutters the back fin.
+     */
+    void seahorse(Canvas c, float phase, float hunger, float gulp, float blink, float lookX, float lookY, int alpha) {
+        float sway = 0.04f * (float) Math.sin(phase * 0.5f);
+        // the back fin flutters behind
+        fin.rewind();
+        float fx0 = -0.12f + sway, fy0 = -0.02f;
+        fin.moveTo(fx0, fy0 - 0.12f);
+        fin.quadTo(fx0 - 0.17f - 0.04f * (float) Math.sin(phase * 3f), fy0, fx0, fy0 + 0.12f);
+        fin.close();
+        fill.setShader(null);
+        fill.setColor(0xFFFFD0E0);
+        fill.setAlpha(alpha * 200 / 255);
+        c.drawPath(fin, fill);
+        fill.setShader(shBody);
+        fill.setAlpha(alpha);
+        // body: neck to belly to the curled tail
+        int n = 22;
+        for (int i = 0; i <= n; i++) {
+            float u = i / (float) n;
+            float x, y, r;
+            if (u < 0.6f) {
+                float v = u / 0.6f;
+                x = 0.02f - 0.12f * (float) Math.sin(v * Math.PI) + sway * (1f - v);
+                y = -0.28f + v * 0.58f;
+                r = 0.1f + 0.06f * (float) Math.sin(v * Math.PI * 0.9f);
+            } else {
+                float v = (u - 0.6f) / 0.4f;   // the curl, inward toward the belly
+                float ang = (float) (Math.PI * 0.5f + v * Math.PI * 1.5f);
+                float rad = 0.12f * (1f - 0.55f * v);
+                x = 0.06f + rad * (float) Math.cos(ang) * -1f;
+                y = 0.3f + rad * (float) Math.sin(ang) - 0.12f + 0.12f * (1f - v);
+                r = 0.06f * (1f - 0.65f * v) + 0.012f;
+            }
+            c.drawCircle(x, y, r, fill);
+        }
+        // head and snout
+        c.drawCircle(0.06f + sway, -0.36f, 0.11f, fill);
+        tmp.rewind();
+        tmp.moveTo(0.1f + sway, -0.4f);
+        tmp.lineTo(0.3f + sway, -0.36f - gulp * 0.01f);
+        tmp.lineTo(0.3f + sway, -0.3f + gulp * 0.02f);
+        tmp.lineTo(0.1f + sway, -0.3f);
+        tmp.close();
+        c.drawPath(tmp, fill);
+        // the crown
+        fill.setShader(null);
+        fill.setColor(0xFFFFD24A);
+        fill.setAlpha(alpha);
+        for (int k = 0; k < 3; k++) c.drawCircle(0.0f + sway + k * 0.05f, -0.47f + (k == 1 ? -0.02f : 0f), 0.025f, fill);
+        // belly rings
+        stroke.setShader(null);
+        stroke.setColor(0xFFFFE4EE);
+        stroke.setAlpha(alpha * 140 / 255);
+        stroke.setStrokeWidth(0.014f);
+        for (int k = 0; k < 4; k++) {
+            float y = -0.12f + k * 0.1f;
+            float x = 0.02f - 0.12f * (float) Math.sin((y + 0.28f) / 0.58f * Math.PI);
+            c.drawLine(x + 0.04f, y, x + 0.13f, y + 0.02f, stroke);
+        }
+        if (hunger > 0f) {   // grey / sick tint over the body discs
+            fill.setColor(hunger <= 0.4f ? 0xFF5E7268 : lerpColor(0xFF5E7268, 0xFF8FA86A, Math.min(1f, (hunger - 0.4f) / 0.6f)));
+            fill.setAlpha((int) (alpha * 0.55f * Math.min(1f, hunger)));
+            c.drawCircle(0.0f, -0.05f, 0.17f, fill);
+            c.drawCircle(0.06f + sway, -0.36f, 0.11f, fill);
+        }
+        eye(c, 0.1f + sway, -0.38f, 0.045f, blink, lookX, lookY, alpha, 0xFF3A1030);
+    }
+
+    /** The puffer (helper): a round yellow body; puff 0..1 swells it and raises its spines. */
+    void puffer(Canvas c, float phase, float puff, float blink, int alpha) {
+        float r = 0.3f * (1f + 0.35f * puff);
+        // tail and fins
+        fill.setShader(null);
+        fill.setColor(0xFFE8B830);
+        fill.setAlpha(alpha);
+        tmp.rewind();
+        float tw = 0.06f * (float) Math.sin(phase * 2f);
+        tmp.moveTo(-r * 0.85f, 0);
+        tmp.lineTo(-r - 0.16f, -0.1f + tw);
+        tmp.lineTo(-r - 0.13f, 0.1f + tw);
+        tmp.close();
+        c.drawPath(tmp, fill);
+        if (puff > 0.05f) {   // spines out
+            stroke.setShader(null);
+            stroke.setColor(0xFFB08010);
+            stroke.setAlpha((int) (alpha * Math.min(1f, puff * 2f)));
+            stroke.setStrokeWidth(0.02f);
+            for (int k = 0; k < 14; k++) {
+                double ang = k * Math.PI * 2 / 14;
+                float cx = (float) Math.cos(ang), cy = (float) Math.sin(ang);
+                c.drawLine(cx * r * 0.95f, cy * r * 0.95f, cx * (r + 0.08f * puff), cy * (r + 0.08f * puff), stroke);
+            }
+        }
+        fill.setShader(puBody);
+        fill.setAlpha(alpha);
+        c.save();
+        c.scale(r / 0.3f, r / 0.3f);
+        c.drawOval(-0.3f, -0.27f, 0.3f, 0.27f, fill);
+        // a pale belly and brown spots
+        fill.setShader(null);
+        fill.setColor(0xFFFFF8D8);
+        fill.setAlpha(alpha * 200 / 255);
+        c.drawOval(-0.18f, 0.04f, 0.22f, 0.25f, fill);
+        fill.setColor(0xFF9A6A20);
+        fill.setAlpha(alpha * 170 / 255);
+        c.drawCircle(-0.12f, -0.12f, 0.03f, fill);
+        c.drawCircle(-0.02f, -0.18f, 0.025f, fill);
+        c.drawCircle(-0.2f, -0.02f, 0.022f, fill);
+        c.restore();
+        pectoral(c, phase * 2f, -0.02f, 0.03f, 0xFFFFE070, alpha);
+        eye(c, r * 0.45f, -r * 0.3f, 0.075f, blink, 0.6f, 0f, alpha, 0xFF20180A);
+        // a little round mouth
+        stroke.setShader(null);
+        stroke.setColor(0xFF8A5010);
+        stroke.setAlpha(alpha);
+        stroke.setStrokeWidth(0.018f);
+        stroke.setStyle(Paint.Style.STROKE);
+        c.drawCircle(r * 0.97f, r * 0.12f, 0.025f + 0.015f * puff, stroke);
+    }
+
+    /** The octopus (helper): a pink dome with six curling arms; fight 0..1 reaches the arms out. */
+    void octopus(Canvas c, float time, float fight, float blink, int alpha) {
+        stroke.setShader(null);
+        stroke.setStrokeCap(Paint.Cap.ROUND);
+        for (int k = 0; k < 6; k++) {
+            float base = -0.2f + k * 0.08f;
+            tmp.rewind();
+            tmp.moveTo(base, 0.05f);
+            float px = base, py = 0.05f;
+            for (int j = 1; j <= 6; j++) {
+                float u = j / 6f;
+                float wave = (float) Math.sin(time * 3f + k * 1.1f + u * 4f) * 0.06f * u;
+                px = base + (base * 0.8f) * u * (1f + fight) + wave;
+                py = 0.05f + u * (0.32f + 0.1f * fight) - u * u * 0.08f * (float) Math.sin(time * 2f + k);
+                tmp.lineTo(px, py);
+            }
+            stroke.setColor(0xFFE0507A);
+            stroke.setAlpha(alpha);
+            stroke.setStrokeWidth(0.06f);
+            c.drawPath(tmp, stroke);
+            fill.setShader(null);
+            fill.setColor(0xFFFFC8D8);
+            fill.setAlpha(alpha);
+            c.drawCircle(px, py, 0.022f, fill);
+        }
+        fill.setShader(ocBody);
+        fill.setAlpha(alpha);
+        float breathe = 1f + 0.04f * (float) Math.sin(time * 2.4f);
+        c.drawOval(-0.26f * breathe, -0.36f * breathe, 0.26f * breathe, 0.12f, fill);
+        fill.setShader(null);
+        fill.setColor(0xFFFFE0EA);
+        fill.setAlpha(alpha * 160 / 255);
+        c.drawCircle(-0.1f, -0.22f, 0.035f, fill);
+        c.drawCircle(0.12f, -0.26f, 0.025f, fill);
+        c.drawCircle(0.02f, -0.3f, 0.02f, fill);
+        eye(c, -0.08f, -0.05f, 0.06f, blink, 0f, 0.2f, alpha, 0xFF2A0A1A);
+        eye(c, 0.08f, -0.05f, 0.06f, blink, 0f, 0.2f, alpha, 0xFF2A0A1A);
+        if (fight > 0.3f) {   // brave brows
+            stroke.setColor(0xFF7A1A3A);
+            stroke.setAlpha(alpha);
+            stroke.setStrokeWidth(0.02f);
+            c.drawLine(-0.14f, -0.15f, -0.03f, -0.11f, stroke);
+            c.drawLine(0.14f, -0.15f, 0.03f, -0.11f, stroke);
+        }
+    }
+
+    /** The turtle (healer): side view, a domed green shell with plates, head to +x, flippers paddling. */
+    void turtle(Canvas c, float phase, float blink, int alpha) {
+        float pad = (float) Math.sin(phase * 2f);
+        fill.setShader(null);
+        fill.setColor(0xFFB8CC78);
+        fill.setAlpha(alpha);
+        // flippers
+        c.save();
+        c.translate(0.12f, 0.08f);
+        c.rotate(20f + 30f * pad);
+        c.drawOval(-0.04f, -0.03f, 0.2f, 0.05f, fill);
+        c.restore();
+        c.save();
+        c.translate(-0.18f, 0.1f);
+        c.rotate(30f - 25f * pad);
+        c.drawOval(-0.12f, -0.025f, 0.04f, 0.04f, fill);
+        c.restore();
+        // head
+        c.drawOval(0.24f, -0.1f, 0.42f, 0.05f, fill);
+        // shell and belly
+        fill.setColor(0xFFE8E0A8);
+        fill.setAlpha(alpha);
+        c.drawOval(-0.3f, -0.02f, 0.3f, 0.1f, fill);
+        fill.setShader(tuShell);
+        fill.setAlpha(alpha);
+        tmp.rewind();
+        tmp.moveTo(-0.32f, 0.04f);
+        tmp.cubicTo(-0.3f, -0.34f, 0.3f, -0.34f, 0.32f, 0.04f);
+        tmp.close();
+        c.drawPath(tmp, fill);
+        c.save();
+        c.clipPath(tmp);
+        stroke.setShader(null);
+        stroke.setColor(0xFF2E5520);
+        stroke.setAlpha(alpha * 170 / 255);
+        stroke.setStrokeWidth(0.016f);
+        stroke.setStyle(Paint.Style.STROKE);
+        c.drawOval(-0.1f, -0.22f, 0.1f, -0.05f, stroke);
+        c.drawLine(-0.1f, -0.13f, -0.3f, -0.1f, stroke);
+        c.drawLine(0.1f, -0.13f, 0.3f, -0.1f, stroke);
+        c.drawLine(-0.06f, -0.05f, -0.1f, 0.04f, stroke);
+        c.drawLine(0.06f, -0.05f, 0.1f, 0.04f, stroke);
+        c.restore();
+        eye(c, 0.36f, -0.05f, 0.035f, blink, 0.5f, 0f, alpha, 0xFF102010);
+        // a small red cross on the shell: the healer
+        fill.setShader(null);
+        fill.setColor(0xFFFFFFFF);
+        fill.setAlpha(alpha);
+        c.drawCircle(0f, -0.135f, 0.06f, fill);
+        fill.setColor(0xFFE04848);
+        fill.setAlpha(alpha);
+        c.drawRect(-0.012f, -0.175f, 0.012f, -0.095f, fill);
+        c.drawRect(-0.04f, -0.147f, 0.04f, -0.123f, fill);
+    }
+
+    /** The clam (banker): a ridged lilac shell on the sand; open 0..1 shows the pearl inside. */
+    void clam(Canvas c, float open, float time, int alpha) {
+        // bottom shell
+        fill.setShader(clShell);
+        fill.setAlpha(alpha);
+        tmp.rewind();
+        tmp.moveTo(-0.4f, 0f);
+        tmp.cubicTo(-0.36f, 0.22f, 0.36f, 0.22f, 0.4f, 0f);
+        tmp.close();
+        c.drawPath(tmp, fill);
+        // inside and the pearl
+        float lift = 0.06f + open * 0.2f;
+        fill.setShader(null);
+        fill.setColor(0xFF5A2E6A);
+        fill.setAlpha(alpha);
+        c.drawOval(-0.34f, -lift * 0.9f, 0.34f, 0.05f, fill);
+        fill.setShader(coinFace[3]);
+        fill.setAlpha(alpha);
+        c.save();
+        c.translate(0f, -0.02f);
+        c.scale(0.09f, 0.09f);
+        c.drawCircle(0, 0, 1f, fill);
+        c.restore();
+        float g = 0.5f + 0.5f * (float) Math.sin(time * 3f);
+        star(c, 0.03f, -0.05f, 0.04f * g, 0xFFFFFFFF, (int) (alpha * g));
+        // top shell, hinged at the back (-x)
+        c.save();
+        c.rotate(-open * 25f - 4f, -0.4f, 0f);
+        fill.setShader(clShell);
+        fill.setAlpha(alpha);
+        tmp.rewind();
+        tmp.moveTo(-0.4f, 0f);
+        tmp.cubicTo(-0.36f, -0.3f, 0.36f, -0.3f, 0.4f, 0f);
+        tmp.close();
+        c.drawPath(tmp, fill);
+        stroke.setShader(null);
+        stroke.setColor(0xFF8E74C8);
+        stroke.setAlpha(alpha * 160 / 255);
+        stroke.setStrokeWidth(0.014f);
+        stroke.setStyle(Paint.Style.STROKE);
+        for (int k = -3; k <= 3; k++) c.drawLine(0f, 0.0f, k * 0.11f, -0.2f + Math.abs(k) * 0.04f, stroke);
+        c.restore();
+    }
+
     static int lerpColor(int a, int b, float t) {
         return Color.argb(
                 (int) (Color.alpha(a) + (Color.alpha(b) - Color.alpha(a)) * t),

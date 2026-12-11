@@ -94,6 +94,24 @@ final class AquaView extends View implements Choreographer.FrameCallback {
     private float shown;                  // the counter as shown, rolling toward the real money
     private float bump;                   // counter pulse when a coin lands in it
     private final float[] press = new float[AquaSim.ITEMS + 1];
+    // the shop scrolls sideways when its items do not fit; the chest stays put on the right
+    private float shopScroll, shopScrollMax, itemsL, itemsR, shopW;
+    private boolean shopOverflow;
+    // touches in the shop bar: a drag scrolls, a lift taps, a long press explains
+    private float downX, downY, dragX;
+    private boolean dragging, longFired, downInBar;
+    private final Runnable longPress = () -> {
+        if (!downInBar || dragging) return;
+        int i = shopAt(downX, downY);
+        if (i >= 0) {
+            longFired = true;
+            openHelp(shopItem[i]);
+        }
+    };
+    // the help card for a shop item (-2: closed, -1: the chest)
+    private int helpItem = -2;
+    private float helpT;
+    private final RectF helpBtn = new RectF();
     private final RectF[] shop = new RectF[AquaSim.ITEMS + 1];
     private final RectF counter = new RectF(), btnCalm = new RectF(), btnHard = new RectF();
     private float[] kelpX;
@@ -155,6 +173,11 @@ final class AquaView extends View implements Choreographer.FrameCallback {
 
     /** Back: closes the reset question or the menu; false when there was nothing to close. */
     boolean dismiss() {
+        if (helpItem > -2) {
+            helpItem = -2;
+            host.sfx(AquaSfx.CLICK);
+            return true;
+        }
         if (confirmReset) {
             confirmReset = false;
             host.sfx(AquaSfx.CLICK);
@@ -257,16 +280,9 @@ final class AquaView extends View implements Choreographer.FrameCallback {
         caustic.setShader(causticShader);
     }
 
-    /** The shop is one row, or two on a narrow screen with many items. */
+    /** The shop is one row; when it does not fit, it scrolls sideways. */
     private int rows() {
-        int n = sim != null && screen == SCR_PLAY ? shopCount() : 3;
-        return w / dp < 620 && n > 4 ? 2 : 1;
-    }
-
-    private int shopCount() {
-        int n = 1;
-        for (int it : sim.lv().items) if (sim.offers(it)) n++;
-        return n;
+        return 1;
     }
 
     private int barHeight() {
@@ -274,6 +290,62 @@ final class AquaView extends View implements Choreographer.FrameCallback {
         barH = (int) (rows() * row + 6 * dp + insetB);
         return barH;
     }
+
+    /**
+     * The shop buttons, right to left (RTL), the chest first. If they fit they are centred; if not, the chest
+     * stays on the right and the items scroll under a clip, by shopScroll (0: the first items in view).
+     */
+    private void layoutShop() {
+        float sg = 8 * dp;
+        float avail = w - insetL - insetR - 16 * dp;
+        float sw = Math.min(250 * dp, (avail - sg * (shopN - 1)) / Math.max(1, shopN));
+        float minW = 112 * dp;
+        shopOverflow = sw < minW;
+        if (shopOverflow) sw = minW;
+        shopW = sw;
+        float top = tankH + 6 * dp, bot = top + (barH - insetB - 6 * dp) - 6 * dp;
+        if (!shopOverflow) {
+            shopScroll = 0f;
+            shopScrollMax = 0f;
+            itemsL = 0f;
+            itemsR = w;
+            float x0 = insetL + (avail + 16 * dp + sw * shopN + sg * (shopN - 1)) / 2f;
+            for (int i = 0; i < shopN; i++) {
+                float right = x0 - i * (sw + sg);
+                shop[i].set(right - sw, top, right, bot);
+            }
+            return;
+        }
+        float right0 = w - insetR - 8 * dp;
+        shop[0].set(right0 - sw, top, right0, bot);
+        itemsR = right0 - sw - sg;
+        itemsL = insetL + 8 * dp;
+        float total = (shopN - 1) * (sw + sg) - sg;
+        shopScrollMax = Math.max(0f, total - (itemsR - itemsL));
+        shopScroll = AquaSim.clamp(shopScroll, 0f, shopScrollMax);
+        for (int i = 1; i < shopN; i++) {
+            float right = itemsR - (i - 1) * (sw + sg) + shopScroll;
+            shop[i].set(right - sw, top, right, bot);
+        }
+    }
+
+    /** The shop button under a point (only the part of it in view), or -1. */
+    private int shopAt(float x, float y) {
+        for (int i = 0; i < shopN; i++) {
+            if (!shop[i].contains(x, y)) continue;
+            if (i > 0 && shopOverflow && (x < itemsL || x > itemsR)) continue;
+            return i;
+        }
+        return -1;
+    }
+
+    private void openHelp(int item) {
+        helpItem = item;
+        helpT = 0f;
+        host.sfx(AquaSfx.CLICK);
+    }
+
+    boolean helpOpen() { return helpItem > -2; }
 
     /** Where the mode buttons and the shop buttons are (taps can come before the first draw). */
     private void layoutHud() {
@@ -293,20 +365,7 @@ final class AquaView extends View implements Choreographer.FrameCallback {
         shopN = 0;
         shopItem[shopN++] = -1;
         if (sim != null && screen == SCR_PLAY) for (int it : sim.lv().items) if (sim.offers(it)) shopItem[shopN++] = it;
-        int rows = rows();
-        int perRow = (shopN + rows - 1) / rows;
-        float sg = 8 * dp;
-        float avail = w - insetL - insetR - 16 * dp;
-        float sw = Math.min(250 * dp, (avail - sg * (perRow - 1)) / perRow);
-        float rowH = (barH - insetB - 6 * dp) / rows;
-        for (int i = 0; i < shopN; i++) {
-            int r = i / perRow, k = i % perRow;
-            int inRow = Math.min(perRow, shopN - r * perRow);
-            float x0 = insetL + (avail + 16 * dp + sw * inRow + sg * (inRow - 1)) / 2f;   // RTL: from the right
-            float right = x0 - k * (sw + sg);
-            float top = tankH + 6 * dp + r * rowH;
-            shop[i].set(right - sw, top, right, top + rowH - 6 * dp);
-        }
+        layoutShop();
         menuBtn.set(w - insetR - 14 * dp - 52 * dp, insetT + 14 * dp, w - insetR - 14 * dp, insetT + 14 * dp + 52 * dp);
         // the map: three worlds side by side (wide) or one under the other (narrow)
         boolean wideMap = w > h;
@@ -420,6 +479,8 @@ final class AquaView extends View implements Choreographer.FrameCallback {
         confirmReset = false;
         title = false;
         menu = false;
+        helpItem = -2;
+        shopScroll = 0f;
         endT = sim.won || sim.lost ? 0f : -1f;
         introT = 0f;
         shown = sim.money;
@@ -634,7 +695,8 @@ final class AquaView extends View implements Choreographer.FrameCallback {
         float base = screen == SCR_PLAY && sim.world() == 2 ? 0.55f : 0f;   // the deep is always dim
         darkK += (Math.max(base, dk ? 1f : 0f) - darkK) * Math.min(1f, dt * 0.8f);
         sim.dark = dk;
-        if (!menu) sim.step(dt);
+        if (helpItem > -2) helpT += dt;
+        if (!menu && helpItem < -1) sim.step(dt);
         if (endT >= 0f) endT += dt;
         // the chest: opens at the end, bumps on a deposit
         float lidTo = screen == SCR_PLAY && sim.won ? 1f : 0f;
@@ -814,6 +876,36 @@ final class AquaView extends View implements Choreographer.FrameCallback {
                 case AquaSim.EV_SICK:
                     spawn(RING, x, y, 0, 0, 0.5f, 26 * dp, 0xCCF0A030);
                     break;
+                case AquaSim.EV_FEAST:   // the spine fish ate a small zarzir
+                    for (int i = 0; i < 8; i++) spawn(CRUMB, x, y, (fx.nextFloat() - 0.5f) * 110 * dp, (fx.nextFloat() - 0.8f) * 70 * dp, 0.7f, 2.4f * dp, 0xFFFF9A5C);
+                    spawn(RING, x, y, 0, 0, 0.4f, 40 * dp, 0xCCFFD24A);
+                    break;
+                case AquaSim.EV_BIRTH:
+                    burst(RING, x, y, 2, 0xFFFFC0D8);
+                    for (int k = 0; k < 8; k++) spawn(BUBBLE, x, y, (fx.nextFloat() - 0.5f) * 50 * dp, -(40 + fx.nextFloat() * 50) * dp, 1.6f, (2 + fx.nextFloat() * 3) * dp, 0);
+                    floatLabel(x, y - 30 * dp, "זרזיר נולד", 999);
+                    break;
+                case AquaSim.EV_PUFF:
+                    for (int k = 0; k < 10; k++) spawn(BUBBLE, x, y, (fx.nextFloat() - 0.5f) * 120 * dp, -(20 + fx.nextFloat() * 60) * dp, 1.4f, (2 + fx.nextFloat() * 4) * dp, 0);
+                    spawn(RING, x, y, 0, 0, 0.4f, 50 * dp, 0xCCFFE070);
+                    break;
+                case AquaSim.EV_HEAL:
+                    burst(SPARK, x, y, 14, 0xFF9CFFB0);
+                    spawn(RING, x, y, 0, 0, 0.5f, 40 * dp, 0xCC9CFFB0);
+                    floatLabel(x, y - 34 * dp, "הבריא", 999);
+                    break;
+                case AquaSim.EV_INTEREST:
+                    burst(SPARK, x, y, 8, 0xFFE6D0FF);
+                    floatText(x, y, e.value);
+                    flyCoin(x, y, AquaSim.GOLD);
+                    break;
+                case AquaSim.EV_INK:
+                    burst(INK, x, y, 20, 0xFF2A1040);
+                    break;
+                case AquaSim.EV_HELPER:
+                    for (int i = 0; i < 12; i++) spawn(DROPLET, x, tankH * 0.03f, (fx.nextFloat() - 0.5f) * 200 * dp, (40 + fx.nextFloat() * 140) * dp, 0.8f, (2 + fx.nextFloat() * 3) * dp, 0xFFE8FFFF);
+                    burst(SPARK, x, y, 12, 0xFFFFE07A);
+                    break;
                 case AquaSim.EV_DENY:
                     if (e.y >= AquaSim.H) break;
                     spawn(RING, x, y, 0, 0, 0.3f, 18 * dp, 0xCCFF6060);
@@ -955,13 +1047,70 @@ final class AquaView extends View implements Choreographer.FrameCallback {
     // ---------------- input ----------------
 
     @Override public boolean onTouchEvent(MotionEvent e) {
-        if (e.getActionMasked() != MotionEvent.ACTION_DOWN) return true;   // swallow: no long-press edit mode from the tank
-        tapAt(e.getX(), e.getY());
-        return true;
+        float x = e.getX(), y = e.getY();
+        switch (e.getActionMasked()) {
+            case MotionEvent.ACTION_DOWN:
+                downX = x;
+                downY = y;
+                dragX = x;
+                dragging = false;
+                longFired = false;
+                downInBar = screen == SCR_PLAY && !menu && helpItem < -1 && endT < 0f && y >= tankH && !menuBtn.contains(x, y);
+                if (!downInBar) {
+                    tapAt(x, y);   // the tank reacts at once
+                    return true;
+                }
+                removeCallbacks(longPress);
+                postDelayed(longPress, 450);
+                return true;
+            case MotionEvent.ACTION_MOVE:
+                if (!downInBar) return true;
+                if (!dragging && Math.abs(x - downX) > 10 * dp) {
+                    dragging = true;
+                    removeCallbacks(longPress);
+                }
+                if (dragging && shopOverflow) {
+                    shopScroll = AquaSim.clamp(shopScroll + (x - dragX), 0f, shopScrollMax);   // RTL: drag right to see more
+                    layoutShop();
+                }
+                dragX = x;
+                return true;
+            case MotionEvent.ACTION_UP:
+                removeCallbacks(longPress);
+                if (downInBar && !dragging && !longFired) tapAt(downX, downY);
+                downInBar = false;
+                return true;
+            case MotionEvent.ACTION_CANCEL:
+                removeCallbacks(longPress);
+                downInBar = false;
+                return true;
+            default:
+                return true;   // swallow: no long-press edit mode from the tank
+        }
     }
+
+    /** Tests: a long press on a shop button. */
+    void longPressAt(float x, float y) {
+        int i = shopAt(x, y);
+        if (i >= 0) openHelp(shopItem[i]);
+    }
+
+    /** Tests: a sideways drag over the shop by dx pixels. */
+    void dragShop(float dx) {
+        if (!shopOverflow) return;
+        shopScroll = AquaSim.clamp(shopScroll + dx, 0f, shopScrollMax);
+        layoutShop();
+    }
+
+    float shopScrollMax() { return shopScrollMax; }
 
     /** A tap in view pixels (the video test calls this too). */
     void tapAt(float x, float y) {
+        if (helpItem > -2) {   // the help card: any tap closes it
+            helpItem = -2;
+            host.sfx(AquaSfx.CLICK);
+            return;
+        }
         if (screen == SCR_TITLE) {
             if (save.game != null && btnGo.contains(x, y)) {
                 if (!resumeSaved()) layoutHud();
@@ -1033,17 +1182,20 @@ final class AquaView extends View implements Choreographer.FrameCallback {
             }
             return;
         }
-        for (int i = 0; i < shopN; i++) {
-            if (shop[i].contains(x, y)) {
-                press[i] = 1f;
-                int item = shopItem[i];
-                if (item < 0) sim.deposit();
-                else if (sim.buy(item) && item != AquaSim.BUY_ZARZIR && item != AquaSim.BUY_LANTERN) {
-                    burst(SPARK, shop[i].centerX(), shop[i].centerY(), 10, 0xFFFFE07A);
-                }
+        int si = shopAt(x, y);
+        if (si >= 0) {
+            int item = shopItem[si];
+            RectF q = shop[si];
+            if (x < q.left + q.height() * 0.42f && y < q.top + q.height() * 0.42f) {   // the "?" corner
+                openHelp(item);
                 return;
             }
+            press[si] = 1f;
+            if (item < 0) sim.deposit();
+            else if (sim.buy(item) && !AquaSim.isFishItem(item)) burst(SPARK, q.centerX(), q.centerY(), 10, 0xFFFFE07A);
+            return;
         }
+        if (y >= tankH) return;
         if (y < tankH) sim.tap(x / s, y / s);
     }
 
@@ -1061,7 +1213,17 @@ final class AquaView extends View implements Choreographer.FrameCallback {
     RectF shopRect(int i) { return shop[i]; }
     /** The shop button for an item (or -1 for the chest), for the tests. */
     RectF shopFor(int item) {
-        for (int i = 0; i < shopN; i++) if (shopItem[i] == item) return shop[i];
+        for (int i = 0; i < shopN; i++) {
+            if (shopItem[i] != item) continue;
+            if (i > 0 && shopOverflow) {   // scroll it into view
+                RectF q = shop[i];
+                if (q.left < itemsL) shopScroll += itemsL - q.left;
+                else if (q.right > itemsR) shopScroll -= q.right - itemsR;
+                shopScroll = AquaSim.clamp(shopScroll, 0f, shopScrollMax);
+                layoutShop();
+            }
+            return shop[i];
+        }
         return null;
     }
     RectF nodeRect(int level) { return nodes[level]; }
@@ -1093,6 +1255,7 @@ final class AquaView extends View implements Choreographer.FrameCallback {
         drawPellets(c);
         drawCoins(c);
         drawFish(c);
+        drawHelpers(c);
         drawTargetMark(c);
         drawInvader(c);
         drawKelp(c, false);
@@ -1145,6 +1308,98 @@ final class AquaView extends View implements Choreographer.FrameCallback {
         }
         if (screen != SCR_TITLE && endT < 0f) drawMenuButton(c);
         if (menu) drawMenu(c);
+        if (helpItem > -2 && screen == SCR_PLAY) drawHelp(c);
+    }
+
+    /** What a shop item does: its picture, name and price, the text wrapped to the card, and "הבנתי". */
+    private void drawHelp(Canvas c) {
+        float k = Math.min(1f, helpT / 0.22f);
+        int item = helpItem;
+        p.setShader(null);
+        p.setColor(0xFF020A12);
+        p.setAlpha((int) (150 * k));
+        c.drawRect(0, 0, w, h, p);
+        float cw = Math.min(460 * dp, w - insetL - insetR - 40 * dp);
+        String body = item < 0 ? AquaSim.CHEST_DESC : AquaSim.ITEM_DESC[item];
+        float fs = Math.min(17 * dp, Math.max(12 * dp, h * 0.03f));
+        text.setShader(null);
+        text.setLetterSpacing(0f);
+        text.setTextSize(fs);
+        java.util.List<String> lines = wrap(body, cw - 48 * dp);
+        float icon = Math.min(64 * dp, h * 0.11f);
+        float bh = Math.min(52 * dp, h * 0.085f);
+        float ch = 24 * dp + icon + 16 * dp + 34 * dp + 26 * dp + lines.size() * fs * 1.45f + 16 * dp + bh + 20 * dp;
+        ch = Math.min(ch, h - insetT - insetB - 16 * dp);
+        float cx = w / 2f, cy = h / 2f;
+        float pop = k < 1f ? 0.7f + 0.3f * k + (float) Math.sin(k * Math.PI) * 0.08f : 1f;
+        c.save();
+        c.scale(pop, pop, cx, cy);
+        r.set(cx - cw / 2, cy - ch / 2, cx + cw / 2, cy + ch / 2);
+        p.setColor(0xF0123548);
+        p.setAlpha((int) (240 * k));
+        c.drawRoundRect(r, 26 * dp, 26 * dp, p);
+        p.setStyle(Paint.Style.STROKE);
+        p.setStrokeWidth(1.6f * dp);
+        p.setColor(0x88FFE3A0);
+        p.setAlpha((int) (200 * k));
+        c.drawRoundRect(r, 26 * dp, 26 * dp, p);
+        p.setStyle(Paint.Style.FILL);
+        float y = r.top + 24 * dp + icon / 2f;
+        c.save();
+        c.translate(cx, y);
+        drawItemIcon(c, item, icon, (int) (255 * k), 0);
+        c.restore();
+        y += icon / 2f + 16 * dp + 24 * dp;
+        String title = item < 0 ? "תיבת האוצר" : AquaSim.ITEM_NAME[item];
+        text.setColor(0xFFFFFFFF);
+        text.setAlpha((int) (255 * k));
+        text.setTextSize(Math.min(26 * dp, cw / 12f));
+        c.drawText(title, cx, y, text);
+        y += 26 * dp;
+        if (item >= 0) {
+            text.setColor(0xFFFFD66B);
+            text.setAlpha((int) (255 * k));
+            text.setTextSize(15 * dp);
+            String price = "\u2066" + sim.price(item) + "\u2069 ●" + (AquaSim.isHelperItem(item) ? "  ·  עוזר" : AquaSim.isFishItem(item) ? "  ·  דג" : "  ·  שדרוג");
+            c.drawText(price, cx, y, text);
+        }
+        y += fs * 1.6f;
+        text.setColor(0xFFDCF2F6);
+        text.setAlpha((int) (255 * k));
+        text.setTextSize(fs);
+        for (String line : lines) {
+            if (y > r.bottom - bh - 24 * dp) break;
+            c.drawText(line, cx, y, text);
+            y += fs * 1.45f;
+        }
+        helpBtn.set(cx - cw / 2 + 24 * dp, r.bottom - 20 * dp - bh, cx + cw / 2 - 24 * dp, r.bottom - 20 * dp);
+        p.setColor(0xFF2E9C8A);
+        p.setAlpha((int) (235 * k));
+        c.drawRoundRect(helpBtn, bh / 2, bh / 2, p);
+        text.setColor(0xFFFFFFFF);
+        text.setAlpha((int) (255 * k));
+        text.setTextSize(bh * 0.38f);
+        c.drawText("הבנתי", helpBtn.centerX(), helpBtn.centerY() + bh * 0.13f, text);
+        c.restore();
+    }
+
+    /** Words into lines no wider than `max` at the text paint's size. */
+    private java.util.List<String> wrap(String s, float max) {
+        java.util.List<String> out = new java.util.ArrayList<>();
+        StringBuilder line = new StringBuilder();
+        for (String word : s.split(" ")) {
+            String tryLine = line.length() == 0 ? word : line + " " + word;
+            if (text.measureText(tryLine) > max && line.length() > 0) {
+                out.add(line.toString());
+                line.setLength(0);
+                line.append(word);
+            } else {
+                line.setLength(0);
+                line.append(tryLine);
+            }
+        }
+        if (line.length() > 0) out.add(line.toString());
+        return out;
     }
 
     private void drawRays(Canvas c) {
@@ -1335,7 +1590,7 @@ final class AquaView extends View implements Choreographer.FrameCallback {
                 p.setAlpha(200);
                 c.drawCircle(-bs * 0.4f, -bs * 0.45f, bs * 0.12f, p);
             }
-            float tilt = (float) Math.toDegrees(Math.atan2(f.vy, Math.max(20f, Math.abs(f.vx)))) * 0.45f;
+            float tilt = (float) Math.toDegrees(Math.atan2(f.vy, Math.max(20f, Math.abs(f.vx)))) * (f.kind == AquaSim.SEAHORSE ? 0.15f : 0.45f);
             tilt += f.sick * 28f;   // a sick fish swims nose down
             if (f.dieT >= 0f) tilt = 180f * Math.min(1f, f.dieT / 0.8f);
             float face = Math.abs(f.face) < 0.1f ? Math.copySign(0.1f, f.face) : f.face;
@@ -1343,6 +1598,10 @@ final class AquaView extends View implements Choreographer.FrameCallback {
             c.scale(face * size * grow, size * grow);
             if (f.kind == AquaSim.LANTERN) {
                 art.lantern(c, f.phase, sp, hunger, f.gulp, blink, lookX, lookY, darkK, t, a);
+            } else if (f.kind == AquaSim.SPINE) {
+                art.spineFish(c, f.phase, sp, hunger, f.gulp, blink, lookX, lookY, a);
+            } else if (f.kind == AquaSim.SEAHORSE) {
+                art.seahorse(c, f.phase, hunger, f.gulp, blink, lookX, lookY, a);
             } else {
                 art.zarzir(c, f.phase, sp, hunger, f.gulp, blink, lookX, lookY, a);
             }
@@ -1355,6 +1614,45 @@ final class AquaView extends View implements Choreographer.FrameCallback {
                 art.softGlow(c, (int) (200 * (f.grow - 0.6f) / 0.4f));
                 c.restore();
             }
+        }
+    }
+
+    /** The helpers: puffer, octopus, turtle and clam (no hunger, they never die). */
+    private void drawHelpers(Canvas c) {
+        AquaSim.Invader v = sim.invader;
+        boolean fight = v != null && v.alive && !v.fleeing();
+        for (AquaSim.Helper hp : sim.helpers) {
+            float blink = ((t + hp.phase) % 3.7f) < 0.13f ? 1f : 0f;
+            float face = Math.abs(hp.face) < 0.1f ? Math.copySign(0.1f, hp.face) : hp.face;
+            c.save();
+            c.translate(hp.x * s, hp.y * s + (hp.kind == AquaSim.CLAM ? 0f : (float) Math.sin(hp.phase * 0.7f) * 4 * dp));
+            switch (hp.kind) {
+                case AquaSim.PUFFER: {
+                    float size = 62f * 0.95f * sim.look * s;
+                    c.scale(face * size, size);
+                    art.puffer(c, hp.phase, hp.puff, blink, 255);
+                    break;
+                }
+                case AquaSim.OCTOPUS: {
+                    float size = 62f * 1.1f * sim.look * s;
+                    c.scale(size, size);
+                    art.octopus(c, t + hp.phase, fight ? 1f : 0f, blink, 255);
+                    break;
+                }
+                case AquaSim.TURTLE: {
+                    float size = 62f * 1.25f * sim.look * s;
+                    c.rotate((float) Math.toDegrees(Math.atan2(hp.vy, Math.max(30f, Math.abs(hp.vx)))) * 0.3f * Math.signum(face));
+                    c.scale(face * size, size);
+                    art.turtle(c, hp.phase, blink, 255);
+                    break;
+                }
+                default: {
+                    float size = 62f * 1.05f * sim.look * s;
+                    c.scale(size, size);
+                    art.clam(c, 0.12f + 0.88f * hp.puff, t, 255);
+                }
+            }
+            c.restore();
         }
     }
 
@@ -1597,8 +1895,37 @@ final class AquaView extends View implements Choreographer.FrameCallback {
         p.setShader(null);
         p.setColor(0x55FFFFFF);
         c.drawRect(0, tankH, w, tankH + 1.5f * dp, p);
-        for (int i = 0; i < shopN; i++) drawShopButton(c, i, shopItem[i], shop[i].left, shop[i].top, shop[i].right, shop[i].bottom);
+        drawShopButton(c, 0, shopItem[0], shop[0].left, shop[0].top, shop[0].right, shop[0].bottom);
+        c.save();
+        if (shopOverflow) c.clipRect(itemsL, tankH, itemsR, h);
+        for (int i = 1; i < shopN; i++) {
+            if (shop[i].right < itemsL - 4 * dp || shop[i].left > itemsR + 4 * dp) continue;
+            drawShopButton(c, i, shopItem[i], shop[i].left, shop[i].top, shop[i].right, shop[i].bottom);
+        }
         c.restore();
+        if (shopOverflow) {   // more items that way: a fade and a chevron at that edge
+            if (shopScroll < shopScrollMax - 1f) drawShopEdge(c, itemsL, -1);
+            if (shopScroll > 1f) drawShopEdge(c, itemsR, 1);
+        }
+        c.restore();
+    }
+
+    /** A fade at a scrolling edge of the shop, with a chevron pointing out (dir -1: left, 1: right). */
+    private void drawShopEdge(Canvas c, float x, int dir) {
+        float fw = 34 * dp, top = shop[0].top, bot = shop[0].bottom;
+        p.setShader(new LinearGradient(x, 0, x - dir * fw, 0, 0xF00A2230, 0x000A2230, Shader.TileMode.CLAMP));
+        p.setAlpha(255);
+        c.drawRect(Math.min(x, x - dir * fw), top - 4 * dp, Math.max(x, x - dir * fw), bot + 4 * dp, p);
+        p.setShader(null);
+        float cx = x - dir * 12 * dp, cy = (top + bot) / 2f, hw = 7 * dp;
+        float nudge = (float) Math.sin(t * 4f) * 2 * dp * dir;
+        p.setStyle(Paint.Style.STROKE);
+        p.setStrokeCap(Paint.Cap.ROUND);
+        p.setStrokeWidth(3 * dp);
+        p.setColor(0xFFFFE3A0);
+        c.drawLine(cx + nudge - dir * hw * 0.3f, cy - hw, cx + nudge + dir * hw * 0.5f, cy, p);
+        c.drawLine(cx + nudge + dir * hw * 0.5f, cy, cx + nudge - dir * hw * 0.3f, cy + hw, p);
+        p.setStyle(Paint.Style.FILL);
     }
 
     private void drawShopButton(Canvas c, int i, int item, float l, float tp, float rt, float bt) {
@@ -1657,11 +1984,12 @@ final class AquaView extends View implements Choreographer.FrameCallback {
             name = AquaSim.ITEM_NAME[item];
             if (item == AquaSim.BUY_FOOD) name += " \u2066" + sim.food + "/" + AquaSim.FOOD_MAX + "\u2069";
             if (item == AquaSim.BUY_NET) name += " \u2066" + sim.net + "/" + AquaSim.NET_MAX + "\u2069";
-            price = sim.maxed(item) ? (item == AquaSim.BUY_ZARZIR || item == AquaSim.BUY_LANTERN ? "האקווריום מלא" : item == AquaSim.BUY_CURRENT ? "פועל" : "מקסימום")
+            price = sim.maxed(item) ? (AquaSim.isFishItem(item) ? "האקווריום מלא" : item == AquaSim.BUY_CURRENT || AquaSim.isHelperItem(item) ? "פועל" : "מקסימום")
                     : "\u2066" + sim.price(item) + "\u2069 ●";
         }
-        float room = (rt - l) - icon * 1.5f - 18 * dp;
-        float tx0 = l + 8 * dp + room / 2f;
+        float qr = Math.max(8 * dp, Math.min(11 * dp, bh * 0.14f));   // the "?" badge, top left
+        float room = (rt - l) - icon * 1.5f - 18 * dp - qr * 1.4f;
+        float tx0 = l + 8 * dp + qr * 1.4f + room / 2f;
         text.setShader(null);
         text.setLetterSpacing(0f);
         text.setColor(0xFFFFFFFF);
@@ -1674,6 +2002,20 @@ final class AquaView extends View implements Choreographer.FrameCallback {
         text.setTextSize(Math.min(16 * dp, bh * 0.24f));
         while (text.getTextSize() > 8 * dp && text.measureText(price) > room) text.setTextSize(text.getTextSize() * 0.92f);
         c.drawText(price, tx0, cy + bh * 0.28f, text);
+        // the "?" badge in the top-left corner: tap it (or hold the button) for what the item does
+        float qx = l + qr + 4 * dp, qy = tp + qr + 4 * dp;
+        p.setShader(null);
+        p.setColor(0xCC0A2230);
+        c.drawCircle(qx, qy, qr, p);
+        p.setStyle(Paint.Style.STROKE);
+        p.setStrokeWidth(1.2f * dp);
+        p.setColor(0xAAFFE3A0);
+        c.drawCircle(qx, qy, qr, p);
+        p.setStyle(Paint.Style.FILL);
+        text.setColor(0xFFFFE3A0);
+        text.setAlpha(255);
+        text.setTextSize(qr * 1.4f);
+        c.drawText("?", qx, qy + qr * 0.5f, text);
         c.restore();
     }
 
@@ -1746,6 +2088,36 @@ final class AquaView extends View implements Choreographer.FrameCallback {
                 p.setStyle(Paint.Style.FILL);
                 break;
             }
+            case AquaSim.BUY_PUFFER:
+                c.translate(0, bob);
+                c.scale(-size * 1.15f, size * 1.15f);
+                art.puffer(c, t * 4f, 0.5f + 0.5f * (float) Math.sin(t * 1.5f), 0f, a);
+                break;
+            case AquaSim.BUY_OCTOPUS:
+                c.translate(0, bob + size * 0.1f);
+                c.scale(size, size);
+                art.octopus(c, t, 0f, 0f, a);
+                break;
+            case AquaSim.BUY_TURTLE:
+                c.translate(0, bob + size * 0.05f);
+                c.scale(-size * 1.05f, size * 1.05f);
+                art.turtle(c, t * 3f, 0f, a);
+                break;
+            case AquaSim.BUY_CLAM:
+                c.translate(0, size * 0.1f);
+                c.scale(size, size);
+                art.clam(c, 0.3f + 0.3f * (float) Math.sin(t * 1.3f), t, a);
+                break;
+            case AquaSim.BUY_SEAHORSE:
+                c.translate(0, bob + size * 0.05f);
+                c.scale(-size * 0.95f, size * 0.95f);
+                art.seahorse(c, t * 3f, 0f, 0f, 0f, 1f, 0f, a);
+                break;
+            case AquaSim.BUY_SPINE:
+                c.translate(0, bob);
+                c.scale(-size, size);
+                art.spineFish(c, t * 6f, 60f, 0f, 0f, 0f, 1f, 0f, a);
+                break;
             default:
                 c.translate(0, bob);
                 c.scale(-size, size);   // facing left, toward the label
