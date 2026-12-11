@@ -112,9 +112,9 @@ public class AquaSimTest {
         check(w.length == 44 + AquaSfx.RATE * 2 && w[0] == 'R', "wav");
 
         // invaders are a real threat in the challenge: left alone they take fish; a quick player with a strong net loses none
-        check(invaderLoss(AquaSim.SHADOW, -1f, 1) >= 1, "an untouched shadow takes a fish");
+        check(invaderLoss(AquaSim.SHADOW, -1f, 1) >= 2, "an untouched shadow takes fish");
         check(invaderLoss(AquaSim.SHADOW, 1.2f, 3) == 0, "a quick player with net 3 loses nothing to the shadow");
-        check(invaderLoss(AquaSim.WHIRL, -1f, 1) >= 1, "an untouched whirlpool takes a fish");
+        check(invaderLoss(AquaSim.WHIRL, -1f, 1) >= 2, "an untouched whirlpool takes fish");
         check(invaderLoss(AquaSim.WHIRL, 1.2f, 3) == 0, "a quick player with net 3 loses nothing to the whirlpool");
         AquaSim wp = AquaSim.start(1700f, 31, true, 6, 1f);
         wp.invaderT = 1e9f;
@@ -161,6 +161,16 @@ public class AquaSimTest {
         for (int lv = 0; lv < AquaSim.LEVELS.length; lv++) {
             float t = bot(lv, true);
             check(t > 0f, "challenge level " + (lv + 1) + " won by the bot, " + t + " s");
+        }
+        // the new fish and helpers do not break the economy: buying all of them never makes a level much faster,
+        // and a slower person (acting once a second) still wins every level in both modes
+        for (int lv = 0; lv < AquaSim.LEVELS.length; lv++) {
+            for (int m = 0; m < 2; m++) {
+                boolean ch = m == 1;
+                float base = bot(lv, ch), greedy = bot(lv, ch, true, 0), slow = bot(lv, ch, true, 4);
+                check(greedy > 0f && greedy >= base * 0.7f, (ch ? "challenge" : "calm") + " level " + (lv + 1) + ": buying everything is not a shortcut, " + greedy + " vs " + base);
+                check(slow > 0f && slow < 20 * 60f, (ch ? "challenge" : "calm") + " level " + (lv + 1) + ": a slower player wins, " + slow);
+            }
         }
 
         // calm mode never gets stuck: free food when broke
@@ -233,20 +243,160 @@ public class AquaSimTest {
         save.won(8);
         check(save.unlocked() == AquaSim.LEVELS.length, "last level does not overflow");
 
+        creatures();
         if (fails > 0) { System.out.println(fails + " AquaSim checks failed"); System.exit(1); }
         System.out.println("AquaSim ok");
     }
 
+    /** The fish kinds and helpers beyond the zarzir and the lantern, and the shop's help texts. */
+    static void creatures() {
+        check(AquaSim.PRICE.length == AquaSim.ITEMS && AquaSim.ITEM_NAME.length == AquaSim.ITEMS && AquaSim.ITEM_DESC.length == AquaSim.ITEMS, "a price, name and help text per item");
+        for (int i = 0; i < AquaSim.ITEMS; i++) check(AquaSim.ITEM_DESC[i].length() > 20, "help text for " + AquaSim.ITEM_NAME[i]);
+        boolean[] sold = new boolean[AquaSim.ITEMS];
+        for (AquaSim.Level l : AquaSim.LEVELS) for (int i : l.items) sold[i] = true;
+        for (int i = 0; i < AquaSim.ITEMS; i++) check(sold[i], AquaSim.ITEM_NAME[i] + " is sold on some level");
+        check(!AquaSim.start(1700f, 1, false, 8, 1f).offers(AquaSim.BUY_OCTOPUS) && AquaSim.start(1700f, 1, true, 8, 1f).offers(AquaSim.BUY_OCTOPUS), "the octopus is sold in challenge mode only");
+        check(!AquaSim.start(1700f, 1, false, 0, 1f).offers(AquaSim.BUY_PUFFER) && AquaSim.start(1700f, 1, false, 1, 1f).offers(AquaSim.BUY_PUFFER), "helpers unlock level by level");
+
+        // spine fish: eats a small zarzir when hungry, then drops a pearl
+        AquaSim sp = new AquaSim(1700f, 31);
+        AquaSim.Fish spine = sp.addFish(AquaSim.SPINE, 600f, 500f);
+        AquaSim.Fish prey = sp.addFish(AquaSim.ZARZIR, 800f, 500f);
+        AquaSim.Fish big = sp.addFish(AquaSim.ZARZIR, 400f, 500f);
+        big.stage = 2;
+        spine.hunger = 20f;
+        boolean pearl = false;
+        for (int i = 0; i < 60 * 15 && !pearl; i++) {
+            prey.hunger = 0f;
+            big.hunger = 0f;
+            big.coinT = 99f;
+            sp.step(1f / 60f);
+            for (AquaSim.Coin c : sp.coins) if (c.kind == AquaSim.PEARL) pearl = true;
+        }
+        check(!prey.alive && big.alive && pearl, "spine fish eats a small zarzir (not a big one) and drops a pearl");
+        AquaSim sp2 = new AquaSim(1700f, 32);
+        AquaSim.Fish sp2f = sp2.addFish(AquaSim.SPINE, 600f, 500f);
+        sp2f.hunger = 20f;
+        sp2.pellets.clear();
+        sp2.tap(600f, 300f);
+        run(sp2, 6f);
+        check(sp2f.hunger > 20f, "spine fish does not eat pellets");
+
+        // seahorse: fed, it has a young zarzir
+        AquaSim sh = new AquaSim(1700f, 33);
+        AquaSim.Fish horse = sh.addFish(AquaSim.SEAHORSE, 600f, 500f);
+        for (int i = 0; i < 60 * 60; i++) {
+            horse.hunger = 0f;
+            sh.step(1f / 60f);
+        }
+        check(count(sh, AquaSim.ZARZIR) >= 1 && count(sh, AquaSim.ZARZIR) <= 2, "a fed seahorse has a young zarzir or two in a minute, " + count(sh, AquaSim.ZARZIR));
+
+        // helpers: one of each, never hungry, not fish
+        AquaSim hp = AquaSim.start(1700f, 34, true, 8, 1f);
+        hp.money = 5000;
+        check(hp.buy(AquaSim.BUY_PUFFER) && !hp.canBuy(AquaSim.BUY_PUFFER) && hp.helpers.size() == 1, "one puffer at most");
+        int fishBefore = hp.countAliveFish();
+        check(fishBefore == hp.fish.size(), "a helper is not a fish");
+
+        // puffer: free pellets over a hungry fish
+        AquaSim pu = new AquaSim(1700f, 35);
+        pu.addFish(AquaSim.ZARZIR, 700f, 500f).hunger = 8f;
+        pu.addHelper(AquaSim.PUFFER);
+        pu.money = 0;
+        boolean puffed = false;
+        for (int i = 0; i < 60 * 10 && !puffed; i++) {
+            pu.step(1f / 60f);
+            for (AquaSim.Event e : pu.events) if (e.kind == AquaSim.EV_PUFF) puffed = true;
+            pu.events.clear();
+        }
+        check(puffed && pu.money == 0, "the puffer drops free food for a hungry fish");
+
+        // turtle: heals the sickest fish
+        AquaSim tu = new AquaSim(1700f, 36);
+        AquaSim.Fish sick = tu.addFish(AquaSim.ZARZIR, 900f, 500f);
+        sick.hunger = 40f;
+        tu.addHelper(AquaSim.TURTLE);
+        for (int i = 0; i < 60 * 15 && sick.hunger > 1f; i++) {
+            if (sick.hunger > 1f) sick.hunger = 40f;
+            tu.step(1f / 60f);
+        }
+        check(sick.alive && sick.hunger <= 1f && sick.sick == 0f, "the turtle heals a sick fish");
+
+        // clam: interest, capped
+        AquaSim cl = new AquaSim(1700f, 37);
+        cl.addHelper(AquaSim.CLAM);
+        cl.money = 500;
+        run(cl, 20.5f);
+        check(cl.money == 520, "clam pays 4% interest, " + cl.money);
+        cl.money = 5000;
+        run(cl, 20f);
+        check(cl.money == 5040, "clam interest is capped at 40, " + cl.money);
+
+        // octopus: fights an invader by itself
+        AquaSim oc = AquaSim.start(1700f, 38, true, 6, 1f);
+        oc.invaderT = 1e9f;
+        oc.addHelper(AquaSim.OCTOPUS);
+        oc.spawnInvader(AquaSim.SHADOW);
+        int hp0 = oc.invader.hp;
+        boolean inked = false;
+        for (int i = 0; i < 60 * 20 && oc.invader != null && oc.invader.hp == hp0; i++) {
+            oc.step(1f / 60f);
+            for (AquaSim.Event e : oc.events) if (e.kind == AquaSim.EV_INK) inked = true;
+            oc.events.clear();
+        }
+        check(oc.invader == null || oc.invader.hp < hp0, "the octopus hits the invader");
+        check(inked, "the octopus inks the shadow");
+
+        // save: new kinds and helpers come back; unknown kinds are skipped
+        AquaSim sv = AquaSim.start(1700f, 39, true, 8, 1f);
+        sv.addFish(AquaSim.SPINE, 300f, 400f);
+        sv.addFish(AquaSim.SEAHORSE, 500f, 400f);
+        sv.addHelper(AquaSim.TURTLE);
+        sv.addHelper(AquaSim.CLAM);
+        try {
+            org.json.JSONObject j = sv.toJson();
+            j.getJSONArray("fish").put(new org.json.JSONArray().put(9).put(0).put(1.0).put(1.0).put(0.0).put(0).put(1.0));
+            j.getJSONArray("helpers").put(new org.json.JSONArray().put(9).put(1.0).put(1.0).put(1.0));
+            AquaSim back = AquaSim.fromJson(j, 1700f, 1f, 1);
+            check(back != null && count(back, AquaSim.SPINE) == 1 && count(back, AquaSim.SEAHORSE) == 1 && back.fish.size() == sv.fish.size(), "new fish kinds saved, unknown skipped");
+            check(back != null && back.helpers.size() == 2 && back.hasHelper(AquaSim.TURTLE) && back.hasHelper(AquaSim.CLAM), "helpers saved");
+        } catch (org.json.JSONException e) {
+            check(false, "json " + e);
+        }
+    }
+
     /** A plain player: picks every coin, feeds hungry fish, buys a few fish, deposits the rest. Seconds to win, or -1. */
     static float bot(int level, boolean challenge) {
+        return bot(level, challenge, false, 0);
+    }
+
+    /**
+     * A player bot; the time to win the level in seconds, -1 if lost. greedy: also buys every new fish and helper
+     * the level sells (to see that none of them breaks the economy). slow: acts only every `slow` quarter-seconds
+     * (a person, not a machine), so coins and invaders wait for it.
+     */
+    static float bot(int level, boolean challenge, boolean greedy, int slow) {
         AquaSim s = AquaSim.start(1700f, 100 + level, challenge, level, 1f);
         float t = 0f;
+        int tick = 0;
         while (t < 40 * 60f) {
             for (int i = 0; i < 15; i++) s.step(1f / 60f);
             t += 0.25f;
             s.events.clear();
             if (s.won) return t;
             if (s.lost) return -1f;
+            boolean act = slow <= 0 || (tick++ % slow) == 0;
+            if (!act) {   // a person taps a visiting invader fast, but sees coins, food and the shop slower
+                if (s.invader != null && !s.invader.fleeing() && tick % 2 == 0) s.tap(s.invader.x, s.invader.y);
+                continue;
+            }
+            if (greedy) {
+                int[] extra = {AquaSim.BUY_PUFFER, AquaSim.BUY_TURTLE, AquaSim.BUY_OCTOPUS, AquaSim.BUY_SEAHORSE, AquaSim.BUY_SPINE, AquaSim.BUY_CLAM};
+                for (int it : extra) {
+                    boolean have = AquaSim.isHelperItem(it) ? s.hasHelper(it - AquaSim.BUY_PUFFER) : count(s, AquaSim.fishKindOf(it)) >= 1;
+                    if (!have && s.canBuy(it) && s.money >= s.price(it) + 150) { s.buy(it); break; }
+                }
+            }
             if (s.invader != null && !s.invader.fleeing()) s.tap(s.invader.x, s.invader.y);
             for (AquaSim.Coin c : new java.util.ArrayList<>(s.coins)) if (c.alive) s.tap(c.x, c.y);
             if (s.pellets.size() < 2) {
@@ -255,16 +405,23 @@ public class AquaSimTest {
                 }
             }
             int fishN = s.countAliveFish();
+            int spare = slow > 0 ? 60 : 0;   // a person does not spend the last coins needed for food
             if (fishN < 5 && s.canBuy(AquaSim.BUY_ZARZIR) && s.money >= 160) s.buy(AquaSim.BUY_ZARZIR);   // keep some for food
             else if (s.canBuy(AquaSim.BUY_LANTERN) && fishN < 8) s.buy(AquaSim.BUY_LANTERN);
-            else if (s.canBuy(AquaSim.BUY_FOOD)) s.buy(AquaSim.BUY_FOOD);
+            else if (s.canBuy(AquaSim.BUY_FOOD) && s.money >= s.price(AquaSim.BUY_FOOD) + spare) s.buy(AquaSim.BUY_FOOD);
             else if (s.canBuy(AquaSim.BUY_NET) && challenge) s.buy(AquaSim.BUY_NET);
             else if (s.canBuy(AquaSim.BUY_CORAL) && s.corals.isEmpty()) s.buy(AquaSim.BUY_CORAL);
             else if (s.canBuy(AquaSim.BUY_CURRENT)) s.buy(AquaSim.BUY_CURRENT);
-            int keep = s.offers(AquaSim.BUY_LANTERN) && fishN < 8 ? 800 : 150;
+            int keep = s.offers(AquaSim.BUY_LANTERN) && fishN < 8 ? 800 : slow > 0 ? 300 : 150;   // a person keeps cash for food
             if (s.money > keep) s.deposit();
         }
         return -1f;
+    }
+
+    static int count(AquaSim s, int kind) {
+        int n = 0;
+        for (AquaSim.Fish f : s.fish) if (f.alive && f.kind == kind) n++;
+        return n;
     }
 
     /** Fish lost to one invader visit in a mixed tank; firstTap < 0: never tapped, else a tap every 0.4 s from then. */
