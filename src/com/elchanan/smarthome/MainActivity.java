@@ -7171,19 +7171,29 @@ public class MainActivity extends Activity {
 
     /** A tray icon: a rounded gradient square with a white glyph, like the game's. */
     private int trayIconPx() {
-        return dp(wide() ? 124 : 82);
+        return dp(wide() ? 92 : 78);
     }
 
     private android.graphics.drawable.Drawable appIcon(String glyph, int top, int bottom) {
-        android.graphics.drawable.GradientDrawable bg = new android.graphics.drawable.GradientDrawable(
-                android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM, new int[]{top, bottom});
-        bg.setCornerRadius(trayIconPx() * 0.24f);
-        android.graphics.drawable.Drawable g = getResources().getDrawable(Views.iconRes(this, glyph)).mutate();
+        final android.graphics.drawable.Drawable g = getResources().getDrawable(Views.iconRes(this, glyph)).mutate();
         g.setTint(Color.WHITE);
-        android.graphics.drawable.LayerDrawable ld = new android.graphics.drawable.LayerDrawable(new android.graphics.drawable.Drawable[]{bg, g});
-        int in = Math.round(trayIconPx() * 0.2f);
-        ld.setLayerInset(1, in, in, in, in);
-        return ld;
+        return new android.graphics.drawable.Drawable() {
+            private final android.graphics.Paint p = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+            private final android.graphics.RectF r = new android.graphics.RectF();
+            @Override public void draw(android.graphics.Canvas c) {
+                android.graphics.Rect b = getBounds();
+                r.set(b);
+                float s = Math.min(b.width(), b.height());
+                p.setShader(new android.graphics.LinearGradient(0, b.top, 0, b.bottom, top, bottom, android.graphics.Shader.TileMode.CLAMP));
+                c.drawRoundRect(r, s * 0.24f, s * 0.24f, p);
+                int in = Math.round(s * 0.15f);   // the glyph takes most of the tile
+                g.setBounds(b.left + in, b.top + in, b.right - in, b.bottom - in);
+                g.draw(c);
+            }
+            @Override public void setAlpha(int a) { p.setAlpha(a); }
+            @Override public void setColorFilter(android.graphics.ColorFilter f) { p.setColorFilter(f); }
+            @Override public int getOpacity() { return android.graphics.PixelFormat.TRANSLUCENT; }
+        };
     }
 
     /** The apps button of the quick actions card. */
