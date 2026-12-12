@@ -15,6 +15,9 @@ import org.json.JSONObject;
 public final class HolidayCopies {
     private HolidayCopies() {}
 
+    /** Copies are made for holidays starting within this many days; the pill, the menu and the sync all use it. */
+    public static final int HORIZON_DAYS = 14;
+
     /** The Tuya calls this needs. */
     public interface Cloud {
         JSONObject get(long homeId, String id) throws Exception;
@@ -40,6 +43,8 @@ public final class HolidayCopies {
         public String sourceId, seg;
         /** Last date ("yyyyMMdd") the copy can fire; after it the copy is deleted. */
         public String lastDay;
+        /** When the copy fires, "yyyyMMdd HH:mm" each. Empty for a copy saved by an older version. */
+        public final List<String> firings = new ArrayList<>();
     }
 
     public static final class Result {
@@ -95,6 +100,8 @@ public final class HolidayCopies {
                 c.sourceId = o.optString("sourceId");
                 c.seg = o.optString("seg");
                 c.lastDay = o.optString("lastDay");
+                JSONArray f = o.optJSONArray("firings");
+                for (int k = 0; f != null && k < f.length(); k++) c.firings.add(f.optString(k));
                 out.add(c);
             }
         } catch (Exception ignored) {
@@ -107,7 +114,8 @@ public final class HolidayCopies {
         try {
             for (Copy c : list) {
                 a.put(new JSONObject().put("homeId", c.homeId).put("id", c.id).put("name", c.name)
-                        .put("sourceId", c.sourceId).put("seg", c.seg).put("lastDay", c.lastDay));
+                        .put("sourceId", c.sourceId).put("seg", c.seg).put("lastDay", c.lastDay)
+                        .put("firings", new JSONArray(c.firings)));
             }
         } catch (Exception ignored) {
         }
@@ -135,6 +143,62 @@ public final class HolidayCopies {
             if (s.days.get(s.days.size() - 1).compareTo(today) >= 0) return s;
         }
         return null;
+    }
+
+    /** True when {@code key} (first day of a holiday) is among the comma-separated holidays a sync last covered. */
+    public static boolean isReady(String readyKeys, String key) {
+        if (readyKeys == null || readyKeys.isEmpty()) return false;
+        for (String k : readyKeys.split(",")) if (k.equals(key)) return true;
+        return false;
+    }
+
+    /** The holidays a sync run on {@code today} covers, as the comma-separated value {@link #isReady} reads. */
+    public static String readyKeys(String today) {
+        StringBuilder sb = new StringBuilder();
+        for (YomTov.Segment s : YomTov.segments(today, YomTov.addDays(today, HORIZON_DAYS))) {
+            if (sb.length() > 0) sb.append(',');
+            sb.append(s.days.get(0));
+        }
+        return sb.toString();
+    }
+
+    /** The text of the holiday button on the main screen, and whether it is a warning. */
+    public static final class Pill {
+        public String text;
+        public boolean warn;
+    }
+
+    /**
+     * @param readyKey first days of the holidays (comma-separated) covered by the last sync that finished without a failure ("" = none yet).
+     *                 Not inferred from the number of copies: a holiday may need none, and that is also "ready".
+     */
+    public static Pill pill(String today, boolean hasAutos, boolean failed, String readyKey, List<Copy> copies) {
+        Pill p = new Pill();
+        if (!hasAutos) {
+            p.text = "מצב חג · הגדרה";
+            return p;
+        }
+        if (failed) {
+            p.text = "⚠ מצב חג · שגיאה, הקישו לפרטים";
+            p.warn = true;
+            return p;
+        }
+        YomTov.Segment s = nextHoliday(today, 30);
+        if (s == null) {
+            p.text = "מצב חג · אין חג קרוב";
+            return p;
+        }
+        String key = s.days.get(0);
+        int n = YomTov.daysBetween(today, key);
+        String head = s.name + (n <= 0 ? " · עכשיו" : " בעוד " + n + (n == 1 ? " יום" : " ימים"));
+        if (n > HORIZON_DAYS) {
+            p.text = head + " · עותקים בעוד " + (n - HORIZON_DAYS);
+        } else if (isReady(readyKey, key)) {
+            p.text = head + " · מוכן ✓";   // how many copies: in the menu (the button has no room)
+        } else {
+            p.text = head + " · ממתין ליצירה";
+        }
+        return p;
     }
 
     // ---- actions ----
@@ -168,27 +232,100 @@ public final class HolidayCopies {
         return false;
     }
 
+    /** What one automation needs for one holiday: the body to create (null = nothing), its firings, notes. */
+    public static final class Item {
+        public String autoName, segName;
+        public final List<String> firings = new ArrayList<>();
+        public final List<String> warnings = new ArrayList<>();
+        /** Non-null: nothing will be created, and why. */
+        public String skip;
+        JSONObject body;
+    }
+
+    /** Reads the automation and plans its copy for one holiday. Writes nothing. */
+    private static Item planItem(Cloud cloud, Auto a, YomTov.Segment seg, String today) throws Exception {
+        Item it = new Item();
+        it.autoName = a.name;
+        it.segName = seg.name;
+        JSONObject detail = cloud.get(a.homeId, a.id);
+        if (detail.has("enabled") && !detail.optBoolean("enabled", true)) {
+            it.skip = "כבויה";
+            return it;
+        }
+        HolidayMode.CopyPlan plan = HolidayMode.planCopy(detail, seg, today);
+        it.warnings.addAll(plan.warnings);
+        it.firings.addAll(plan.firings);
+        it.body = plan.body;
+        if (plan.body == null) it.skip = "אין מה ליצור";
+        return it;
+    }
+
+    /** What a sync would do, without doing it: for the confirmation before a manual run. */
+    public static final class Preview {
+        public final List<Item> items = new ArrayList<>();
+        /** Finished copies a sync would delete. */
+        public int toDelete;
+        /** Holiday + automation pairs that already have a copy. */
+        public int existing;
+        /** Set when reading an automation failed. */
+        public String error, details;
+
+        public int firingCount() {
+            int n = 0;
+            for (Item i : items) if (i.body != null) n += i.firings.size();
+            return n;
+        }
+    }
+
+    /** The dry run of {@link #sync}: the same choices, but only reads from Tuya. */
+    public static Preview preview(Cloud cloud, List<Auto> autos, List<Copy> existing, String today, int horizonDays) {
+        Preview p = new Preview();
+        List<Copy> alive = new ArrayList<>();
+        for (Copy c : existing) {
+            if (!c.lastDay.isEmpty() && c.lastDay.compareTo(today) < 0) p.toDelete++;
+            else alive.add(c);
+        }
+        for (Auto a : autos) {
+            for (YomTov.Segment seg : YomTov.segments(today, YomTov.addDays(today, horizonDays))) {
+                String key = seg.days.get(0);
+                if (has(alive, a.id, key)) {
+                    p.existing++;
+                    continue;
+                }
+                if (seg.days.get(seg.days.size() - 1).compareTo(today) < 0) continue;
+                try {
+                    p.items.add(planItem(cloud, a, seg, today));
+                } catch (Exception e) {
+                    p.error = "קריאת „" + a.name + "“ נכשלה (" + e.getMessage() + ")";
+                    p.details = p.error + "\nGET " + a.id;
+                    return p;
+                }
+            }
+        }
+        return p;
+    }
+
     private static void createFor(Cloud cloud, Auto a, YomTov.Segment seg, String key, String today, List<Copy> alive, Result r) {
         JSONObject body = null;
         try {
-            JSONObject detail = cloud.get(a.homeId, a.id);
-            if (detail.has("enabled") && !detail.optBoolean("enabled", true)) {
+            Item it = planItem(cloud, a, seg, today);
+            if ("כבויה".equals(it.skip)) {
                 r.log.add("„" + a.name + "“ כבויה: לא נוצר העתק ל" + seg.name);
                 return;
             }
-            HolidayMode.CopyPlan plan = HolidayMode.planCopy(detail, seg, today);
-            for (String w : plan.warnings) r.log.add(a.name + ": " + w);
-            if (plan.body == null) {
+            for (String w : it.warnings) r.log.add(a.name + ": " + w);
+            if (it.body == null) {
                 r.log.add("„" + a.name + "“: אין מה ליצור ל" + seg.name);
                 return;
             }
-            body = plan.body;
+            body = it.body;
             Copy c = new Copy();
             c.homeId = a.homeId;
             c.name = body.getString("name");
             c.sourceId = a.id;
             c.seg = key;
             c.lastDay = seg.days.get(seg.days.size() - 1);
+            c.firings.addAll(it.firings);
             c.id = create(cloud, a.homeId, body);
             if (c.id.isEmpty()) {
                 untracked(r, c.name, body);
@@ -196,7 +333,7 @@ public final class HolidayCopies {
             }
             alive.add(c);   // tracked from the moment it has an id, whatever happens next
             r.created.add(c);
-            r.log.add("נוצר העתק: " + c.name + " (" + join(plan.firings) + ")");
+            r.log.add("נוצר העתק: " + c.name + " (" + join(it.firings) + ")");
             enableQuietly(cloud, c, r);
         } catch (Exception e) {
             fail(r, "יצירת העתק ל„" + a.name + "“ (" + seg.name + ") נכשלה", e, "POST /automations\n" + body);
@@ -255,6 +392,7 @@ public final class HolidayCopies {
             c.sourceId = a.id;
             c.seg = "test";
             c.lastDay = today;
+            c.firings.add(today + " " + hhmm);
             c.id = create(cloud, a.homeId, body);
             if (c.id.isEmpty()) {
                 untracked(r, c.name, body);

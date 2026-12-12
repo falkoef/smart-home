@@ -82,6 +82,7 @@ public class QuietWakeReceiver extends BroadcastReceiver {
     @SuppressWarnings("deprecation")
     @Override
     public void onReceive(Context ctx, Intent intent) {
+        MainActivity.startLog(ctx);
         boolean test = intent.getBooleanExtra(EXTRA_TEST, false);
         if (!test) schedule(ctx); // tomorrow's alarm first, so a failure below never loses it
         try { // the test under its own key: a test the evening before must not look like this morning's wake-up

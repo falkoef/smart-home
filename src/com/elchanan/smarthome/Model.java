@@ -47,6 +47,25 @@ final class Model {
      * Saved order merged with what exists now: ids that are gone from the account are dropped,
      * new ones are appended. Offline tiles stay in `known` so their place survives an outage.
      */
+    /** Tile id of the Xiaomi robot vacuum in the tile order (a switch tile id is "deviceId/code"). */
+    static final String VACUUM_TILE = "vacuum";
+    /** The black vacuum icon, a choice stored as the vacuum tile's icon override (white is the default). */
+    static final String VACUUM_BLACK = "vacuum_black";
+
+    /**
+     * Where the vacuum tile goes among the shown switch tiles: before the first tile that comes after it in the
+     * saved order. Tiles not in the order count as after it. -1 if the vacuum has no place in the order.
+     */
+    static int vacuumSlot(List<String> order, List<String> shownIds) {
+        int v = order.indexOf(VACUUM_TILE);
+        if (v < 0) return -1;
+        for (int i = 0; i < shownIds.size(); i++) {
+            int k = order.indexOf(shownIds.get(i));
+            if (k < 0 || k > v) return i;
+        }
+        return shownIds.size();
+    }
+
     static List<String> mergeOrder(List<String> saved, List<String> known) {
         Set<String> knownSet = new LinkedHashSet<>(known);
         List<String> out = new ArrayList<>();
@@ -67,6 +86,11 @@ final class Model {
             for (Device.Switch s : d.switches) out.add(d.id + "/" + s.code);
         }
         for (String id : saved) {
+            // The Xiaomi vacuum tile is not a Tuya device: its place is kept even while signed out.
+            if (VACUUM_TILE.equals(id) && !out.contains(id)) {
+                out.add(id);
+                continue;
+            }
             int slash = id.indexOf('/');
             if (slash > 0 && deviceIds.contains(id.substring(0, slash)) && !out.contains(id)) out.add(id);
         }
@@ -90,13 +114,20 @@ final class Model {
      * visible (offline, or in another room tab) keep their slots in the full order.
      */
     static boolean moveTo(List<String> order, List<String> visible, String id, String targetId) {
-        List<String> vis = new ArrayList<>(visible);
+        // A repeated id (an old saved order, a device listed twice) would run past the end of the list: keep the first.
+        List<String> vis = new ArrayList<>(new LinkedHashSet<>(visible));
+        if (vis.size() != visible.size()) AppLog.w("order", "repeated id in the visible list: " + visible);
         int from = vis.indexOf(id), to = vis.indexOf(targetId);
         if (from < 0 || to < 0 || from == to) return false;
         for (String v : vis) if (!order.contains(v)) return false;
+        Set<String> visSet = new LinkedHashSet<>(vis);
+        Set<String> seen = new java.util.HashSet<>();
+        for (java.util.Iterator<String> it = order.iterator(); it.hasNext(); ) {
+            String o = it.next();
+            if (visSet.contains(o) && !seen.add(o)) it.remove();
+        }
         vis.remove(from);
         vis.add(to, id);
-        Set<String> visSet = new LinkedHashSet<>(vis);
         int k = 0;
         for (int i = 0; i < order.size(); i++) {
             if (visSet.contains(order.get(i))) order.set(i, vis.get(k++));
@@ -118,6 +149,15 @@ final class Model {
             onlyTable = i;
         }
         return tables == 1 ? onlyTable : -1;
+    }
+
+    /** The tile the user picked for night mode when it is still there, else the name guess (-1: none). */
+    static int nightKeeper(List<String> names, List<String> ids, String chosenId) {
+        if (chosenId != null && !chosenId.isEmpty()) {
+            int i = ids.indexOf(chosenId);
+            if (i >= 0) return i;
+        }
+        return nightKeeper(names);
     }
 
     /** Night mode switches off lights and plain switches, but never heaters, AC, fans, curtains, locks, cameras, sensors or water. */

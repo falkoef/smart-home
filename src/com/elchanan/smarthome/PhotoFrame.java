@@ -53,6 +53,8 @@ final class PhotoFrame {
     static final String PREF_SECRET = "g_client_secret_enc";
     static final String PREF_REFRESH = "g_refresh_enc";
     static final String PREF_ACCOUNT_AT = "g_signed_in_at";
+    /** Scopes Google granted with the token (the user may uncheck one), as returned at sign-in and at every refresh. */
+    static final String PREF_SCOPES = "g_scopes";
     /** Shared album link (a capability URL: anyone with it sees the album), kept encrypted. */
     static final String PREF_ALBUM = "g_album_enc";
     static final String PREF_ALBUM_TITLE = "g_album_title";
@@ -134,10 +136,70 @@ final class PhotoFrame {
         d.delete();
     }
 
+    // ---------------- dates the photos were taken ----------------
+
+    /** File name to taken-at millis, one "name=millis" per line; in filesDir (not frame/, which is wiped per batch). */
+    private static final String DATES = "photo_dates.txt";
+    private static java.util.Map<String, Long> dateCache;
+
+    private static synchronized java.util.Map<String, Long> dates(Context c) {
+        if (dateCache != null) return dateCache;
+        java.util.Map<String, Long> m = new java.util.HashMap<>();
+        File f = new File(c.getFilesDir(), DATES);
+        try {
+            if (f.isFile()) {
+                for (String line : new String(java.nio.file.Files.readAllBytes(f.toPath()), "UTF-8").split("\n")) {
+                    int e = line.lastIndexOf('=');
+                    if (e > 0) m.put(line.substring(0, e), Long.parseLong(line.substring(e + 1).trim()));
+                }
+            }
+        } catch (Exception ignored) {
+            // damaged: carry on with what was read
+        }
+        dateCache = m;
+        return m;
+    }
+
+    /** When the photo was taken (ms), 0 when not known. */
+    static synchronized long takenAt(Context c, String name) {
+        Long t = dates(c).get(name);
+        return t == null ? 0 : t;
+    }
+
+    /** Remembers the dates ({@code name -> ms}, unknown = 0 is ignored) and forgets photos no longer in frame/. */
+    static synchronized void saveDates(Context c, java.util.Map<String, Long> fresh) {
+        java.util.Map<String, Long> m = dates(c);
+        for (java.util.Map.Entry<String, Long> e : fresh.entrySet()) if (e.getValue() > 0) m.put(e.getKey(), e.getValue());
+        String[] have = dir(c).list();
+        if (have != null) m.keySet().retainAll(Arrays.asList(have));
+        StringBuilder sb = new StringBuilder();
+        for (java.util.Map.Entry<String, Long> e : m.entrySet()) sb.append(e.getKey()).append('=').append(e.getValue()).append('\n');
+        try (FileOutputStream o = new FileOutputStream(new File(c.getFilesDir(), DATES))) {
+            o.write(sb.toString().getBytes("UTF-8"));
+        } catch (Exception ignored) {
+            // no dates this time: the photos show without one
+        }
+    }
+
     // ---------------- account ----------------
 
     static boolean signedIn(SharedPreferences prefs) {
         return !SecretStore.loadValue(prefs, PREF_REFRESH).isEmpty();
+    }
+
+    /** Granted scopes as stored; "" for a token from before they were recorded (it holds the Photos scope only). */
+    static String scopes(SharedPreferences prefs) {
+        return prefs.getString(PREF_SCOPES, "");
+    }
+
+    /** Photos access: a token without a recorded scope list is an old one, which was granted for Photos only. */
+    static boolean photosGranted(SharedPreferences prefs) {
+        String sc = scopes(prefs);
+        return sc.isEmpty() || SettingsBackup.hasScope(sc, SCOPE);
+    }
+
+    static boolean driveGranted(SharedPreferences prefs) {
+        return SettingsBackup.hasScope(scopes(prefs), SettingsBackup.DRIVE_SCOPE);
     }
 
     static boolean hasClient(SharedPreferences prefs) {
@@ -151,7 +213,8 @@ final class PhotoFrame {
             SecretStore.saveValue(prefs, PREF_REFRESH, "");
         } catch (Exception ignored) {
         }
-        prefs.edit().remove(PREF_ACCOUNT_AT).apply();
+        prefs.edit().remove(PREF_ACCOUNT_AT).remove(PREF_SCOPES).apply();
+        DriveBackup.forgetState(prefs);   // the backup guard is per account
         if (rt.isEmpty()) return;
         try {
             post("https://oauth2.googleapis.com/revoke", "token=" + enc(rt));
@@ -183,7 +246,7 @@ final class PhotoFrame {
                     server.setSoTimeout(10 * 60_000);
                     String redirect = "http://127.0.0.1:" + server.getLocalPort();
                     String url = AUTH_URL + "?client_id=" + enc(id) + "&redirect_uri=" + enc(redirect)
-                            + "&response_type=code&scope=" + enc(SCOPE) + "&access_type=offline"
+                            + "&response_type=code&scope=" + enc(SCOPE + " " + SettingsBackup.DRIVE_SCOPE) + "&include_granted_scopes=true&access_type=offline"
                             + "&prompt=" + enc("consent select_account") + "&state=" + enc(state)
                             + "&code_challenge=" + enc(challenge) + "&code_challenge_method=S256";
                     report("נפתח דפדפן. בוחרים חשבון Google ומאשרים גישה…", false, false);
@@ -195,10 +258,11 @@ final class PhotoFrame {
                     String rt = tok.optString("refresh_token", "");
                     if (rt.isEmpty()) throw new Msg("Google לא החזיר refresh token. נסו שוב.");
                     SecretStore.saveValue(prefs, PREF_REFRESH, rt);
-                    prefs.edit().putLong(PREF_ACCOUNT_AT, System.currentTimeMillis()).apply();
+                    prefs.edit().putLong(PREF_ACCOUNT_AT, System.currentTimeMillis())
+                            .putString(PREF_SCOPES, tok.optString("scope", "")).apply();
                 }
                 bringToFront.run();
-                report("מחובר ל-Google. עכשיו בוחרים תמונות.", false, true);
+                report("מחובר ל-Google.", false, true);
             } catch (Exception e) {
                 bringToFront.run();
                 report(describe(e), true, true);
@@ -254,31 +318,44 @@ final class PhotoFrame {
         return SecretStore.loadValue(prefs, PREF_ALBUM);
     }
 
-    /** In-memory copy of the history (it reaches thousands of names in a big album), loaded once. */
-    private static java.util.Set<String> shownCache;
+    /**
+     * The history files: one photo name per line, appended each time a photo goes on screen. Not in frame/.
+     * The album's history decides which photos the next batch brings; the history of photos picked by hand
+     * (a separate file, the names are different) only keeps the saver from starting over after every touch.
+     */
+    static final String ALBUM_LOG = "album_shown.txt", PICKED_LOG = "picked_shown.txt";
 
-    /** The history file: one photo name per line, appended each time a photo goes on screen. Not in frame/. */
-    private static File shownFile(Context c) {
-        return new File(c.getFilesDir(), "album_shown.txt");
+    /** In-memory copy of each history (it reaches thousands of names in a big album), loaded once. */
+    private static final java.util.Map<String, java.util.Set<String>> logCache = new java.util.HashMap<>();
+
+    /** The history that goes with the current source: the album when a link is set, else the picked photos. */
+    static String logFor(SharedPreferences prefs) {
+        return albumLink(prefs).isEmpty() ? PICKED_LOG : ALBUM_LOG;
     }
 
     /** The names of album photos already shown (since the last reset). The caller must not change it. */
     static synchronized java.util.Set<String> shown(Context c) {
-        if (shownCache != null) return shownCache;
-        shownCache = new java.util.HashSet<>();
-        File f = shownFile(c);
+        return shown(c, ALBUM_LOG);
+    }
+
+    private static synchronized java.util.Set<String> shown(Context c, String log) {
+        java.util.Set<String> cache = logCache.get(log);
+        if (cache != null) return cache;
+        cache = new java.util.HashSet<>();
+        logCache.put(log, cache);
+        File f = new File(c.getFilesDir(), log);
         try {
             if (f.isFile()) {
                 for (String line : new String(java.nio.file.Files.readAllBytes(f.toPath()), "UTF-8").split("\n")) {
-                    if (!line.isEmpty()) shownCache.add(line);
+                    if (!line.isEmpty()) cache.add(line);
                 }
-            } else {
+            } else if (log.equals(ALBUM_LOG)) {
                 // History kept in the preferences by earlier versions: move it to the file.
                 SharedPreferences prefs = c.getSharedPreferences("smarthome", Context.MODE_PRIVATE);
                 JSONArray a = new JSONArray(prefs.getString(PREF_ALBUM_SHOWN, "[]"));
                 StringBuilder sb = new StringBuilder();
                 for (int i = 0; i < a.length(); i++) {
-                    if (shownCache.add(a.getString(i))) sb.append(a.getString(i)).append('\n');
+                    if (cache.add(a.getString(i))) sb.append(a.getString(i)).append('\n');
                 }
                 if (sb.length() > 0) appendShown(f, sb.toString());
                 prefs.edit().remove(PREF_ALBUM_SHOWN).apply();
@@ -286,7 +363,7 @@ final class PhotoFrame {
         } catch (Exception ignored) {
             // damaged: carry on with what was read
         }
-        return shownCache;
+        return cache;
     }
 
     private static void appendShown(File f, String text) throws java.io.IOException {
@@ -296,31 +373,109 @@ final class PhotoFrame {
         }
     }
 
-    /** A copy of {@link #shown}, safe to read on another thread. */
+    /** A copy of the album's history, safe to read on another thread. */
     static synchronized java.util.Set<String> shownCopy(Context c) {
-        return new java.util.HashSet<>(shown(c));
+        return shownCopy(c, ALBUM_LOG);
     }
 
-    /** A photo has been put on screen: its name is written to the history file at once. Only album photos. */
+    static synchronized java.util.Set<String> shownCopy(Context c, String log) {
+        return new java.util.HashSet<>(shown(c, log));
+    }
+
+    /** A photo has been put on screen (or skipped for good): its name is written to the album's history at once. */
     static synchronized void markShown(Context c, String name) {
-        if (shown(c).add(name)) {
+        markShown(c, ALBUM_LOG, name);
+    }
+
+    static synchronized void markShown(Context c, String log, String name) {
+        if (shown(c, log).add(name)) {
             try {
-                appendShown(shownFile(c), name + "\n");
+                appendShown(new File(c.getFilesDir(), log), name + "\n");
             } catch (Exception ignored) {
                 // still counted in memory for this run
             }
         }
     }
 
-    /** Starts a new round: nothing counts as shown. */
-    static synchronized void clearShown(Context c) {
-        shownCache = new java.util.HashSet<>();
-        shownFile(c).delete();
+    /** Starts a new round: only {@code keep} counts as shown. */
+    static synchronized void resetShown(Context c, String log, java.util.Set<String> keep) {
+        logCache.put(log, new java.util.HashSet<>(keep));
+        File f = new File(c.getFilesDir(), log);
+        f.delete();
+        if (keep.isEmpty()) return;
+        StringBuilder sb = new StringBuilder();
+        for (String n : keep) sb.append(n).append('\n');
+        try {
+            appendShown(f, sb.toString());
+        } catch (Exception ignored) {
+            // still counted in memory for this run
+        }
     }
 
     /**
-     * Time for the next batch: an album is set, and either there are no photos here yet or every photo of the
-     * current batch has been shown. After a failed try, not again before {@link #ALBUM_RETRY_MS}; after a
+     * Saver, picked photos: once every photo has been shown a new round starts, and {@code current} (the photo
+     * on screen) stays counted, so it comes last in the new round instead of again at once.
+     */
+    static synchronized void markPicked(Context c, String current) {
+        markShown(c, PICKED_LOG, current);
+        java.util.Set<String> seen = shown(c, PICKED_LOG);
+        for (File f : photos(c)) if (!seen.contains(f.getName())) return;
+        resetShown(c, PICKED_LOG, java.util.Collections.singleton(current));
+    }
+
+    /**
+     * A photo the saver could not open (a damaged file): with an album it is deleted and counted as shown, or the
+     * batch would never count as used up and no new batch would come. A picked photo is only counted as shown
+     * (it cannot be downloaded again), so the round of picked photos still ends.
+     */
+    static synchronized void dropBroken(Context c, SharedPreferences prefs, File f) {
+        if (albumLink(prefs).isEmpty()) {
+            markShown(c, PICKED_LOG, f.getName());
+            return;
+        }
+        f.delete();
+        markShown(c, f.getName());
+    }
+
+    /** Download failures per photo name (this run): after {@link #MAX_FAILS} the photo is skipped for the round. */
+    private static final java.util.Map<String, Integer> failures = new java.util.HashMap<>();
+    static final int MAX_FAILS = 3;
+
+    /** Counts a failure; true when the photo has failed often enough to be skipped. */
+    private static synchronized boolean failedTooOften(String name) {
+        Integer n = failures.get(name);
+        n = n == null ? 1 : n + 1;
+        failures.put(name, n);
+        return n >= MAX_FAILS;
+    }
+
+    /** A photo that came down: its earlier failures no longer count. */
+    private static synchronized void forgetFailures(String name) {
+        failures.remove(name);
+    }
+
+    /**
+     * A new round of the album: the history is cleared (as are the failure counts), but the photos of the new
+     * batch the saver already showed while it was downloading stay counted. One step under the lock, so a photo
+     * marked meanwhile is not lost.
+     */
+    static synchronized void startNewRound(Context c, java.util.Set<String> before, java.util.Set<String> batch) {
+        resetShown(c, ALBUM_LOG, SharedAlbum.keptAfterReset(shown(c), before, batch));
+        failures.clear();
+    }
+
+    /** True if the bytes are a whole picture that Android can open, so a cut-off download is never kept. */
+    private static boolean opens(byte[] img) {
+        if (!SharedAlbum.isComplete(img)) return false;
+        android.graphics.BitmapFactory.Options o = new android.graphics.BitmapFactory.Options();
+        o.inJustDecodeBounds = true;
+        android.graphics.BitmapFactory.decodeByteArray(img, 0, img.length, o);
+        return o.outWidth > 0 && o.outHeight > 0;
+    }
+
+    /**
+     * Time for the next batch: an album is set, and either there are no photos here yet or the current batch is
+     * (nearly) used up, see {@link SharedAlbum#syncDue}. After a failed try, not again before {@link #ALBUM_RETRY_MS}; after a
      * good one at once, or the same batch would go round again until the wait is over.
      */
     static boolean albumSyncDue(Context c, SharedPreferences prefs) {
@@ -330,13 +485,12 @@ final class PhotoFrame {
         if (failed && System.currentTimeMillis() - tried < ALBUM_RETRY_MS) return false;
         if (albumLink(prefs).isEmpty()) return false;
         if (!prefs.getBoolean(PREF_VIDEO_SWEEP, false)) return true; // once after the update, see syncAlbum
+        if (!new File(c.getFilesDir(), DATES).isFile()) return true; // once after the update that added photo dates
         String[] names = dir(c).list((d, n) -> n.endsWith(".jpg"));
-        if (names == null || names.length == 0) return true;
+        List<String> onDisk = names == null ? new ArrayList<String>() : Arrays.asList(names);
         synchronized (PhotoFrame.class) {
-            java.util.Set<String> seen = shown(c);
-            for (String n : names) if (!seen.contains(n)) return false;
+            return SharedAlbum.syncDue(onDisk, shown(c));
         }
-        return true;
     }
 
     /**
@@ -377,21 +531,29 @@ final class PhotoFrame {
                 // thumbnail is a normal JPEG with a play button burned in, so the bytes cannot tell. Not sure
                 // (network error): a photo already on disk stays, a new one waits for the next sync.
                 List<String> chosen = new ArrayList<>();
+                List<String> noAnswer = new ArrayList<>(); // new photos Google did not answer for: counted below
+                boolean answered = false; // Google answered at least once: the network works
                 boolean unsure = false; // a photo kept without an answer: the old-video cleanup is not finished
                 for (String name : batch.chosen) {
                     boolean here = new File(dir, name).isFile();
                     try {
-                        if (isVideoUrl(byName.get(name).url)) {
+                        boolean video = isVideoUrl(byName.get(name).url);
+                        answered = true;
+                        if (video) {
                             new File(dir, name).delete();
                             skipped.add(name); // counted as shown below, or the round never ends
                             continue;
                         }
                     } catch (java.io.IOException e) {
-                        if (!here) continue; // no answer: not sure
+                        if (!here) { // no answer: not sure
+                            noAnswer.add(name);
+                            continue;
+                        }
                         unsure = true;
                     } catch (Exception e) {
                         // Google answered something unexpected (not a redirect or 404): trust the album page's own
                         // video marker, which already passed, so a changed answer never stops the photos coming.
+                        answered = true;
                     }
                     chosen.add(name);
                 }
@@ -402,25 +564,41 @@ final class PhotoFrame {
                 for (int i = 0; i < missing.size(); i++) {
                     report("מוריד תמונות חדשות… " + (i + 1) + " מתוך " + missing.size(), false, false);
                     SharedAlbum.Item it = missing.get(i);
-                    File part = new File(dir, SharedAlbum.fileName(it.id) + ".part");
+                    String name = SharedAlbum.fileName(it.id);
+                    File part = new File(dir, name + ".part");
                     try {
                         byte[] img = get(it.url + "=w" + side + "-h" + side, null);
+                        answered = true;
                         if (!SharedAlbum.isImage(img)) { // never keep anything but a picture (a video is not saved)
-                            skipped.add(SharedAlbum.fileName(it.id)); // counted as shown below, or the round never ends
+                            skipped.add(name); // counted as shown below, or the round never ends
+                            continue;
+                        }
+                        if (!opens(img)) { // cut off on the way: try again next time, but not for ever
+                            if (failedTooOften(name)) skipped.add(name);
                             continue;
                         }
                         try (FileOutputStream o = new FileOutputStream(part)) {
                             o.write(img);
+                            o.getFD().sync(); // whole on disk before it gets its name, even if the power goes now
                         }
-                        if (part.renameTo(new File(dir, SharedAlbum.fileName(it.id)))) got++;
+                        if (part.renameTo(new File(dir, name))) {
+                            got++;
+                            forgetFailures(name);
+                        }
                     } catch (Exception e) {
-                        part.delete(); // one photo failed: the next sync tries again
+                        part.delete(); // one photo failed: the next sync tries again, but not for ever
+                        if (e instanceof Http) answered = true;
+                        if (e instanceof Http && failedTooOften(name)) skipped.add(name);
+                        else if (!(e instanceof Http)) noAnswer.add(name);
                     }
                 }
+                // A photo that keeps failing while Google answers for others is skipped for the round (counted as
+                // shown), or a round whose last photos always fail would never end. When nothing answered (no
+                // network) nothing is counted: those photos simply wait.
+                if (answered) for (String name : noAnswer) if (failedTooOften(name)) skipped.add(name);
                 boolean haveAny = false;
                 for (String name : wanted) if (new File(dir, name).isFile()) haveAny = true;
-                if (!haveAny) { // nothing usable in the new batch: keep the old photos
-                    if (batch.reset) clearShown(app);
+                if (!haveAny) { // nothing usable in the new batch: keep the old photos (and their history)
                     for (String name : skipped) markShown(app, name);
                     throw new Msg("לא הצלחתי להוריד אף תמונה מהאלבום.");
                 }
@@ -429,10 +607,14 @@ final class PhotoFrame {
                 if (fs != null) for (File f : fs) {
                     if (!wanted.contains(f.getName()) && f.delete()) removed++;
                 }
+                java.util.Map<String, Long> taken = new java.util.HashMap<>();
+                for (String name : wanted) taken.put(name, byName.get(name).takenAt);
+                saveDates(app, taken);
                 if (!unsure) prefs.edit().putBoolean(PREF_VIDEO_SWEEP, true).apply(); // old video thumbnails are gone now
                 int now = count(app);
                 if (now == 0) throw new Msg("לא הצלחתי להוריד אף תמונה מהאלבום.");
-                if (batch.reset) clearShown(app);
+                // A new round: the history is cleared, but not the new photos the saver already showed meanwhile.
+                if (batch.reset) startNewRound(app, seenNow, wanted);
                 for (String name : skipped) markShown(app, name); // after a reset, so it is not wiped
                 prefs.edit().putString(PREF_ALBUM_TITLE, album.title)
                         .putLong(PREF_ALBUM_SYNCED, System.currentTimeMillis()).apply();
@@ -501,8 +683,9 @@ final class PhotoFrame {
             JSONArray items = o.getJSONArray("items");
             for (int i = 0; i < items.length(); i++) {
                 JSONArray it = items.getJSONArray(i);
-                a.items.add(new SharedAlbum.Item(it.getString(0), it.getString(1), 0, 0));
+                a.items.add(new SharedAlbum.Item(it.getString(0), it.getString(1), 0, 0, it.optLong(2, 0)));
             }
+            if (items.length() > 0 && items.getJSONArray(0).length() < 3) return null; // cache of an older version: no dates
             return a.items.isEmpty() ? null : a;
         } catch (Exception e) {
             return null;
@@ -512,7 +695,7 @@ final class PhotoFrame {
     private static void saveAlbumCache(Context c, String link, SharedAlbum.Album a) {
         try {
             JSONArray items = new JSONArray();
-            for (SharedAlbum.Item it : a.items) items.put(new JSONArray().put(it.id).put(it.url));
+            for (SharedAlbum.Item it : a.items) items.put(new JSONArray().put(it.id).put(it.url).put(it.takenAt));
             JSONObject o = new JSONObject().put("link", sha256(link)).put("title", a.title).put("total", a.total)
                     .put("partial", a.partial).put("items", items);
             try (FileOutputStream out = new FileOutputStream(albumCacheFile(c))) {
@@ -603,6 +786,7 @@ final class PhotoFrame {
             String session = null;
             String token = null;
             try {
+                if (!photosGranted(prefs)) throw new Msg("לא אושרה גישה ל-Google Photos. התחברו מחדש בהגדרות Google ואשרו גם את Photos.");
                 token = accessToken(prefs);
                 JSONObject s = new JSONObject(api("POST", "/sessions", token, "{}"));
                 session = s.getString("id");
@@ -627,6 +811,7 @@ final class PhotoFrame {
                 bringToFront.run();
 
                 List<String> urls = new ArrayList<>();
+                List<Long> times = new ArrayList<>();
                 String pageToken = null;
                 do {
                     String q = "/mediaItems?pageSize=100&sessionId=" + enc(session)
@@ -638,12 +823,17 @@ final class PhotoFrame {
                         JSONObject mf = it.optJSONObject("mediaFile");
                         if (!"PHOTO".equals(it.optString("type")) || mf == null || mf.optString("baseUrl").isEmpty()) continue;
                         urls.add(mf.getString("baseUrl"));
+                        times.add(parseTime(it.optString("createTime", "")));
                     }
                     pageToken = page.optString("nextPageToken", "");
                     if (pageToken.isEmpty()) pageToken = null;
                 } while (pageToken != null && urls.size() < MAX_PHOTOS);
                 if (urls.isEmpty()) throw new Msg("לא נבחרו תמונות (סרטונים לא נכללים).");
-                if (urls.size() > MAX_PHOTOS) urls = urls.subList(0, MAX_PHOTOS);
+                if (urls.size() > MAX_PHOTOS) {
+                    urls = urls.subList(0, MAX_PHOTOS);
+                    times = times.subList(0, MAX_PHOTOS);
+                }
+                java.util.Map<String, Long> taken = new java.util.HashMap<>();
 
                 File tmp = new File(app.getFilesDir(), DIR + ".new");
                 deleteDir(tmp);
@@ -656,6 +846,7 @@ final class PhotoFrame {
                         try (FileOutputStream o = new FileOutputStream(new File(tmp, String.format(java.util.Locale.US, "%04d.jpg", i)))) {
                             o.write(img);
                         }
+                        taken.put(String.format(java.util.Locale.US, "%04d.jpg", i), times.get(i));
                         ok++;
                     } catch (Exception e) {
                         if (e instanceof Http && ((Http) e).code == 401) token = accessToken(prefs);
@@ -668,6 +859,11 @@ final class PhotoFrame {
                 }
                 deleteDir(dir(app));
                 if (!tmp.renameTo(dir(app))) throw new Msg("לא הצלחתי לשמור את התמונות.");
+                resetShown(app, PICKED_LOG, new java.util.HashSet<String>()); // new photos (same file names)
+                synchronized (PhotoFrame.class) {
+                    dates(app).clear(); // same file names, other photos
+                }
+                saveDates(app, taken);
                 report("נשמרו " + ok + " תמונות לשומר המסך.", false, true);
             } catch (Exception e) {
                 bringToFront.run();
@@ -684,6 +880,18 @@ final class PhotoFrame {
         }, "google-pick").start();
     }
 
+    /** "2024-05-01T10:20:30Z" (RFC 3339, fraction ignored) to ms; 0 when it cannot be read. */
+    static long parseTime(String s) {
+        if (s == null || s.length() < 19) return 0;
+        try {
+            java.text.SimpleDateFormat f = new java.text.SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss", java.util.Locale.US);
+            f.setTimeZone(java.util.TimeZone.getTimeZone("UTC"));
+            return f.parse(s.substring(0, 19)).getTime();
+        } catch (Exception e) {
+            return 0;
+        }
+    }
+
     private static double seconds(String v, double fallback) {
         if (v == null || v.isEmpty()) return fallback;
         try {
@@ -693,18 +901,20 @@ final class PhotoFrame {
         }
     }
 
-    private static String accessToken(SharedPreferences prefs) throws Exception {
+    static String accessToken(SharedPreferences prefs) throws Exception {
         String id = prefs.getString(PREF_CLIENT_ID, ""), secret = SecretStore.loadValue(prefs, PREF_SECRET);
         String rt = SecretStore.loadValue(prefs, PREF_REFRESH);
         if (rt.isEmpty()) throw new Msg("צריך קודם להתחבר לחשבון Google.");
         try {
             JSONObject t = new JSONObject(post(TOKEN_URL, "client_id=" + enc(id) + "&client_secret=" + enc(secret)
                     + "&refresh_token=" + enc(rt) + "&grant_type=refresh_token"));
+            String granted = t.optString("scope", "");
+            if (!granted.isEmpty() && !granted.equals(scopes(prefs))) prefs.edit().putString(PREF_SCOPES, granted).apply();
             return t.getString("access_token");
         } catch (Http e) {
             if (e.body.contains("invalid_grant")) {
                 SecretStore.saveValue(prefs, PREF_REFRESH, "");
-                throw new Msg("החיבור ל-Google פג (באפליקציה במצב Testing זה קורה אחרי 7 ימים). צריך להתחבר שוב.");
+                throw new Msg("החיבור ל-Google פג (באפליקציה במצב Testing זה קורה אחרי 7 ימים). צריך להתחבר שוב בהגדרות Google.");
             }
             throw e;
         }

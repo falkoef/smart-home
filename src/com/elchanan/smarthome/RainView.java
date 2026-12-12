@@ -82,9 +82,10 @@ final class RainView extends View {
         if (w == 0 || h == 0) return;
         float d = getResources().getDisplayMetrics().density;
         float t = running ? (System.nanoTime() - start) / 1e9f : 0f;
-        paint.setStrokeWidth(2 * d * Math.max(scale, 0.6f));
+        paint.setStrokeWidth(1.5f * d * Math.max(scale, 0.6f));
         paint.setStrokeCap(Paint.Cap.ROUND);
-        paint.setColor(0x73AADCFF);
+        // Faint on purpose: the streaks sit behind the text of the card, and must not fight it for attention.
+        paint.setColor(scale < 1f ? 0x33AADCFF : 0x40AADCFF);
         float slant = 0.21f; // ~12 degrees
         for (int i = 0; i < DROPS; i++) {
             float travel = h + 60 * d * scale;

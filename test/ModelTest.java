@@ -9,6 +9,12 @@ import org.json.*;
 public class ModelTest {
     static int failed;
 
+    static Object fld(Object o, String name) throws Exception {
+        java.lang.reflect.Field f = o.getClass().getDeclaredField(name);
+        f.setAccessible(true);
+        return f.get(o);
+    }
+
     static void check(boolean ok, String what) {
         System.out.println((ok ? "ok   " : "FAIL ") + what);
         if (!ok) failed++;
@@ -19,6 +25,13 @@ public class ModelTest {
         Method m = c.getDeclaredMethod(name, types);
         m.setAccessible(true);
         return m.invoke(null, args);
+    }
+
+    static long atTa(int y, int m0, int d, int h, int mi) {
+        Calendar c = Calendar.getInstance(TimeZone.getTimeZone("Asia/Jerusalem"));
+        c.clear();
+        c.set(y, m0, d, h, mi, 0);
+        return c.getTimeInMillis();
     }
 
     static long at(int y, int m0, int d, int h, int mi) {
@@ -83,6 +96,36 @@ public class ModelTest {
         fri.set(2026, 11, 13, 12, 0, 0);
         check(call("Shabbat", "endLabel", new Class[]{long.class}, fri.getTimeInMillis()) == null, "no label on Sunday");
 
+        // Candle lighting (20 min before sunset) vs Hebcal Tel Aviv; yom tov wording.
+        TimeZone jlm = TimeZone.getTimeZone("Asia/Jerusalem");
+        Object[][] cl = {{2026, 11, 11, "כניסת שבת", "16:16"}, {2027, 3, 21, "כניסת החג", "18:54"},
+                {2027, 5, 10, "כניסת החג", "19:26"}, {2027, 5, 11, "כניסת שבת", "19:27"}};
+        for (Object[] e : cl) {
+            Calendar day = Calendar.getInstance(jlm);
+            day.clear(); day.set((Integer) e[0], (Integer) e[1], (Integer) e[2], 9, 0, 0);
+            String t = String.valueOf(call("Shabbat", "text", lt, day.getTimeInMillis()));
+            check(t.startsWith((String) e[3]) && t.contains((String) e[4]) && t.contains("שקיעה"),
+                    "erev text " + e[0] + "-" + e[1] + "-" + e[2] + ": " + t);
+            day.set((Integer) e[0], (Integer) e[1], (Integer) e[2], 23, 0, 0);
+            check(call("Shabbat", "text", lt, day.getTimeInMillis()) == null, "erev text gone long after sunset");
+            long sun = (Long) call("Shabbat", "timeMs", new Class[]{int.class, int.class, int.class, double.class}, e[0], e[1], e[2], 90.833);
+            check(call("Shabbat", "text", lt, sun + 20 * 60_000L) != null, "erev text still up 20 min after sunset");
+            check(call("Shabbat", "text", lt, sun + 31 * 60_000L) == null, "erev text gone 31 min after sunset");
+        }
+        Calendar yt = Calendar.getInstance(jlm);
+        yt.clear(); yt.set(2027, 3, 22, 9, 0, 0);   // Thu: first day of Pesach, last rest day of the run
+        check(String.valueOf(call("Shabbat", "text", lt, yt.getTimeInMillis())).startsWith("צאת החג "), "chag end on Pesach day");
+        yt.set(2027, 3, 24, 9, 0, 0);               // Sat
+        check(String.valueOf(call("Shabbat", "text", lt, yt.getTimeInMillis())).startsWith("צאת השבת "), "Saturday end");
+        yt.set(2027, 5, 11, 9, 0, 0);               // Fri yom tov: lighting for Shabbat, no end
+        check(String.valueOf(call("Shabbat", "text", lt, yt.getTimeInMillis())).startsWith("כניסת שבת"), "yom tov on Friday: Shabbat entry");
+        yt.set(2026, 8, 12, 9, 0, 0);               // Sat before Rosh Hashana Sunday: lit from existing flame
+        check(call("Shabbat", "text", lt, yt.getTimeInMillis()) == null, "Shabbat into yom tov: nothing");
+        yt.set(2026, 8, 13, 9, 0, 0);               // Rosh Hashana Sunday, next day Monday not rest
+        check(String.valueOf(call("Shabbat", "text", lt, yt.getTimeInMillis())).startsWith("צאת החג "), "Rosh Hashana end");
+        yt.set(2026, 11, 13, 9, 0, 0);
+        check(call("Shabbat", "text", lt, yt.getTimeInMillis()) == null, "plain Sunday: nothing");
+
         Device kitchen = dev("k1", "מתגים מטבח", "kg", true, "switch_1", "switch_2", "countdown_1");
         Device plug = dev("p1", "שעון שבת", "cz", true, "switch_1");
         Device bath = dev("b1", "מתגים אמבטיה", "kg", false, "switch_1", "switch_2", "switch_3");
@@ -135,11 +178,71 @@ public class ModelTest {
         String f = "{\"current\":{\"temperature_2m\":14.2,\"relative_humidity_2m\":63,\"weather_code\":3},"
                 + "\"daily\":{\"time\":[\"2026-12-05\",\"2026-12-06\",\"2026-12-07\",\"2026-12-08\",\"2026-12-09\",\"2026-12-10\"],"
                 + "\"weather_code\":[3,61,0,95,71,45],\"temperature_2m_max\":[18,17,19,16,12,13],\"temperature_2m_min\":[9,10,8,7,3,4]}}";
+        StringBuilder ht = new StringBuilder(), hcd = new StringBuilder(), htp = new StringBuilder();
+        for (int i = 0; i < 48; i++) {
+            String sep = i == 0 ? "" : ",";
+            ht.append(sep).append("\"2026-12-").append(i < 24 ? "08" : "09").append(String.format("T%02d:00", i % 24)).append("\"");
+            hcd.append(sep).append(i % 5); htp.append(sep).append(10 + i);
+        }
+        String fb = f.replace("\"current\":{", "\"current\":{\"time\":\"2026-12-08T14:15\",");
+        String fh = fb.substring(0, fb.length() - 1)
+                + ",\"hourly\":{\"time\":[" + ht + "],\"weather_code\":[" + hcd + "],\"temperature_2m\":[" + htp + "]}}";
+        Object hrep = call("Weather", "parseForecast", new Class[]{String.class}, fh);
+        Object[] hrs = (Object[]) fld(hrep, "hours");
+        check(hrs.length == 24 && "2026-12-08T14:00".equals(fld(hrs[0], "time")), "24 hours start at the current hour");
+        check(((Integer) fld(hrs[0], "rain")) == -1, "missing rain % -> -1");
+        Object hrt = call("Weather", "fromJson", new Class[]{String.class}, call("Weather", "toJson",
+                new Class[]{Class.forName("com.elchanan.smarthome.Weather$Report")}, hrep));
+        check(((Object[]) fld(hrt, "hours")).length == 24, "hours survive toJson/fromJson");
+        // MET Norway (compact answer: UTC steps, hourly then 6-hourly; local time zone Asia/Jerusalem = UTC+2 in December)
+        {
+            java.text.SimpleDateFormat utc = new java.text.SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss'Z'", java.util.Locale.ROOT);
+            utc.setTimeZone(TimeZone.getTimeZone("UTC"));
+            long mT0 = atTa(2026, 11, 8, 12, 0);   // 10:00Z
+            StringBuilder ts = new StringBuilder();
+            long at = mT0;
+            for (int i = 0; i < 80; i++) {
+                int utcHour = (10 + (i < 60 ? i : 60 + (i - 60) * 6)) % 24;
+                String sym = i == 2 ? "heavyrain_day" : i == 24 ? "lightsnow_day" : (utcHour + 2) % 24 >= 6 && (utcHour + 2) % 24 < 19 ? "clearsky_day" : "partlycloudy_night";
+                ts.append(i == 0 ? "" : ",").append("{\"time\":\"").append(utc.format(new java.util.Date(at))).append("\",\"data\":{\"instant\":{\"details\":{")
+                  .append("\"air_temperature\":").append(10 + i % 10).append(",\"relative_humidity\":").append(60 + i % 3).append("}}");
+                if (i < 60) ts.append(",\"next_1_hours\":{\"summary\":{\"symbol_code\":\"").append(sym).append("\"},\"details\":{\"precipitation_amount\":0.0}}");
+                ts.append(",\"next_6_hours\":{\"summary\":{\"symbol_code\":\"cloudy\"},\"details\":{");
+                ts.append(i == 2 ? "\"air_temperature_max\":25.0" : i == 8 ? "\"air_temperature_min\":5.0" : "\"precipitation_amount\":0.0").append("}}}}");
+                at += (i < 59 ? 1 : 6) * 3600_000L;
+            }
+            String mj = "{\"type\":\"Feature\",\"properties\":{\"meta\":{},\"timeseries\":[" + ts + "]}}";
+            TimeZone il = TimeZone.getTimeZone("Asia/Jerusalem");
+            long nowM = atTa(2026, 11, 8, 14, 20);
+            Class<?>[] mt = {String.class, TimeZone.class, long.class};
+            Object mr = call("MetNo", "parse", mt, mj, il, nowM);
+            check("metno".equals(fld(mr, "source")), "metno: source");
+            check(Math.abs((Double) fld(mr, "temp") - 12) < 1e-9 && (Integer) fld(mr, "humidity") == 62 && (Integer) fld(mr, "code") == 65, "metno: current = the step of the current hour (temp, humidity, code)");
+            Object[] mh = (Object[]) fld(mr, "hours");
+            check(mh.length == 24 && "2026-12-08T14:00".equals(fld(mh[0], "time")), "metno: 24 hours from the current local hour");
+            check("2026-12-09T00:00".equals(fld(mh[10], "time")), "metno: UTC 22:00 is local midnight of the next day");
+            check((Boolean) fld(mh[0], "day") && !(Boolean) fld(mh[6], "day"), "metno: day/night from the symbol suffix");
+            check((Integer) fld(mh[0], "rain") == -1, "metno: no probability in the answer -> -1");
+            Object[] md = (Object[]) fld(mr, "days");
+            check(md.length == 5 && "2026-12-08".equals(fld(md[0], "date")) && "2026-12-09".equals(fld(md[1], "date")), "metno: 5 days by local date");
+            check((Double) fld(md[0], "max") == 25.0 && (Double) fld(md[0], "min") == 5.0, "metno: today's high/low use the 6-hour summary");
+            check((Integer) fld(md[0], "code") == 65 && (Integer) fld(md[1], "code") == 73, "metno: day code from the step nearest local noon");
+            boolean empty = false;
+            try { call("MetNo", "parse", mt, "{\"properties\":{\"timeseries\":[]}}", il, nowM); } catch (Exception e) { empty = true; }
+            check(empty, "metno: an answer without steps is an error");
+            String[][] sm = {{"clearsky_day", "0"}, {"fair_night", "1"}, {"partlycloudy_polartwilight", "2"}, {"cloudy", "3"}, {"fog", "45"},
+                    {"lightrainshowers_day", "61"}, {"heavyrain", "65"}, {"sleet", "73"}, {"lightsnow", "73"}, {"heavyrainandthunder", "95"}, {"lightssleetshowersandthunder_day", "95"}, {"", "2"}};
+            for (String[] m : sm) check(Integer.parseInt(m[1]) == (Integer) call("MetNo", "wmo", new Class[]{String.class}, m[0]), "metno symbol " + m[0] + " -> " + m[1]);
+            Object mjson = call("Weather", "fromJson", new Class[]{String.class}, call("Weather", "toJson",
+                    new Class[]{Class.forName("com.elchanan.smarthome.Weather$Report")}, mr));
+            check("metno".equals(fld(mjson, "source")), "the source survives toJson/fromJson");
+        }
         Object rep = call("Weather", "parseForecast", new Class[]{String.class}, f);
         check(rep != null, "forecast parses");
         Object rt = call("Weather", "fromJson", new Class[]{String.class}, call("Weather", "toJson",
                 new Class[]{Class.forName("com.elchanan.smarthome.Weather$Report")}, rep));
         check(rt != null, "weather report survives toJson/fromJson");
+        check(((Object[]) fld(rt, "hours")).length == 0, "old cached weather (no hours) parses");
 
         check(((Integer) call("Weather", "parseAqi", new Class[]{String.class}, "{\"current\":{\"european_aqi\":42.4,\"pm2_5\":9}}")) == 42, "aqi parses");
         check(((Integer) call("Weather", "parseAqi", new Class[]{String.class}, "{\"current\":{\"european_aqi\":null}}")) == -1, "null aqi -> -1");
@@ -163,6 +266,13 @@ public class ModelTest {
         boolean dm = (Boolean) call("Model", "moveTo", new Class[]{List.class, List.class, String.class, String.class}, dOrder, dVis, "d", "a");
         check(dm && dOrder.equals(Arrays.asList("d", "off", "a", "b", "c")), "moveTo to the front keeps hidden slot: " + dOrder);
         dOrder = new ArrayList<>(Arrays.asList("a", "off", "b", "c", "d"));
+        List<String> dupOrder = new ArrayList<>(Arrays.asList("w:clock", "w:weather", "t:1", "w:weather", "q:quick"));
+        boolean dupOk = (Boolean) call("Model", "moveTo", new Class[]{List.class, List.class, String.class, String.class},
+                dupOrder, Arrays.asList("w:clock", "w:weather", "t:1", "q:quick"), "w:clock", "t:1");
+        check(dupOk && dupOrder.equals(Arrays.asList("w:weather", "t:1", "w:clock", "q:quick")), "moveTo with a repeated saved id: no crash, one copy: " + dupOrder);
+        List<String> dupOrder2 = new ArrayList<>(Arrays.asList("a", "b", "c"));
+        call("Model", "moveTo", new Class[]{List.class, List.class, String.class, String.class}, dupOrder2, Arrays.asList("a", "b", "b", "c"), "c", "a");
+        check(dupOrder2.equals(Arrays.asList("c", "a", "b")), "moveTo with a repeated visible id: " + dupOrder2);
         call("Model", "moveTo", new Class[]{List.class, List.class, String.class, String.class}, dOrder, dVis, "a", "c");
         check(dOrder.equals(Arrays.asList("b", "off", "c", "a", "d")), "moveTo forward: " + dOrder);
         check(!(Boolean) call("Model", "moveTo", new Class[]{List.class, List.class, String.class, String.class},
@@ -185,6 +295,12 @@ public class ModelTest {
         check((Integer) call("Model", "nightKeeper", nk, Arrays.asList("סלון", "שולחן אוכל")) == 1, "nightKeeper single table");
         check((Integer) call("Model", "nightKeeper", nk, Arrays.asList("שולחן א", "שולחן ב")) == -1, "nightKeeper ambiguous -> none");
         check((Integer) call("Model", "nightKeeper", nk, Arrays.asList("סלון", "מטבח")) == -1, "nightKeeper no table -> none");
+        Class<?>[] nk3 = {List.class, List.class, String.class};
+        List<String> nn = Arrays.asList("סלון", "מטבח", "שולחן מטבח"), ni = Arrays.asList("a", "b", "c");
+        check((Integer) call("Model", "nightKeeper", nk3, nn, ni, "a") == 0, "nightKeeper chosen id wins over name guess");
+        check((Integer) call("Model", "nightKeeper", nk3, nn, ni, "") == 2, "nightKeeper empty choice -> name guess");
+        check((Integer) call("Model", "nightKeeper", nk3, nn, ni, "gone") == 2, "nightKeeper missing id -> name guess");
+        check((Integer) call("Model", "nightKeeper", nk3, Arrays.asList("סלון", "מטבח"), Arrays.asList("a", "b"), "gone") == -1, "nightKeeper missing id and no name -> none");
 
         check((Boolean) call("Model", "nightSwitchable", new Class[]{String.class}, "bulb")
                 && !(Boolean) call("Model", "nightSwitchable", new Class[]{String.class}, "heater")
@@ -261,6 +377,10 @@ public class ModelTest {
         check(items.size() == 2 && "AF1QipAAA_1".equals(fId.get(items.get(0))) && "https://lh3.googleusercontent.com/pw/BBB".equals(fUrl.get(items.get(1))),
                 "shared album: photos parsed, foreign hosts dropped");
         check("טיול \"צפון\"".equals(fTitle.get(album)), "shared album: title");
+        Field fTaken = items.get(0).getClass().getDeclaredField("takenAt");
+        fTaken.setAccessible(true);
+        check((Long) fTaken.get(items.get(0)) == 1700000000000L && (Long) fTaken.get(items.get(1)) == 1700000001000L,
+                "shared album: the taken-at time of each photo");
         check(albumParse.invoke(null, "<html>Not found</html>") == null && albumParse.invoke(null, "key: 'ds:1', data:{bad") == null,
                 "shared album: unreadable page gives null (keep the old photos)");
         Class<?>[] S = {String.class};
@@ -347,6 +467,53 @@ public class ModelTest {
         check(((List<?>) fChosen.get(b4)).size() == 20 && (Boolean) fReset.get(b4), "album batch: all shown, a new round starts");
         Object b5 = pick.invoke(null, Arrays.asList("a.jpg", "b.jpg", "a.jpg"), new HashSet<String>(), new HashSet<String>(), 20, new Random(5));
         check(((List<?>) fChosen.get(b5)).size() == 2 && !(Boolean) fReset.get(b5), "album batch: small album, no duplicates");
+
+        // A new round does not open with the batch that just ended (the photos still on disk).
+        Set<String> lastBatch = new HashSet<>(albumNames.subList(0, 20));
+        for (int r = 0; r < 10; r++) {
+            Object br = pick.invoke(null, albumNames, new HashSet<>(albumNames), lastBatch, 20, new Random(r));
+            List<String> cr = (List<String>) fChosen.get(br);
+            check((Boolean) fReset.get(br) && cr.size() == 20 && Collections.disjoint(cr, lastBatch),
+                    "album batch: new round without the batch just shown (seed " + r + ")");
+        }
+        Object bs = pick.invoke(null, albumNames.subList(0, 25), new HashSet<>(albumNames.subList(0, 25)), lastBatch, 20, new Random(1));
+        List<String> cs = (List<String>) fChosen.get(bs);
+        check(cs.size() == 20 && cs.containsAll(albumNames.subList(20, 25)),
+                "album batch: small album, new round fills up with the last batch only after the others");
+
+        // When the next batch is due: used up, or only a few waiting with shown ones to replace.
+        Method due = sa.getDeclaredMethod("syncDue", Collection.class, Set.class);
+        due.setAccessible(true);
+        List<String> d20 = albumNames.subList(0, 20);
+        check((Boolean) due.invoke(null, new ArrayList<String>(), new HashSet<String>()), "sync due: no photos");
+        check(!(Boolean) due.invoke(null, d20, new HashSet<String>()), "sync not due: nothing shown yet");
+        check(!(Boolean) due.invoke(null, d20, new HashSet<>(d20.subList(0, 15))), "sync not due: 5 still waiting");
+        check((Boolean) due.invoke(null, d20, new HashSet<>(d20.subList(0, 16))), "sync due: only 4 waiting (prefetch)");
+        check((Boolean) due.invoke(null, d20, new HashSet<>(d20)), "sync due: all shown");
+        check(!(Boolean) due.invoke(null, d20.subList(0, 3), new HashSet<String>()),
+                "sync not due: a few left at the album's end, none shown (no sync loop)");
+        check((Boolean) due.invoke(null, d20.subList(0, 3), new HashSet<>(d20.subList(0, 1))),
+                "sync due: album's end, a shown one to replace");
+
+        // After a reset, the new photos shown during the download stay counted; the old batch does not.
+        Method kept = sa.getDeclaredMethod("keptAfterReset", Set.class, Set.class, Set.class);
+        kept.setAccessible(true);
+        Set<String> shownBefore = new HashSet<>(Arrays.asList("old1", "old2"));
+        Set<String> now = new HashSet<>(Arrays.asList("old1", "old2", "new1", "gone"));
+        check(kept.invoke(null, now, shownBefore, new HashSet<>(Arrays.asList("new1", "new2"))).equals(new HashSet<>(Arrays.asList("new1"))),
+                "reset: keeps only new-batch photos shown during the download");
+
+        // A cut-off download is not a whole picture.
+        Method whole = sa.getDeclaredMethod("isComplete", byte[].class);
+        whole.setAccessible(true);
+        byte[] wjpg = new byte[200];
+        wjpg[0] = (byte) 0xFF; wjpg[1] = (byte) 0xD8; wjpg[198] = (byte) 0xFF; wjpg[199] = (byte) 0xD9;
+        check((Boolean) whole.invoke(null, (Object) wjpg), "whole picture: JPEG with its end marker");
+        check(!(Boolean) whole.invoke(null, (Object) Arrays.copyOf(wjpg, 150)), "whole picture: cut-off JPEG refused");
+        byte[] webp = new byte[40];
+        webp[0] = 'R'; webp[1] = 'I'; webp[2] = 'F'; webp[3] = 'F'; webp[4] = 32; webp[8] = 'W'; webp[9] = 'E'; webp[10] = 'B'; webp[11] = 'P';
+        check((Boolean) whole.invoke(null, (Object) webp) && !(Boolean) whole.invoke(null, (Object) Arrays.copyOf(webp, 30)),
+                "whole picture: WebP as long as its header says");
 
         Method po1 = sa.getDeclaredMethod("playOrder", List.class, Set.class, String.class, Random.class);
         po1.setAccessible(true);
@@ -542,6 +709,164 @@ public class ModelTest {
             check(HolidayCopies.parseCopies(HolidayCopies.copiesJson(r1.created)).size() == 2
                     && HolidayCopies.parseAutos(HolidayCopies.autosJson(autos)).get(0).id.equals("s1"), "copies: prefs JSON round-trips");
             check(HolidayCopies.nextHoliday("20270415", 14) != null && HolidayCopies.nextHoliday("20270501", 14) == null, "copies: next holiday within a window");
+
+            // firings are stored with the copy; copies saved by an older version (no key) still load
+            check(r1.created.get(0).firings.equals(java.util.Arrays.asList("20270421 16:30")) && !r1.created.get(1).firings.isEmpty(),
+                    "copies: a created copy knows when it fires");
+            check(HolidayCopies.parseCopies(HolidayCopies.copiesJson(r1.created)).get(0).firings.equals(r1.created.get(0).firings), "copies: firings round-trip in prefs");
+            java.util.List<HolidayCopies.Copy> old = HolidayCopies.parseCopies("[{\"homeId\":1,\"id\":\"x\",\"name\":\"n\",\"sourceId\":\"s1\",\"seg\":\"20270422\",\"lastDay\":\"20270422\"}]");
+            check(old.size() == 1 && old.get(0).firings.isEmpty() && "20270422".equals(old.get(0).lastDay), "copies: a copy saved before firings existed still loads");
+
+            // dry run: same choices as the sync, writes nothing
+            int storeBefore = store.size();
+            HolidayCopies.Preview pv = HolidayCopies.preview(cloud, autos, new java.util.ArrayList<HolidayCopies.Copy>(), "20270415", 14);
+            check(store.size() == storeBefore && pv.error == null && pv.items.size() == 2 && pv.firingCount() == 2 && pv.existing == 0, "preview: lists the copies, creates nothing");
+            HolidayCopies.Result rs = HolidayCopies.sync(cloud, autos, new java.util.ArrayList<HolidayCopies.Copy>(), "20270415", 14);
+            java.util.List<String> sf = new java.util.ArrayList<>(), pf = new java.util.ArrayList<>();
+            for (HolidayCopies.Copy c : rs.created) sf.addAll(c.firings);
+            for (HolidayCopies.Item i : pv.items) pf.addAll(i.firings);
+            check(sf.equals(pf), "preview: shows exactly the firings the sync creates");
+            HolidayCopies.Preview pv2 = HolidayCopies.preview(cloud, autos, rs.created, "20270416", 14);
+            check(pv2.items.isEmpty() && pv2.existing == 2 && pv2.toDelete == 0, "preview: existing copies are not planned again");
+            HolidayCopies.Preview pv3 = HolidayCopies.preview(cloud, autos, rs.created, "20270429", 14);
+            check(pv3.toDelete == 2, "preview: finished copies are counted for deletion");
+            mode[0] = "";
+            store.get("s1").put("enabled", false);
+            HolidayCopies.Preview pv4 = HolidayCopies.preview(cloud, autos, new java.util.ArrayList<HolidayCopies.Copy>(), "20270415", 14);
+            check(pv4.firingCount() == 0 && "כבויה".equals(pv4.items.get(0).skip), "preview: a disabled automation creates nothing and says why");
+            store.get("s1").put("enabled", true);
+
+            // the button text
+            java.util.List<HolidayCopies.Copy> none = new java.util.ArrayList<>();
+            check(HolidayCopies.pill("20270301", false, false, "", none).text.contains("הגדרה"), "pill: not set up");
+            check(HolidayCopies.pill("20270301", true, true, "", none).warn, "pill: a failed run is a warning");
+            check(HolidayCopies.pill("20270301", true, false, "", none).text.contains("אין חג קרוב"), "pill: no holiday near");
+            HolidayCopies.Pill far = HolidayCopies.pill("20270405", true, false, "", none);
+            check(far.text.contains("בעוד 17 ימים") && far.text.contains("עותקים בעוד 3"), "pill: copies are made 14 days ahead");
+            check(HolidayCopies.pill("20270415", true, false, "", none).text.contains("ממתין ליצירה"), "pill: in the window, not synced yet");
+            check(HolidayCopies.pill("20270415", true, false, "20270422", none).text.contains("מוכן ✓"), "pill: ready with no copies (a holiday that needs none) is still ready");
+            check(HolidayCopies.pill("20270415", true, false, "20270422", rs.created).text.contains("מוכן ✓"), "pill: ready with copies");
+            check(HolidayCopies.pill("20270423", true, false, "20270422,20270428", none).text.contains("מוכן ✓"), "pill: Shabbat between two holidays, the second was covered by the same sync");
+            check("20270422,20270428".equals(HolidayCopies.readyKeys("20270415")) && HolidayCopies.isReady("20270422,20270428", "20270428") && !HolidayCopies.isReady("", "20270428"), "pill: ready keys cover every holiday in the window");
+            check(HolidayCopies.pill("20270415", true, false, "20260912", none).text.contains("ממתין"), "pill: an old ready mark for another holiday does not count");
+
+            // dates and the picker's support check
+            check("יום ב׳ 14.12".equals(YomTov.dateLabel("20261214")) && "יום ה׳ 22.4, 16:30".equals(YomTov.firingLabel("20270422 16:30")), "labels: weekday and date, firing with time");
+            check(HolidayMode.supportReason(new JSONObject("{\"name\":\"x\"}")) == null, "support: a list entry without conditions is not judged");
+            check(HolidayMode.supportReason(new JSONObject("{\"conditions\":[{\"entity_type\":6,\"display\":{\"loops\":\"0000010\"}}]}")) == null, "support: Friday/Saturday timers are supported");
+            check(HolidayMode.supportReason(new JSONObject("{\"conditions\":[{\"entity_type\":6,\"display\":{\"loops\":\"1111100\"}}]}")) != null, "support: weekday-only timer is not");
+            check(HolidayMode.supportReason(new JSONObject("{\"conditions\":[{\"entity_type\":1,\"display\":{}}]}")) != null, "support: a device condition is not");
+        }
+
+        // ---- holiday greeting for the screen saver ----
+        {
+            boolean all = true;
+            java.lang.reflect.Field tf = YomTov.class.getDeclaredField("TABLE");
+            tf.setAccessible(true);
+            int rows = 0;
+            for (String row : (String[]) tf.get(null)) {
+                String d = row.substring(0, 8);
+                if (HolidayGreeting.forDate(Integer.parseInt(d.substring(0, 4)), Integer.parseInt(d.substring(4, 6)), Integer.parseInt(d.substring(6))) == null) {
+                    all = false;
+                    System.out.println("  no greeting for yomtov " + row);
+                }
+                rows++;
+            }
+            check(all && rows > 100, "greeting: every yomtov day in the table is a holiday day (" + rows + " days, 2026-2045)");
+            HolidayGreeting.Result h3 = HolidayGreeting.forDate(2026, 12, 7);
+            check(h3 != null && "יום שלישי של חנוכה".equals(h3.title) && "חנוכה שמח".equals(h3.wish) && h3.candles == 3, "greeting: 7.12.2026 is the third day of Hanukkah");
+            HolidayGreeting.Result s3 = HolidayGreeting.forDate(2026, 9, 28);
+            check(s3 != null && "יום שלישי של סוכות".equals(s3.title) && "חג סוכות שמח".equals(s3.wish), "greeting: 28.9.2026 is the third day of Sukkot");
+            check(HolidayGreeting.forDate(2026, 12, 4) == null && HolidayGreeting.forDate(2026, 12, 13) == null && HolidayGreeting.forDate(2026, 12, 5).candles == 1
+                    && HolidayGreeting.forDate(2026, 12, 12).candles == 8, "greeting: Hanukkah 2026 runs 5-12 December");
+            check("פורים שמח".equals(HolidayGreeting.forDate(2027, 3, 23).wish) && "פורים שמח".equals(HolidayGreeting.forDate(2026, 3, 3).wish)
+                    && HolidayGreeting.forDate(2027, 2, 21) == null, "greeting: Purim in a leap year (2027, Adar II) and not (2026); not on Adar I");
+            check("יום שביעי של פסח".equals(HolidayGreeting.forDate(2027, 4, 28).title) && "חג שבועות שמח".equals(HolidayGreeting.forDate(2027, 6, 11).wish),
+                    "greeting: Pesach seventh day, Shavuot");
+            check("יום שלישי של חנוכה, חנוכה שמח".equals(h3.text()) && h3.icon == HolidayGreeting.MENORAH && s3.icon == HolidayGreeting.SUKKAH
+                    && HolidayGreeting.forDate(2027, 4, 24).icon == HolidayGreeting.MATZAH, "greeting: one-line text and the icon of each holiday");
+            // Yom Haatzmaut: 5 Iyar, moved to Thursday when it falls on Fri/Sat, to Tuesday when on Monday.
+            String indep = "";
+            for (int y : new int[]{2026, 2027, 2028, 2029}) {
+                Calendar c = Calendar.getInstance();
+                c.clear();
+                c.set(y, Calendar.APRIL, 1);
+                for (int i = 0; i < 60; i++, c.add(Calendar.DAY_OF_MONTH, 1)) {
+                    HolidayGreeting.Result r = HolidayGreeting.forTime(c.getTimeInMillis());
+                    if (r != null && r.icon == HolidayGreeting.FLAG) indep += c.get(Calendar.DAY_OF_MONTH) + "." + (c.get(Calendar.MONTH) + 1) + " ";
+                }
+            }
+            check("22.4 12.5 2.5 19.4 ".equals(indep), "greeting: Yom Haatzmaut 2026-2029 incl. the Monday and Friday moves (" + indep.trim() + ")");
+            // Invariant 2026-2045: the flag day is Wed 5 Iyar, Tue 6 Iyar, or Thu 3/4 Iyar; exactly one day a year.
+            boolean indepOk = true;
+            for (int y = 2026; y <= 2045; y++) {
+                Calendar c = Calendar.getInstance();
+                c.clear();
+                c.set(y, Calendar.APRIL, 1);
+                int count = 0;
+                for (int i = 0; i < 60; i++, c.add(Calendar.DAY_OF_MONTH, 1)) {
+                    HolidayGreeting.Result r = HolidayGreeting.forTime(c.getTimeInMillis());
+                    if (r == null || r.icon != HolidayGreeting.FLAG) continue;
+                    count++;
+                    int hd = HolidayGreeting.hebrew(c.get(Calendar.YEAR), c.get(Calendar.MONTH) + 1, c.get(Calendar.DAY_OF_MONTH))[2];
+                    int wd = c.get(Calendar.DAY_OF_WEEK);
+                    boolean ok = hd == 5 && wd == Calendar.WEDNESDAY || hd == 6 && wd == Calendar.TUESDAY || (hd == 3 || hd == 4) && wd == Calendar.THURSDAY;
+                    // 5 Iyar on Sunday or Thursday: the day stays 5 Iyar (Sun, Thu)
+                    ok |= hd == 5 && (wd == Calendar.SUNDAY || wd == Calendar.THURSDAY);
+                    if (!ok) indepOk = false;
+                }
+                if (count != 1) indepOk = false;
+            }
+            check(indepOk, "greeting: Yom Haatzmaut falls on an allowed weekday, once a year, 2026-2045");
+            // The Jewish day starts at sunset: the candles (and the greeting) change then, not at midnight.
+            HolidayGreeting.Result d3 = HolidayGreeting.forTime(atTa(2026, 11, 7, 10, 15)), d3e = HolidayGreeting.forTime(atTa(2026, 11, 7, 17, 30)),
+                    eve1 = HolidayGreeting.forTime(atTa(2026, 11, 4, 17, 30)), d1 = HolidayGreeting.forTime(atTa(2026, 11, 5, 10, 0)),
+                    d8e = HolidayGreeting.forTime(atTa(2026, 11, 12, 17, 30)), before = HolidayGreeting.forTime(atTa(2026, 11, 7, 15, 0));
+            check(d3.candles == 3 && before.candles == 3 && d3e.candles == 4 && "יום רביעי של חנוכה".equals(d3e.title), "greeting: 3 candles by day, 4 after sunset");
+            check(eve1 != null && eve1.candles == 1 && d1.candles == 1 && d8e == null, "greeting: first candle on the eve, none after the eighth evening");
+            boolean eight = true, tevet3 = false;
+            for (int y = 2026; y <= 2045; y++) {
+                int n = 0, last = 0;
+                Calendar c = Calendar.getInstance();
+                c.clear();
+                c.set(y, Calendar.NOVEMBER, 20);
+                for (int i = 0; i < 50; i++, c.add(Calendar.DAY_OF_MONTH, 1)) {
+                    HolidayGreeting.Result r = HolidayGreeting.forTime(c.getTimeInMillis());
+                    if (r != null && r.candles > 0) {
+                        n++;
+                        eight &= r.candles == n;
+                        last = n;
+                    }
+                }
+                eight &= last == 8;
+            }
+            for (int y = 2026; y <= 2045; y++) {
+                Calendar c = Calendar.getInstance();
+                c.clear();
+                c.set(y, Calendar.NOVEMBER, 20);
+                for (int i = 0; i < 50; i++, c.add(Calendar.DAY_OF_MONTH, 1)) {
+                    HolidayGreeting.Result r = HolidayGreeting.forTime(c.getTimeInMillis());
+                    if (r != null && r.candles == 8 && HolidayGreeting.hebrew(c.get(Calendar.YEAR), c.get(Calendar.MONTH) + 1, c.get(Calendar.DAY_OF_MONTH))[2] == 3) tevet3 = true;
+                }
+            }
+            check(eight, "greeting: every year 2026-2045 has Hanukkah days 1..8 in a row");
+            check(tevet3, "greeting: in a year with a short Kislev day 8 falls on 3 Tevet");
+        }
+
+        // the Xiaomi vacuum tile: kept in the order, placed among the switches, swappable with them
+        {
+            List<String> savedV = new ArrayList<>(Arrays.asList("x/switch_1", "vacuum", "y/switch_1"));
+            List<String> knV = (List<String>) call("Model", "knownIds", new Class[]{List.class, List.class}, new ArrayList<Device>(), savedV);
+            check(knV.contains("vacuum"), "knownIds keeps the vacuum tile with no devices: " + knV);
+            List<String> mergedV = (List<String>) call("Model", "mergeOrder", new Class[]{List.class, List.class}, savedV, knV);
+            check(mergedV.contains("vacuum"), "mergeOrder keeps the vacuum tile: " + mergedV);
+            int slot = (Integer) call("Model", "vacuumSlot", new Class[]{List.class, List.class}, savedV, Arrays.asList("x/switch_1", "y/switch_1"));
+            check(slot == 1, "vacuum slot between the switches: " + slot);
+            check((Integer) call("Model", "vacuumSlot", new Class[]{List.class, List.class}, Arrays.asList("a"), Arrays.asList("a")) == -1, "no slot when not in the order");
+            check((Integer) call("Model", "vacuumSlot", new Class[]{List.class, List.class}, Arrays.asList("a", "vacuum"), Arrays.asList("a", "new")) == 1, "new switch tiles count as after the vacuum");
+            List<String> ord = new ArrayList<>(Arrays.asList("a", "b", "vacuum"));
+            boolean mv = (Boolean) call("Model", "moveTo", new Class[]{List.class, List.class, String.class, String.class}, ord, Arrays.asList("a", "b", "vacuum"), "vacuum", "a");
+            check(mv && ord.equals(Arrays.asList("vacuum", "a", "b")), "the vacuum tile moves before a switch: " + ord);
         }
 
         System.out.println(failed == 0 ? "ALL PASSED" : failed + " FAILED");

@@ -12,6 +12,7 @@ import android.content.Intent;
 public class RelaunchReceiver extends BroadcastReceiver {
     @Override
     public void onReceive(Context ctx, Intent intent) {
+        MainActivity.startLog(ctx);
         String action = intent.getAction();
         boolean boot = Intent.ACTION_BOOT_COMPLETED.equals(action);
         if (!boot && !Intent.ACTION_MY_PACKAGE_REPLACED.equals(action)) return;
