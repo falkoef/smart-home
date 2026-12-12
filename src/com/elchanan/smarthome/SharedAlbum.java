@@ -25,6 +25,15 @@ import org.json.JSONTokener;
 final class SharedAlbum {
     private SharedAlbum() {}
 
+    /**
+     * For the "landscape only" setting: wider than tall. Square and portrait photos are out; a photo whose size
+     * Google did not give is kept, so a change in the page never empties the screen saver. Google gives the size
+     * as the photo is shown (a phone photo taken upright is reported as portrait; checked on a real album).
+     */
+    static boolean landscape(Item it) {
+        return it.width <= 0 || it.height <= 0 || it.width > it.height;
+    }
+
     static final class Item {
         final String id, url;
         final int width, height;

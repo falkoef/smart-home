@@ -5384,7 +5384,7 @@ public class MainActivity extends Activity {
 
     /** While the dashboard is open: the next batch of album photos once the current one has all been shown. */
     private void maybeSyncAlbum() {
-        if (onMain && PhotoFrame.albumSyncDue(this, prefs)) PhotoFrame.syncAlbum(getApplicationContext(), prefs, photoSide(), false);
+        if (onMain && PhotoFrame.albumSyncDue(this, prefs)) PhotoFrame.syncAlbum(getApplicationContext(), prefs, photoSide(), false, store.saverLandscape);
         if (onMain) DriveBackup.maybeRun(getApplicationContext(), prefs);
     }
 
@@ -5675,6 +5675,16 @@ public class MainActivity extends Activity {
             store.save();
             fillSaverSection(box);
         }), topLp(-1, dp(64), dp(4)));
+        // Shared album only: photos picked by hand are always shown, whatever their shape.
+        box.addView(toggleRow("רק תמונות לרוחב (מהאלבום)", store.saverLandscape, on -> {
+            store.saverLandscape = on;
+            store.save();
+            // Turned on: replace the portrait photos of the current batch now, not after it has been shown.
+            if (on && !PhotoFrame.albumLink(prefs).isEmpty()) {
+                PhotoFrame.syncAlbum(getApplicationContext(), prefs, photoSide(), false, true);
+            }
+            fillSaverSection(box);
+        }), topLp(-1, dp(64), dp(4)));
 
         TextView cl = Views.text(this, "בלי מטען: " + (store.chargeOnly
                 ? "המסך לא נשאר דלוק והשומר לא מופיע, והמסך נכבה לפי הגדרות המערכת."
@@ -5785,7 +5795,7 @@ public class MainActivity extends Activity {
             }
             result.setTextColor(pal.sub);
             result.setText("קורא את האלבום…");
-            PhotoFrame.syncAlbum(getApplicationContext(), prefs, photoSide(), true); // by hand: read the album afresh
+            PhotoFrame.syncAlbum(getApplicationContext(), prefs, photoSide(), true, store.saverLandscape); // by hand: read the album afresh
         });
         if (!link.isEmpty()) {
             Button remove = secondary("ניתוק מהאלבום");

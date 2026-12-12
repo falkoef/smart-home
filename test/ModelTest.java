@@ -436,6 +436,17 @@ public class ModelTest {
         check(call("SharedAlbum", "parsePage", new Class[]{String.class}, ")]}'\n[[\"er\",null]]") == null, "shared album: bad page answer gives null");
 
         // Album batches: 20 random, never one already shown, history starts over when the album is used up.
+        // "Landscape only": wider than tall; square and portrait out; unknown size kept.
+        Class<?> itemC = Class.forName("com.elchanan.smarthome.SharedAlbum$Item");
+        Constructor<?> mk = itemC.getDeclaredConstructor(String.class, String.class, int.class, int.class);
+        mk.setAccessible(true);
+        Method land = sa.getDeclaredMethod("landscape", itemC);
+        land.setAccessible(true);
+        check((Boolean) land.invoke(null, mk.newInstance("a", "u", 4000, 3000))
+                && !(Boolean) land.invoke(null, mk.newInstance("b", "u", 3000, 4000))
+                && !(Boolean) land.invoke(null, mk.newInstance("c", "u", 2000, 2000))
+                && (Boolean) land.invoke(null, mk.newInstance("d", "u", 0, 0)), "shared album: landscape only (square out, unknown size kept)");
+
         Method pick = sa.getDeclaredMethod("pickBatch", List.class, Set.class, Set.class, int.class, Random.class);
         pick.setAccessible(true);
         List<String> albumNames = new ArrayList<>();

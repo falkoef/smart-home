@@ -69,6 +69,8 @@ final class UiStore {
     boolean gameMusic = true;   // Falquarium background music
     /** The screen saver shows the date the photo was taken, small, bottom right. */
     boolean saverDate = true;
+    /** Screen saver: only landscape photos from the shared album (optional key, default on). */
+    boolean saverLandscape = true;
     /** Optional key (no schema bump, default on): the slow zoom of the screen saver goes toward the faces in the photo. */
     boolean saverFaces = true;
     /** Optional key (no schema bump): tile id kept on by night mode. Empty = guess by name, as before. */
@@ -178,6 +180,7 @@ final class UiStore {
             gameSound = o.optBoolean("gameSound", true);
             gameMusic = o.optBoolean("gameMusic", true);
             saverDate = o.optBoolean("saverDate", true);
+            saverLandscape = o.optBoolean("saverLandscape", true);
             saverFaces = o.optBoolean("saverFaces", true);
             nightTile = o.optString("nightTile", "");
             chargeOnly = o.optBoolean("chargeOnly", true);
@@ -330,6 +333,7 @@ final class UiStore {
             o.put("gameSound", gameSound);
             o.put("gameMusic", gameMusic);
             o.put("saverDate", saverDate);
+            o.put("saverLandscape", saverLandscape);
             o.put("saverFaces", saverFaces);
             o.put("nightTile", nightTile);
             o.put("chargeOnly", chargeOnly);

@@ -500,7 +500,7 @@ final class PhotoFrame {
      * starts over and photos are downloaded again (see {@link SharedAlbum#pickBatch}). Photos picked by hand
      * are replaced too. When the page cannot be read, or the album is empty, nothing is deleted.
      */
-    static void syncAlbum(Context app, SharedPreferences prefs, int side, boolean force) {
+    static void syncAlbum(Context app, SharedPreferences prefs, int side, boolean force, boolean landscapeOnly) {
         if (busy) return;
         busy = true;
         new Thread(() -> {
@@ -516,7 +516,14 @@ final class PhotoFrame {
                 final boolean partial = album.partial;
 
                 java.util.Map<String, SharedAlbum.Item> byName = new java.util.LinkedHashMap<>();
-                for (SharedAlbum.Item it : album.items) byName.put(SharedAlbum.fileName(it.id), it);
+                java.util.Set<String> inAlbum = new java.util.HashSet<>();
+                for (SharedAlbum.Item it : album.items) {
+                    inAlbum.add(it.id);
+                    // "Landscape only": portrait and square photos never enter the draw, so they are never
+                    // downloaded, and one already on disk is not wanted and goes with the old batch.
+                    if (!landscapeOnly || SharedAlbum.landscape(it)) byName.put(SharedAlbum.fileName(it.id), it);
+                }
+                if (byName.isEmpty()) throw new Msg("באלבום אין תמונות לרוחב. אפשר לכבות את \"רק תמונות לרוחב\" בהגדרות. התמונות הקיימות נשארות.");
                 java.util.Set<String> seenNow = shownCopy(app);
                 File dir = dir(app);
                 java.util.Set<String> onDisk = new java.util.HashSet<>();
@@ -618,9 +625,10 @@ final class PhotoFrame {
                 for (String name : skipped) markShown(app, name); // after a reset, so it is not wiped
                 prefs.edit().putString(PREF_ALBUM_TITLE, album.title)
                         .putLong(PREF_ALBUM_SYNCED, System.currentTimeMillis()).apply();
-                report("ירדו " + now + " תמונות אקראיות מתוך " + byName.size() + " באלבום."
-                        + (partial && album.total > byName.size()
-                        ? " (Google החזירה רק " + byName.size() + " מתוך " + album.total + ", השאר לא ייכנסו להגרלה.)" : "")
+                report("ירדו " + now + " תמונות אקראיות מתוך " + byName.size()
+                        + (landscapeOnly ? " לרוחב (מתוך " + inAlbum.size() + " באלבום)." : " באלבום.")
+                        + (partial && album.total > inAlbum.size()
+                        ? " (Google החזירה רק " + inAlbum.size() + " מתוך " + album.total + ", השאר לא ייכנסו להגרלה.)" : "")
                         + (batch.reset ? " כל האלבום כבר הוצג, אז מתחיל סבב חדש." : "")
                         + (missing.size() > got ? " " + (missing.size() - got) + " לא ירדו." : ""), false, true);
             } catch (Exception e) {
@@ -683,9 +691,11 @@ final class PhotoFrame {
             JSONArray items = o.getJSONArray("items");
             for (int i = 0; i < items.length(); i++) {
                 JSONArray it = items.getJSONArray(i);
-                a.items.add(new SharedAlbum.Item(it.getString(0), it.getString(1), 0, 0, it.optLong(2, 0)));
+                a.items.add(new SharedAlbum.Item(it.getString(0), it.getString(1), it.optInt(3, 0), it.optInt(4, 0),
+                        it.optLong(2, 0)));
             }
-            if (items.length() > 0 && items.getJSONArray(0).length() < 3) return null; // cache of an older version: no dates
+            // A cache of an older version (no dates, or no sizes for "landscape only"): read the album again.
+            if (items.length() > 0 && items.getJSONArray(0).length() < 5) return null;
             return a.items.isEmpty() ? null : a;
         } catch (Exception e) {
             return null;
@@ -695,7 +705,7 @@ final class PhotoFrame {
     private static void saveAlbumCache(Context c, String link, SharedAlbum.Album a) {
         try {
             JSONArray items = new JSONArray();
-            for (SharedAlbum.Item it : a.items) items.put(new JSONArray().put(it.id).put(it.url).put(it.takenAt));
+            for (SharedAlbum.Item it : a.items) items.put(new JSONArray().put(it.id).put(it.url).put(it.takenAt).put(it.width).put(it.height));
             JSONObject o = new JSONObject().put("link", sha256(link)).put("title", a.title).put("total", a.total)
                     .put("partial", a.partial).put("items", items);
             try (FileOutputStream out = new FileOutputStream(albumCacheFile(c))) {
