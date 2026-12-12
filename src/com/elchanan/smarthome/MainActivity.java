@@ -4256,7 +4256,7 @@ public class MainActivity extends Activity {
         temp.setTypeface(android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL));
         temp.setIncludeFontPadding(false);
         shadow(temp);
-        ImageView big = Views.icon3d(this, Weather.icon3d(w.code), lerp(sh ? 34 : 44, 56, g));
+        ImageView big = Views.icon3d(this, Weather.icon3d(w.code, Weather.isDayNow(w, System.currentTimeMillis(), java.util.TimeZone.getDefault())), lerp(sh ? 34 : 44, 56, g));
         head.addView(temp);
         LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(dp(lerp(sh ? 34 : 44, 56, g)), dp(lerp(sh ? 34 : 44, 56, g)));
         blp.setMarginStart(dp(8));

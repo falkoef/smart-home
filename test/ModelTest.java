@@ -237,6 +237,24 @@ public class ModelTest {
                     new Class[]{Class.forName("com.elchanan.smarthome.Weather$Report")}, mr));
             check("metno".equals(fld(mjson, "source")), "the source survives toJson/fromJson");
         }
+        // night icons: moon for a clear sky, moon behind a cloud for partly cloudy, the rest unchanged
+        Class<?>[] icn = {int.class, boolean.class};
+        check("ic3_moon".equals(call("Weather", "icon3d", icn, 0, false)) && "ic3_moon".equals(call("Weather", "icon3d", icn, 1, false)), "night clear -> moon");
+        check("ic3_w_partly_night".equals(call("Weather", "icon3d", icn, 2, false)) && "ic3_w_partly".equals(call("Weather", "icon3d", icn, 2, true)), "night partly cloudy -> moon + cloud, day unchanged");
+        check("ic3_w_rain".equals(call("Weather", "icon3d", icn, 61, false)) && "ic3_sun".equals(call("Weather", "icon3d", icn, 0, true)), "night rain unchanged, day clear -> sun");
+        {
+            // the day flag comes from the hour that matches "now", not from the first hour of a stale cache
+            Object hrep2 = call("Weather", "parseForecast", new Class[]{String.class}, fh);
+            Object[] hours2 = (Object[]) fld(hrep2, "hours");
+            java.lang.reflect.Field dayF = hours2[0].getClass().getDeclaredField("day");
+            dayF.setAccessible(true);
+            dayF.set(hours2[0], true);     // 14:00 day
+            dayF.set(hours2[5], false);    // 19:00 night
+            long at19 = atTa(2026, 11, 8, 19, 20), at14 = atTa(2026, 11, 8, 14, 30), late = atTa(2026, 11, 12, 3, 0);
+            Class<?>[] dayArgs = {Class.forName("com.elchanan.smarthome.Weather$Report"), long.class, TimeZone.class};
+            check(!(Boolean) call("Weather", "isDayNow", dayArgs, hrep2, at19, TimeZone.getTimeZone("Asia/Jerusalem")) && (Boolean) call("Weather", "isDayNow", dayArgs, hrep2, at14, TimeZone.getTimeZone("Asia/Jerusalem")), "day flag of the current hour");
+            check((Boolean) call("Weather", "isDayNow", dayArgs, hrep2, late, TimeZone.getTimeZone("Asia/Jerusalem")), "no matching hour: first hour's flag");
+        }
         Object rep = call("Weather", "parseForecast", new Class[]{String.class}, f);
         check(rep != null, "forecast parses");
         Object rt = call("Weather", "fromJson", new Class[]{String.class}, call("Weather", "toJson",

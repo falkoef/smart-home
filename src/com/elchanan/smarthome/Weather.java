@@ -256,7 +256,24 @@ final class Weather {
 
     /** Full-colour drawable for an hour: a clear night shows the moon. */
     static String icon3d(Hour h) {
-        return !h.day && h.code <= 1 ? "ic3_moon" : icon3d(h.code);
+        return icon3d(h.code, h.day);
+    }
+
+    /** At night a clear sky is a moon and a partly cloudy one a moon behind a cloud; the other conditions look the same. */
+    static String icon3d(int code, boolean day) {
+        if (!day && code <= 1) return "ic3_moon";
+        if (!day && code == 2) return "ic3_w_partly_night";
+        return icon3d(code);
+    }
+
+    /** Is it day now at the place of the report: the day flag of the hour that matches {@code now} (in {@code tz}, the device zone in the app), else of the first hour, else day. */
+    static boolean isDayNow(Report r, long now, java.util.TimeZone tz) {
+        if (r.hours.length == 0) return true;
+        java.text.SimpleDateFormat f = new java.text.SimpleDateFormat("yyyy-MM-dd'T'HH", Locale.ROOT);
+        f.setTimeZone(tz);
+        String key = f.format(new java.util.Date(now));
+        for (Hour h : r.hours) if (h.time != null && h.time.startsWith(key)) return h.day;
+        return r.hours[0].day;
     }
 
     /** Drizzle, rain, freezing rain, showers and thunderstorms: the codes that get the rain animation. */

@@ -77,6 +77,17 @@ def sun(scale=1.0, dx=0, dy=0):
         P(ellipse(t(20, dx), t(19, dy), 5 * s, 3.2 * s), HL, .6),
     ]
 
+def moon(scale=1.0, dx=0, dy=0):
+    """The crescent of ICONS["moon"], scaled and moved like sun() (without its sparkle), for partly-cloudy nights."""
+    s = scale
+    def t(x, y):
+        return f"{x * s + dx:g},{y * s + dy:g}"
+    return [
+        P(f"M{t(39, 30.5)}A{17 * s:g},{17 * s:g} 0 0 1 {t(17.5, 7)} {18 * s:g},{18 * s:g} 0 1 0 {t(39, 30.5)}z",
+          rad(16 * s + dx, 16 * s + dy, 30 * s, (0, "#F6EEFF"), (.5, "#B893FF"), (1, "#6A3DD2"))),
+        G(20, 14 * s + dx, 20 * s + dy, P(ellipse(14 * s + dx, 20 * s + dy, 3 * s, 6 * s), HL, .45)),
+    ]
+
 # ---------- icons ----------
 
 ICONS = {}
@@ -305,6 +316,7 @@ ICONS["w_partly"] = sun(0.62, -2, -2) + [
     P(CLOUD.replace("M11,42", "M14,42").replace("A11.5,11.5 0 0 0 12.4,27 7.6,7.6 0 0 0 11,42z", "A11.5,11.5 0 0 0 15.4,27 7.6,7.6 0 0 0 14,42z").replace("h22", "h22"), CLOUD_FILL),
     P(ellipse(24, 29, 6, 2.2), HL, .9),
 ]
+ICONS["w_partly_night"] = moon(0.62, -2, -2) + ICONS["w_partly"][-2:]
 ICONS["w_cloud"] = [
     P("M20,30h18a7,7 0 0 0 1,-13.9A9.5,9.5 0 0 0 21,17.5 6.3,6.3 0 0 0 20,30z", DCLOUD),
     P(CLOUD, CLOUD_FILL),
@@ -466,7 +478,7 @@ def main():
     here = os.path.dirname(os.path.abspath(__file__))
     root = os.path.dirname(here)
     dr = os.path.join(root, "res", "drawable")
-    names = PICKER + ["vacuum", "vacuum_black", "w_partly", "w_cloud", "w_rain", "w_snow", "w_bolt", "w_fog"]
+    names = PICKER + ["vacuum", "vacuum_black", "w_partly", "w_partly_night", "w_cloud", "w_rain", "w_snow", "w_bolt", "w_fog"]
     for n in names:
         with open(os.path.join(dr, f"ic3_{n}.xml"), "w") as f:
             f.write(vector_xml(ICONS[n]))

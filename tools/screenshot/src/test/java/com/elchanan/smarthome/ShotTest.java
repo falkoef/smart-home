@@ -49,7 +49,7 @@ public class ShotTest {
     /** A taller tablet (1920x1200 px at 320 dpi = 960x600 dp, kiosk with no system bars): the side column has spare height. */
     @Test public void tabletTall() throws Exception { run("iw-w960dp-h600dp-land-xhdpi", 1920, 1200, "tablet_tall"); }
     /** A phone in portrait, to check that the narrow layout (shared code) still works. */
-    boolean wxHourly;
+    boolean wxHourly, wxNight;
     int vacBattery = 68;
     String vacStatus = "בטעינה";
     /** Extra switch tiles, to see the vacuum tile in a crowded grid (narrow cells, icon-only buttons). */
@@ -126,6 +126,9 @@ public class ShotTest {
         snap((View) get(a, "root"), w, h, "logs_" + sfx);
     }
     /** Weather card after a tap: the next 24 hours. */
+    @Test public void weatherNightTablet() throws Exception { wxNight = true; run("iw-w960dp-h520dp-land-xhdpi", 1920, 1040, "weather_night_tablet8"); }
+    @Test public void weatherNightPhone() throws Exception { wxNight = true; run("iw-w392dp-h850dp-port-xxhdpi", 1176, 2550, "weather_night_phone"); }
+    @Test public void weatherNightHourlyPhone() throws Exception { wxNight = true; wxHourly = true; run("iw-w392dp-h850dp-port-xxhdpi", 1176, 2550, "weather_night_hourly_phone"); }
     @Test public void weatherHourlyTablet() throws Exception { wxHourly = true; run("iw-w960dp-h520dp-land-xhdpi", 1920, 1040, "weather_hourly_tablet8"); }
     @Test public void weatherHourlyPhone() throws Exception { wxHourly = true; run("iw-w392dp-h850dp-port-xxhdpi", 1176, 2550, "weather_hourly_phone"); }
     /** Mid-slide stills (the card is half way between the two views) and the end state after a tap, both directions. */
@@ -1186,9 +1189,10 @@ public class ShotTest {
         int[] hc = {61,61,63,61,3,3,2,1,0,0,1,2,3,3,61,80,95,61,3,2,1,0,0,1}; int[] hr = {70,80,90,60,20,10,10,0,0,0,5,10,20,30,60,70,80,70,30,10,0,0,0,5};
         for (int i = 0; i < 24; i++) {
             Weather.Hour h = new Weather.Hour(); int hh = (14 + i) % 24;
-            h.time = "2026-12-" + (hh < 14 ? "09" : "08") + String.format("T%02d:00", hh); h.code = hc[i]; h.temp = 15 - Math.abs(hh - 14) % 12 * 0.6; h.rain = hr[i]; h.day = hh >= 6 && hh < 17;
+            h.time = "2026-12-" + (hh < 14 ? "09" : "08") + String.format("T%02d:00", hh); h.code = hc[i]; h.temp = 15 - Math.abs(hh - 14) % 12 * 0.6; h.rain = hr[i]; h.day = !wxNight && hh >= 6 && hh < 17; if (wxNight) h.code = i % 3 == 0 ? 2 : i % 3 == 1 ? 0 : 3;
             r.hours[i] = h;
         }
+        if (wxNight) { r.code = 2; r.temp = 12; r.days[0].code = 2; }   // partly cloudy at night: moon behind a cloud
         set(a, "weather", r); set(a, "devices", ds); set(a, "weatherHourly", wxHourly);
         set(a, "acPower", true); set(a, "acMode", 1); set(a, "acTemp", 24); set(a, "acKnown", true); set(a, "acWind", 1);
         ((UiStore) store).acRemote = "ac1";
