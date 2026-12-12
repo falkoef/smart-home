@@ -55,6 +55,38 @@ public class SchoolMenuTest {
         check(back.children.get(1).id.equals(z.id), "school: move past the end does nothing");
         back.clearWeek();
         check(back.weekEmpty() && back.children.size() == 3 && !back.recent.isEmpty(), "school: clearing the week keeps children and recent items");
+        // previous week: a clear keeps what was there, a second clear of an empty week keeps it, copy skips what no longer exists
+        SchoolMenu w = new SchoolMenu();
+        SchoolMenu.Child p = w.addChild("ילד א"), q = w.addChild("ילד ב");
+        SchoolMenu.Cell pc = new SchoolMenu.Cell();
+        pc.items.add("פסטה");
+        w.put(p.id, 1, 1, pc);
+        SchoolMenu.Cell qc = new SchoolMenu.Cell();
+        qc.items.add("אורז");
+        w.put(q.id, 2, 0, qc);
+        check(!w.hasPrev(), "school: no previous week at first");
+        w.clearWeek();
+        check(w.hasPrev() && w.weekEmpty(), "school: clearing keeps the week as the previous one");
+        w.clearWeek();
+        check(w.hasPrev(), "school: clearing an empty week does not wipe the previous one");
+        SchoolMenu again = SchoolMenu.fromJson(w.toJson());
+        check(again.hasPrev(), "school: the previous week survives a round trip");
+        check(SchoolMenu.fromJson(new SchoolMenu().toJson()).hasPrev() == false, "school: old data without a previous week loads");
+        again.removeChild(q.id);
+        again.child(p.id).meals[1] = true;
+        SchoolMenu.Child r = again.addChild("ילד חדש");
+        check(again.copyFromPrev() == 1, "school: copy skips a removed child");
+        check(again.cell(p.id, 1, 1) != null && again.cell(p.id, 1, 1).items.get(0).equals("פסטה"), "school: copy brings the cells back");
+        check(again.cell(r.id, 1, 1) == null, "school: a child added since gets nothing");
+        again.child(p.id).meals[1] = false;
+        check(again.copyFromPrev() == 0 && again.weekEmpty(), "school: copy skips a meal the child no longer has");
+        check(again.hasPrev(), "school: copying keeps the previous week for another copy");
+        SchoolMenu.Cell mid = new SchoolMenu.Cell();
+        mid.items.add("חדש");
+        again.put(p.id, 0, 0, mid);
+        again.copyFromPrev();
+        check(again.cell(p.id, 0, 0) == null, "school: copy replaces the current week");
+
         back.removeChild(x.id);
         check(back.child(x.id) == null && back.children.size() == 2, "school: remove child");
 

@@ -2978,6 +2978,8 @@ public class MainActivity extends Activity {
         long homeId;
         String id, name;
         boolean enabled;
+        /** Uses a device Tuya reports as not connected: its test copy cannot switch anything. */
+        boolean deviceOffline;
         org.json.JSONObject json;
     }
 
@@ -3207,15 +3209,22 @@ public class MainActivity extends Activity {
     }
 
 
-    /** Loads the account's automations (background thread) and hands them to {@code then} on the UI thread. */
-    private void holidayLoadAutomations(java.util.function.Consumer<List<AutoEntry>> then) {
+    /**
+     * Loads the account's automations (background thread) and hands them to {@code then} on the UI thread.
+     * {@code onlyUsable}: leave out disabled automations and those that use a device that is offline.
+     */
+    private void holidayLoadAutomations(boolean onlyUsable, java.util.function.Consumer<List<AutoEntry>> then) {
         if (client == null) {
             holidayStatus("אין חיבור ל-Tuya Cloud.", false);
             return;
         }
         holidayStatus("טוען אוטומציות…", true);
         Set<String> uids = new HashSet<>();
-        for (Device d : devices) uids.add(d.uid);
+        Set<String> offline = new HashSet<>();   // devices Tuya reports as not connected
+        for (Device d : devices) {
+            uids.add(d.uid);
+            if (!d.online) offline.add(d.id);
+        }
         cmd.execute(() -> {
             try {
                 List<AutoEntry> found = new ArrayList<>();
@@ -3229,12 +3238,16 @@ public class MainActivity extends Activity {
                         e.name = o.optString("name");
                         e.enabled = o.optBoolean("enabled", true);
                         e.json = o;
-                        if (!e.id.isEmpty() && e.enabled) found.add(e);   // only active automations are offered
+                        if (e.id.isEmpty()) continue;
+                        boolean down = false;
+                        for (String dev : HolidayMode.deviceIds(o)) if (offline.contains(dev)) down = true;
+                        e.deviceOffline = down;
+                        if (!onlyUsable || e.enabled && !down) found.add(e);
                     }
                 }
                 ui.post(() -> {
                     holidayStatus(null, false);
-                    if (found.isEmpty()) holidayStatus("לא נמצאו אוטומציות פעילות בחשבון.", false);
+                    if (found.isEmpty()) holidayStatus(onlyUsable ? "לא נמצאו אוטומציות פעילות שכל המכשירים שלהן מחוברים." : "לא נמצאו אוטומציות בחשבון.", false);
                     else then.accept(found);
                 });
             } catch (Exception e) {
@@ -3245,11 +3258,12 @@ public class MainActivity extends Activity {
     }
 
     private static String autoLabel(AutoEntry e) {
-        return e.name + "\n" + HolidayMode.summary(e.json);
+        return e.name + "\n" + HolidayMode.summary(e.json) + (e.enabled ? "" : " · כבויה")
+                + (e.deviceOffline ? " · מכשיר לא מחובר" : "");
     }
 
     private void holidayPickAutos() {
-        holidayLoadAutomations(this::holidayShowPicker);
+        holidayLoadAutomations(true, this::holidayShowPicker);
     }
 
     private void holidayShowPicker(List<AutoEntry> found) {
@@ -3431,15 +3445,17 @@ public class MainActivity extends Activity {
     }
 
     private void holidayPickTest() {
-        holidayLoadAutomations(this::holidayShowTestPicker);
+        // Everything is offered here, disabled ones and ones with an offline device too ("ניסוי"): the safe way to test.
+        holidayLoadAutomations(false, this::holidayShowTestPicker);
     }
 
     private void holidayShowTestPicker(List<AutoEntry> found) {
         {
             GlassSheet sh = holidayNewSheet("עותק בדיקה: מאיזו אוטומציה?");
             if (sh == null) return;
-            sh.note("העותק ירוץ באמת בעוד 5 דקות, חד-פעמי להיום. אחרי הבדיקה מוחקים אותו בכפתור \"מחיקת כל העותקים\".");
-            for (AutoEntry e : found) sh.row(e.name, HolidayMode.summary(e.json), false, () -> holidayRunTest(e));
+            sh.note("העותק ירוץ בעוד 5 דקות, חד-פעמי להיום, אלא אם המכשיר של האוטומציה לא מחובר. אחרי הבדיקה מוחקים אותו בכפתור \"מחיקת כל העותקים\".");
+            for (AutoEntry e : found) sh.row(e.name, HolidayMode.summary(e.json) + (e.enabled ? "" : " · כבויה")
+                    + (e.deviceOffline ? " · מכשיר לא מחובר" : ""), false, () -> holidayRunTest(e));
             sh.secondary("ביטול", this::holidayAdvanced);
             sh.show();
         }
@@ -7410,6 +7426,10 @@ public class MainActivity extends Activity {
         if (schoolEdit) {
             TextView fam = schoolBtn("ניהול משפחה", 0, this::schoolFamily);
             actions.addView(fam, new LinearLayout.LayoutParams(-2, bh));
+            TextView cpy = schoolBtn(wide ? "העתק משבוע קודם" : "משבוע קודם", 0, this::schoolCopyPrev);
+            LinearLayout.LayoutParams cplp = new LinearLayout.LayoutParams(-2, bh);
+            cplp.setMarginStart(dp(8));
+            actions.addView(cpy, cplp);
             TextView clr = schoolBtn("נקה שבוע", 2, this::schoolClearWeek);
             LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(-2, bh);
             clp.setMarginStart(dp(8));
@@ -7704,8 +7724,25 @@ public class MainActivity extends Activity {
         sh.show();
     }
 
+    /** Fills the week from the one that was cleared last (asks first when this week already has something). */
+    private void schoolCopyPrev() {
+        final SchoolMenu m = school();
+        if (!m.hasPrev()) {
+            showToast("אין עדיין שבוע קודם. הוא נשמר כשמנקים שבוע שיש בו תפריט");
+            return;
+        }
+        Runnable copy = () -> {
+            int n = m.copyFromPrev();
+            schoolSave();
+            render();
+            showToast(n == 0 ? "אין מה להעתיק: הילדים והארוחות השתנו" : "הועתקו " + n + " ארוחות מהשבוע הקודם");
+        };
+        if (m.weekEmpty()) copy.run();
+        else schoolConfirm("העתקה משבוע קודם", "התפריט של השבוע הנוכחי יוחלף בתפריט של השבוע הקודם.", "העתקה", copy, null);
+    }
+
     private void schoolClearWeek() {
-        schoolConfirm("ניקוי השבוע", "לנקות את התפריט של כל השבוע? הילדים ורשימת הפריטים נשארים.", "ניקוי", () -> {
+        schoolConfirm("ניקוי השבוע", "לנקות את התפריט של כל השבוע? הילדים ורשימת הפריטים נשארים, והתפריט נשמר כשבוע קודם.", "ניקוי", () -> {
             school().clearWeek();
             schoolSave();
             render();
