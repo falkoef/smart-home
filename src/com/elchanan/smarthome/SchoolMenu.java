@@ -56,6 +56,8 @@ final class SchoolMenu {
     /** Most recently used first. */
     final List<String> recent = new ArrayList<>();
     private final Map<String, Cell> cells = new HashMap<>();
+    /** The week as it was when "clear week" last ran: what "copy from last week" brings back. */
+    private final Map<String, Cell> prev = new HashMap<>();
     private int nextId = 1;
 
     private static String key(String childId, int day, int meal) {
@@ -72,8 +74,42 @@ final class SchoolMenu {
         else cells.put(key(childId, day, meal), c);
     }
 
+    /** Clears the week. A week that had something in it is kept as the previous week (an empty one does not overwrite it). */
     void clearWeek() {
+        if (!cells.isEmpty()) {
+            prev.clear();
+            for (Map.Entry<String, Cell> e : cells.entrySet()) prev.put(e.getKey(), e.getValue().copy());
+        }
         cells.clear();
+    }
+
+    boolean hasPrev() {
+        return !prev.isEmpty();
+    }
+
+    /**
+     * Replaces the week with the previous one. Cells of a child who is gone, or of a meal or day the child no longer
+     * has, are skipped. The previous week stays, so the copy can be repeated. Returns how many cells were filled.
+     */
+    int copyFromPrev() {
+        cells.clear();
+        int n = 0;
+        for (Map.Entry<String, Cell> e : prev.entrySet()) {
+            String[] k = e.getKey().split("\\|");
+            if (k.length != 3) continue;
+            Child c = child(k[0]);
+            int day, meal;
+            try {
+                day = Integer.parseInt(k[1]);
+                meal = Integer.parseInt(k[2]);
+            } catch (NumberFormatException ex) {
+                continue;
+            }
+            if (c == null || !c.has(day, meal)) continue;
+            cells.put(e.getKey(), e.getValue().copy());
+            n++;
+        }
+        return n;
     }
 
     boolean weekEmpty() {
@@ -98,6 +134,9 @@ final class SchoolMenu {
         List<String> gone = new ArrayList<>();
         for (String k : cells.keySet()) if (k.startsWith(id + "|")) gone.add(k);
         for (String k : gone) cells.remove(k);
+        gone.clear();
+        for (String k : prev.keySet()) if (k.startsWith(id + "|")) gone.add(k);
+        for (String k : gone) prev.remove(k);
     }
 
     /** Moves a child by {@code delta} places in the list (first = rightmost on screen). */
@@ -198,18 +237,40 @@ final class SchoolMenu {
                 ch.put(j);
             }
             o.put("children", ch);
-            JSONObject cl = new JSONObject();
-            for (Map.Entry<String, Cell> e : cells.entrySet()) {
-                JSONObject j = new JSONObject();
-                j.put("items", new JSONArray(e.getValue().items));
-                j.put("off", e.getValue().off);
-                cl.put(e.getKey(), j);
-            }
-            o.put("cells", cl);
+            o.put("cells", cellsJson(cells));
+            if (!prev.isEmpty()) o.put("prev", cellsJson(prev));
             o.put("recent", new JSONArray(recent));
             return o.toString();
         } catch (Exception e) {
             return "";
+        }
+    }
+
+    private static JSONObject cellsJson(Map<String, Cell> map) throws org.json.JSONException {
+        JSONObject cl = new JSONObject();
+        for (Map.Entry<String, Cell> e : map.entrySet()) {
+            JSONObject j = new JSONObject();
+            j.put("items", new JSONArray(e.getValue().items));
+            j.put("off", e.getValue().off);
+            cl.put(e.getKey(), j);
+        }
+        return cl;
+    }
+
+    private static void readCells(JSONObject cl, Map<String, Cell> out) {
+        if (cl == null) return;
+        for (java.util.Iterator<String> it = cl.keys(); it.hasNext(); ) {
+            String k = it.next();
+            JSONObject j = cl.optJSONObject(k);
+            if (j == null) continue;
+            Cell c = new Cell();
+            JSONArray items = j.optJSONArray("items");
+            if (items != null) for (int i = 0; i < items.length(); i++) {
+                String s = items.optString(i).trim();
+                if (!s.isEmpty()) c.items.add(s);
+            }
+            c.off = j.optBoolean("off", false);
+            if (!c.empty()) out.put(k, c);
         }
     }
 
@@ -233,20 +294,8 @@ final class SchoolMenu {
                 if (da != null) for (int k = 0; k < c.days.length && k < da.length(); k++) c.days[k] = da.optBoolean(k, false);
                 m.children.add(c);
             }
-            JSONObject cl = o.optJSONObject("cells");
-            if (cl != null) for (java.util.Iterator<String> it = cl.keys(); it.hasNext(); ) {
-                String k = it.next();
-                JSONObject j = cl.optJSONObject(k);
-                if (j == null) continue;
-                Cell c = new Cell();
-                JSONArray items = j.optJSONArray("items");
-                if (items != null) for (int i = 0; i < items.length(); i++) {
-                    String s = items.optString(i).trim();
-                    if (!s.isEmpty()) c.items.add(s);
-                }
-                c.off = j.optBoolean("off", false);
-                if (!c.empty()) m.cells.put(k, c);
-            }
+            readCells(o.optJSONObject("cells"), m.cells);
+            readCells(o.optJSONObject("prev"), m.prev);
             JSONArray rc = o.optJSONArray("recent");
             if (rc != null) for (int i = 0; i < rc.length(); i++) m.know(rc.optString(i));
         } catch (Exception e) {

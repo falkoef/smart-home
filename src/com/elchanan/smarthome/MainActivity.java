@@ -7410,6 +7410,10 @@ public class MainActivity extends Activity {
         if (schoolEdit) {
             TextView fam = schoolBtn("ניהול משפחה", 0, this::schoolFamily);
             actions.addView(fam, new LinearLayout.LayoutParams(-2, bh));
+            TextView cpy = schoolBtn(wide ? "העתק משבוע קודם" : "משבוע קודם", 0, this::schoolCopyPrev);
+            LinearLayout.LayoutParams cplp = new LinearLayout.LayoutParams(-2, bh);
+            cplp.setMarginStart(dp(8));
+            actions.addView(cpy, cplp);
             TextView clr = schoolBtn("נקה שבוע", 2, this::schoolClearWeek);
             LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(-2, bh);
             clp.setMarginStart(dp(8));
@@ -7704,8 +7708,25 @@ public class MainActivity extends Activity {
         sh.show();
     }
 
+    /** Fills the week from the one that was cleared last (asks first when this week already has something). */
+    private void schoolCopyPrev() {
+        final SchoolMenu m = school();
+        if (!m.hasPrev()) {
+            showToast("אין עדיין שבוע קודם. הוא נשמר כשמנקים שבוע שיש בו תפריט");
+            return;
+        }
+        Runnable copy = () -> {
+            int n = m.copyFromPrev();
+            schoolSave();
+            render();
+            showToast(n == 0 ? "אין מה להעתיק: הילדים והארוחות השתנו" : "הועתקו " + n + " ארוחות מהשבוע הקודם");
+        };
+        if (m.weekEmpty()) copy.run();
+        else schoolConfirm("העתקה משבוע קודם", "התפריט של השבוע הנוכחי יוחלף בתפריט של השבוע הקודם.", "העתקה", copy, null);
+    }
+
     private void schoolClearWeek() {
-        schoolConfirm("ניקוי השבוע", "לנקות את התפריט של כל השבוע? הילדים ורשימת הפריטים נשארים.", "ניקוי", () -> {
+        schoolConfirm("ניקוי השבוע", "לנקות את התפריט של כל השבוע? הילדים ורשימת הפריטים נשארים, והתפריט נשמר כשבוע קודם.", "ניקוי", () -> {
             school().clearWeek();
             schoolSave();
             render();
