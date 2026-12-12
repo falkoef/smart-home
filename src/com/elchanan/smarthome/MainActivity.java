@@ -1441,6 +1441,8 @@ public class MainActivity extends Activity {
         long homeId;
         String id, name;
         boolean enabled;
+        /** Uses a device Tuya reports as not connected: its test copy cannot switch anything. */
+        boolean deviceOffline;
         org.json.JSONObject json;
     }
 
@@ -1628,6 +1630,7 @@ public class MainActivity extends Activity {
                         if (e.id.isEmpty()) continue;
                         boolean down = false;
                         for (String dev : HolidayMode.deviceIds(o)) if (offline.contains(dev)) down = true;
+                        e.deviceOffline = down;
                         if (!onlyUsable || e.enabled && !down) found.add(e);
                     }
                 }
@@ -1644,7 +1647,8 @@ public class MainActivity extends Activity {
     }
 
     private static String autoLabel(AutoEntry e) {
-        return e.name + "\n" + HolidayMode.summary(e.json) + (e.enabled ? "" : " · כבויה");
+        return e.name + "\n" + HolidayMode.summary(e.json) + (e.enabled ? "" : " · כבויה")
+                + (e.deviceOffline ? " · מכשיר לא מחובר" : "");
     }
 
     /** Multi-select of the Shabbat automations; those whose name has "שבת" are pre-selected the first time. */
@@ -1750,7 +1754,7 @@ public class MainActivity extends Activity {
             CharSequence[] items = new CharSequence[found.size()];
             for (int i = 0; i < items.length; i++) items[i] = autoLabel(found.get(i));
             new AlertDialog.Builder(this, android.R.style.Theme_Material_Light_Dialog_Alert)
-                    .setTitle("עותק בדיקה: מאיזו אוטומציה? (אם היא פעילה, הוא ירוץ באמת בעוד 5 דקות)")
+                    .setTitle("עותק בדיקה: מאיזו אוטומציה? (הוא ירוץ בעוד 5 דקות, אלא אם המכשיר לא מחובר)")
                     .setItems(items, (d, which) -> holidayRunTest(found.get(which)))
                     .setNegativeButton("ביטול", null)
                     .show();
